@@ -793,3 +793,5 @@ export async function readSafeInlineDiff(rawUri, opts = {}) {
 }
 
 export { isSensitiveInlineDiffPath };
+// 项目级 Git 改动汇总（project-git-service.mjs）复用同一套仓库校验、子进程隔离、状态缓存与并发信号量
+export { execGitInlineDiff, findGitRootFast, hasUnsafeGitConfig, getRepoGitStatusSnapshot, readSmallNoFollowFileSync, runWithInlineDiffSemaphore };

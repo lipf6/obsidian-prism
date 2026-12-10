@@ -11,6 +11,7 @@ import { serializeJsonForEval, formatJsonArgForEval } from './fs-atomic.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import { INLINE_DIFF_MAX_PAYLOAD_BYTES, INLINE_DIFF_MAX_URI_LENGTH } from './inline-diff-filter.mjs';
 import { readSafeInlineDiff } from './inline-diff-service.mjs';
+import { readProjectGitStatus } from './project-git-service.mjs'; // Ch27 侧栏项目 Git 角标，复用本绑定的可信上下文校验
 import { deliverPeriodicPickerFullToEntry } from './channel-sync-engine.mjs';
 import { buildMetricsBindingReply } from './metrics-delta.mjs';
 import { handleProjectPartitionsBinding } from './project-partitions-rpc.mjs';
@@ -352,6 +353,11 @@ async function handleInlineDiffBinding(_rpc, entry, payload, executionContextId)
   try { parsed = JSON.parse(payload); } catch { return; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
   if (!Number.isSafeInteger(parsed.id) || parsed.id < 0) return;
+  if (parsed.action === 'readProjectGitStatus') {
+    const gitResp = await readProjectGitStatus(parsed.projects).catch(() => ({ ok: false, error: 'internal_error' }));
+    if (checkCtx()) await sendFireAndForgetEval(entry.session, `window.__agPrismProjectGitResolve?.(${serializeJsonForEval(Math.trunc(Number(parsed.id)))}, ${formatJsonArgForEval(gitResp)})`, executionContextId);
+    return gitResp;
+  }
   if (parsed.action !== 'readInlineDiff') return;
   if (typeof parsed.uri !== 'string' || parsed.uri.length > INLINE_DIFF_MAX_URI_LENGTH) return;
 

@@ -691,6 +691,16 @@ const VISUAL_ACCENTS_REMOVE_EXPRESSION = `(() => {
   return { ok: true, status: 'off' };
 })()`;
 
+const PROJECT_GIT_REMOVE_EXPRESSION = `(() => {
+  try { (window.__agPrismProjectGit || globalThis.__agPrismProjectGit)?.destroy?.(); } catch {}
+  try { document.querySelectorAll?.('[data-ag-prism-pgit]')?.forEach?.((n) => n.remove()); } catch {}
+  try { document.getElementById?.('ag-prism-project-git-css')?.remove?.(); } catch {}
+  try { delete window.__agPrismProjectGit; } catch {}
+  try { delete globalThis.__agPrismProjectGit; } catch {}
+  try { delete window.__agPrismProjectGitResolve; } catch {}
+  return { ok: true, status: 'off' };
+})()`;
+
 const CHANNEL_TEARDOWN_MAP = Object.freeze({
   omni: OMNI_REMOVE_EXPRESSION,
   sidebar: SIDEBAR_REMOVE_EXPRESSION,
@@ -718,6 +728,7 @@ const CHANNEL_TEARDOWN_MAP = Object.freeze({
   contextGuard: CONTEXT_GUARD_REMOVE_EXPRESSION,
   composerDrafts: COMPOSER_DRAFTS_REMOVE_EXPRESSION,
   hostPerf: require('./builders-ch26.cjs').HOST_PERF_REMOVE_EXPRESSION,
+  projectGit: PROJECT_GIT_REMOVE_EXPRESSION,
 });
 
 module.exports = {
@@ -749,5 +760,6 @@ module.exports = {
   CONTEXT_GUARD_REMOVE_EXPRESSION,
   COMPOSER_DRAFTS_REMOVE_EXPRESSION,
   HOST_PERF_REMOVE_EXPRESSION: require('./builders-ch26.cjs').HOST_PERF_REMOVE_EXPRESSION,
+  PROJECT_GIT_REMOVE_EXPRESSION,
   CHANNEL_TEARDOWN_MAP,
 };

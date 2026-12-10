@@ -80,6 +80,7 @@ function createChannelRegistry({ builders, readConfig, teardownMap = null }) {
     bindEntry('contextGuard', builders.shouldEnableContextGuard, builders.buildContextGuardChannel),
     bindEntry('composerDrafts', builders.shouldEnableComposerDrafts, builders.buildComposerDraftsChannel),
     bindEntry('hostPerf', builders.shouldEnableHostPerf, builders.buildHostPerfChannel),
+    bindEntry('projectGit', alwaysEnabled, builders.buildProjectGitChannelExpression),
   ]);
 
   const registryById = new Map(CHANNEL_REGISTRY.map((ch) => [ch.id, ch]));

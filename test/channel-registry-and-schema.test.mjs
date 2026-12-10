@@ -230,6 +230,7 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
     'contextGuard',
     'composerDrafts',
     'hostPerf',
+    'projectGit',
   ];
 
   const descriptors = cdp.getChannelDescriptors();

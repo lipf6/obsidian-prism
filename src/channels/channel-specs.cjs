@@ -535,6 +535,19 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     defaultShouldEnable: (cfg) => cfg?.hostPerf !== 'off' && cfg?.hostPerf !== false,
     cfgSig: (cfg) => (cfg?.hostPerf === 'off' || cfg?.hostPerf === false ? 'off' : `on:${String(cfg?.motionLevel || 'ultra')}:${String(cfg?.performanceMode || 'balanced')}`),
   }),
+  defineSpec({
+    id: 'projectGit', channelNumber: 27, order: 270, tier: 'addon', topLevelPack: true,
+    label: 'Project Git Status Badge', configKeys: ['language'],
+    files: ['vendor/project-git/project-git-client.js'], mountGlobal: '__agPrismProjectGit',
+    budgetBytes: 16 * 1024,
+    probeLines: [
+      'hasProjectGit: Boolean((window.__agPrismProjectGit || globalThis.__agPrismProjectGit) && !(window.__agPrismProjectGit || globalThis.__agPrismProjectGit).getState?.()?.destroyed)',
+      "projectGitCodeHash: String((window.__agPrismProjectGit || globalThis.__agPrismProjectGit)?.__prismCodeHash || '')",
+    ],
+    fieldOverrides: { cdpShouldFn: '' },
+    defaultShouldEnable: () => true,
+    cfgSig: () => 'on',
+  }),
 ]);
 
 // 从唯一真相源自动派生：磁盘缓存键清单、缓存格式映射、Runtime 下沉通道 ID 清单

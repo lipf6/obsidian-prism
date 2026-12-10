@@ -450,6 +450,85 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   })()`, codeHash);
   }
 
+  // ── Channel 27: Project Git Status Badge (vendor/project-git/project-git-client.js) ──
+  function readCompiledProjectGitAssets(opts = null) {
+    const filePath = path.join(rootDir, 'vendor', 'project-git', 'project-git-client.js');
+    if (!fs.existsSync(filePath)) {
+      return { sig: '', minRuntime: '', codeHash: '' };
+    }
+    const sig = getFileSig(filePath);
+    const cachePath = resolveBundleCachePathOption(opts);
+    const curMem = bundleCache.getChannelMemCache('projectGit');
+    if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
+      return curMem;
+    }
+    return bundleCache.resolveChannelAssetsWithDiskCache({
+      channelName: 'projectGit',
+      sig,
+      fileEntries: [{ rel: 'vendor/project-git/project-git-client.js', fullPath: filePath }],
+      opts,
+      compileFn: () => {
+        const minRuntime = minifySingleSource(fs.readFileSync(filePath, 'utf8'), { allowMemberProps: false });
+        const codeHash = computeHash(minRuntime);
+        return { minRuntime, codeHash };
+      },
+      toCacheEntry: (assets, sourceHash) => ({
+        sourceHash,
+        codeHash: assets.codeHash,
+        minRuntime: assets.minRuntime,
+        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
+        updatedAt: Date.now(),
+      }),
+      fromCacheEntry: (entry) => ({
+        minRuntime: entry.minRuntime,
+        codeHash: entry.codeHash,
+      }),
+    });
+  }
+
+  // 侧栏项目 Git 角标：常开、无独立绑定（复用 Ch6 Inline Diff 绑定拉数据），代码哈希不变时只 sync 不重挂
+  function buildProjectGitChannelExpression(config = null, opts = null) {
+    const { resolvedOpts } = unwrapConfigAndOpts(config, opts, ['language', 'lang']);
+    const { minRuntime, codeHash } = readCompiledProjectGitAssets(resolvedOpts);
+    if (!minRuntime || !codeHash) return '';
+    const hashJson = serializeJsonForEval(codeHash);
+
+    return tagChannelExpressionHash(`(() => {
+  try {
+${CHANNEL_MAIN_FRAME_HOST_GUARD}
+
+    const targetHash = ${hashJson};
+    const mountOrReuse = () => {
+      if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {
+        return { ok: false, status: 'skipped-non-host' };
+      }
+      const existing = window.__agPrismProjectGit || globalThis.__agPrismProjectGit;
+      if (existing && !existing.getState?.()?.destroyed && existing.__prismCodeHash === targetHash) {
+        try { existing.sync?.(); } catch {}
+        return { ok: true, reused: true, codeHash: targetHash };
+      }
+      try { existing?.destroy?.(); } catch {}
+      ;${minRuntime};
+      const mounted = window.__agPrismProjectGit || globalThis.__agPrismProjectGit;
+      if (mounted && typeof mounted === 'object') {
+        mounted.__prismCodeHash = targetHash;
+        try { window.__agPrismProjectGit = mounted; } catch {}
+        try { globalThis.__agPrismProjectGit = mounted; } catch {}
+      }
+      return { ok: true, status: 'mounted', codeHash: targetHash };
+    };
+
+    if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {
+      document.addEventListener('DOMContentLoaded', () => { try { mountOrReuse(); } catch {} }, { once: true });
+      return { ok: true, status: 'deferred', codeHash: targetHash };
+    }
+    return mountOrReuse();
+  } catch (err) {
+    return { ok: false, status: 'error', channel: 'projectGit', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
+  }
+  })()`, codeHash);
+  }
+
   return {
     shouldEnableSuggester,
     shouldEnableTelemetry,
@@ -460,6 +539,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     buildWorkbenchEnhancerChannelExpression,
     shouldEnableContextMenu,
     buildContextMenuChannelExpression,
+    buildProjectGitChannelExpression,
   };
 }
 

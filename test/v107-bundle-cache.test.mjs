@@ -602,13 +602,15 @@ test('v107 A2-8: single-pass PrismDaemon.rebuildBundle cold hit parses .bundle-c
     assert.equal(dHit.workbenchEnhancerExpr, dCold.workbenchEnhancerExpr);
     assert.equal(dHit.contextMenuExpr, dCold.contextMenuExpr);
     assert.equal(dHit.prismDockExpr, dCold.prismDockExpr);
+    assert.equal(dHit.projectGitExpr, dCold.projectGitExpr);
     assert.equal(cacheReads, 1, 'rebuildBundle() cold hit across 15 channels must read .bundle-cache.json only once');
     assert.equal(cacheParses, 1, 'rebuildBundle() cold hit across 15 channels must JSON.parse .bundle-cache.json only once');
 
     const hitStats = dHit.cdp.getBundleCacheStats();
     assert.equal(hitStats.diskHits, 1);
-    assert.equal(hitStats.channelDiskHits, 17);
+    assert.equal(hitStats.channelDiskHits, 18);
     assert.equal(hitStats.channelHitsByName.hostPerf, 1);
+    assert.equal(hitStats.channelHitsByName.projectGit, 1);
     assert.equal(hitStats.channelHitsByName.wallpaper, 1);
     assert.equal(hitStats.channelHitsByName.periodicPicker, 1);
     assert.equal(hitStats.channelHitsByName.mascot, 1);

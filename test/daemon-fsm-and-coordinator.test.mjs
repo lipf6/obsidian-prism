@@ -136,6 +136,7 @@ function makeMinimalDaemon({
   daemon.workbenchEnhancerExpr = '';
   daemon.contextMenuExpr = '';
   daemon.hostPerfExpr = '';
+  daemon.projectGitExpr = '';
   daemon.sessions = new Map();
   daemon.swarmSessions = new Map();
   daemon._swarmAttaching = new Set();
@@ -205,6 +206,7 @@ function makeMinimalDaemon({
   daemon._hasOmniClientFile = () => false;
   daemon._hasSafeV2SidebarClientFile = () => false;
   daemon.channelOrchestrator._fileCheckOverrides.set('prismDock', () => false);
+  daemon.channelOrchestrator._fileCheckOverrides.set('projectGit', () => false);
   daemon.log = () => {};
   return daemon;
 }
@@ -888,6 +890,7 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
       __agPrismPromptEnhancer: trapExisting,
       __agPrismContextGuard: trapExisting,
       __agPrismComposerDrafts: trapExisting,
+      __agPrismProjectGit: trapExisting,
     };
     hostileWin.self = hostileWin;
     hostileWin.top = hostileWin;
