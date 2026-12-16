@@ -256,7 +256,7 @@ export class SessionRegistry {
 
   async _attachTargetInner(target, wsUrl) {
     const cdp = this._deps.getCdp();
-    const session = await cdp.CdpSession.connect(wsUrl, 3500);
+    const session = await cdp.CdpSession.connect(wsUrl, 5000);
     const entry = ensureEntryFsm(
       initRegistryChannelEntryFields(
         {
@@ -360,12 +360,12 @@ export class SessionRegistry {
         if (isMainIsolated) {
           const liveCdp = this._deps.getCdp();
           const cfgOnCtx = typeof liveCdp?.readConfig === 'function' ? liveCdp.readConfig() : null;
-          if (cfgOnCtx?.hostLocalization === 'off' && this._deps.isRunning() && !entry.session.closed) {
+          if (cfgOnCtx?.hostLocalization === 'off' && cfgOnCtx?.compatSeeded !== true && this._deps.isRunning() && !entry.session.closed) {
             const targetCtxId = ctx.id;
             const pauseIsoCtx = () => {
               if (!this._deps.isRunning() || entry.session.closed || !entry.contextFrames.has(targetCtxId)) return;
               const liveCfgNow = typeof this._deps.getCdp()?.readConfig === 'function' ? this._deps.getCdp().readConfig() : null;
-              if (liveCfgNow?.hostLocalization !== 'off') return;
+              if (liveCfgNow?.hostLocalization !== 'off' || liveCfgNow?.compatSeeded === true) return;
               void this._deps
                 .onSyncIsolatedHostI18n(entry, true, { contextIds: [targetCtxId] })
                 .then((r) => {

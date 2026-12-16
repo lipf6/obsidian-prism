@@ -837,8 +837,9 @@ test('5) ui-runtime & stream-choreography: runGuardedMut prefers discardMutation
 test('6) host-workbench-enhancer & inline-diff-client: passive scroll never sets scope[data-ag-scrolling], and incremental sync scopes code blocks & inline-diff chips', () => {
   const env = createMiniDom();
   const enhSrc = fs.readFileSync(path.join(ROOT, 'host-workbench-enhancer.js'), 'utf8');
-  const diffSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), 'utf8');
-  vm.runInNewContext(diffSrc, env.win);
+  for (const rel of ['vendor/inline-diff/inline-diff-styles.js', 'vendor/inline-diff/inline-diff-renderer.js', 'vendor/inline-diff/inline-diff-client.js']) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), env.win);
+  }
   vm.runInNewContext(enhSrc, env.win);
 
   const conv = env.makeEl('div', { attrs: { 'data-testid': 'conversation-view', 'data-cascade-id': 'cid-1' } });

@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 export const ALLOWED_MT_HOSTS = Object.freeze(
   new Set(['translate.googleapis.com', 'www.bing.com'])
 );
-export const GTX_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-CN', 'zh-TW': 'zh-TW', en: 'en', ja: 'ja', ko: 'ko', es: 'es', fr: 'fr', de: 'de', tr: 'tr' });
-export const BING_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', ko: 'ko', es: 'es', fr: 'fr', de: 'de', tr: 'tr' });
+export const GTX_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-CN', 'zh-TW': 'zh-TW', en: 'en', ja: 'ja', ko: 'ko', es: 'es', fr: 'fr', de: 'de', tr: 'tr', vi: 'vi', 'pt-BR': 'pt' });
+export const BING_TARGET_LANG_MAP = Object.freeze({ 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', en: 'en', ja: 'ja', ko: 'ko', es: 'es', fr: 'fr', de: 'de', tr: 'tr', vi: 'vi', 'pt-BR': 'pt' });
 
 const GTX_PROBE = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=ok';
 const BING_PAGE = 'https://www.bing.com/translator';
@@ -20,7 +20,7 @@ function normLang(lang) {
   if (!s || s === 'auto' || s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
   if (/^zh-(tw|hk|mo|hant)/.test(s) || s === 'tw' || s === 'hant') return 'zh-TW';
   if (/^zh(?:\b|-)/.test(s)) return 'zh-CN';
-  for (const [re, code] of [[/^(ja|jp)(?:\b|-)|^japanese$/, 'ja'], [/^(ko|kr)(?:\b|-)|^korean$/, 'ko'], [/^es(?:\b|-)|^spanish$/, 'es'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'], [/^tr(?:\b|-)|^turkish$|^türkçe$/, 'tr'], [/^en(?:\b|-)|^english$/, 'en']]) {
+  for (const [re, code] of [[/^(ja|jp)(?:\b|-)|^japanese$/, 'ja'], [/^(ko|kr)(?:\b|-)|^korean$/, 'ko'], [/^es(?:\b|-)|^spanish$/, 'es'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'], [/^tr(?:\b|-)|^turkish$|^türkçe$/, 'tr'], [/^vi(?:\b|-)|^vietnamese$|^tiếng việt$|^tieng viet$/, 'vi'], [/^pt(?:-br)?(?:\b|-)|^portuguese$|^portugu(?:e|ê)s$/, 'pt-BR'], [/^en(?:\b|-)|^english$/, 'en']]) {
     if (re.test(s)) return code;
   }
   return 'zh-CN';

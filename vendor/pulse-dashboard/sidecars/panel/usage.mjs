@@ -6,6 +6,7 @@ import {readFile,writeFile,mkdir,rename,readdir,unlink,open,stat,lstat} from 'no
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {tokenCount,resolveInputTokens,requestCacheMetrics} from './metrics.mjs';
+import {formatModelName} from './context.mjs';
 import {platformPaths} from '../../compat/platform.mjs';
 import {discoverLocalConversations,conversationId} from './local-conversations.mjs';
 import {setImmediate as yieldToLiveRequests} from 'node:timers/promises';
@@ -45,7 +46,7 @@ function finalizeQuotaWindows(specs,counts={}){
   }
   return out;
 }
-const cleanModel=value=>String(value||'Unknown').replace(/[\x00-\x1f\x7f]/g,'').slice(0,120);
+const cleanModel=value=>{const s=String(value||'Unknown').replace(/[\x00-\x1f\x7f]/g,'').slice(0,120);return (formatModelName(s)||s).slice(0,120);};
 const stamp=value=>typeof value==='string'&&/^20\d\d-\d\d-\d\dT/.test(value)&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
 const sum=r=>keys.reduce((n,k)=>n+(r[k]??0),0);
 function mergeUsageRow(row,old){const record={...row,at:row.at??old?.at??null,timeBasis:row.at===null&&old?.at!==null&&old?.at!==undefined?old.timeBasis:row.timeBasis};for(const key of keys)record[key]=row[key]??old?.[key]??null;return record;}
@@ -266,31 +267,31 @@ export class UsageLedger{
   ingestDisk(scope,id,jobDb,options={}){return this.ingestDiskRows(scope,id,{jobDb},options);}
   async mergeDisk(scope,id,input,{isCurrent=()=>true}={}){
     const file=this.file(scope,id).replace(/\.json$/,'.sqlite');
-      if(isCurrent()!==true)return;
-      await mkdir(join(this.directory,scope),{recursive:true});
-      let previous=null;for(const candidate of [file,this.file(scope,id)]){try{await stat(candidate);previous=candidate;break;}catch(e){if(e.code!=='ENOENT')throw e;}}
-      // Repeated settled-conversation polls often produce the same bounded row
-      // set. Remember a verified signature for each recently touched SQLite
-      // ledger so those polls neither start workers nor reread large databases.
-      // File identity is rechecked to avoid trusting external edits/deletion.
-      let signature=null;
-      if(previous===file&&Array.isArray(input.records)){
-        const digest=createHash('sha256');for(const row of input.records)digest.update(JSON.stringify(row)+'\n');signature=digest.digest('hex');
-        const cached=this.diskSignatures?.get(file),info=await lstat(file);
-        if(info.isSymbolicLink()||!info.isFile())throw Error('Linked usage source rejected');
-        if(cached&&cached.signature===signature&&cached.size===info.size&&cached.mtimeMs===info.mtimeMs&&cached.ctimeMs===info.ctimeMs&&cached.ino===info.ino){
-          if(isCurrent()!==true)return;return {changed:false,skipped:true};
-        }
+    if(isCurrent()!==true)return;
+    await mkdir(join(this.directory,scope),{recursive:true});
+    let previous=null;for(const candidate of [file,this.file(scope,id)]){try{await stat(candidate);previous=candidate;break;}catch(e){if(e.code!=='ENOENT')throw e;}}
+    // Repeated settled-conversation polls often produce the same bounded row
+    // set. Remember a verified signature for each recently touched SQLite
+    // ledger so those polls neither start workers nor reread large databases.
+    // File identity is rechecked to avoid trusting external edits/deletion.
+    let signature=null;
+    if(previous===file&&Array.isArray(input.records)){
+      const digest=createHash('sha256');for(const row of input.records)digest.update(JSON.stringify(row)+'\n');signature=digest.digest('hex');
+      const cached=this.diskSignatures?.get(file),info=await lstat(file);
+      if(info.isSymbolicLink()||!info.isFile())throw Error('Linked usage source rejected');
+      if(cached&&cached.signature===signature&&cached.size===info.size&&cached.mtimeMs===info.mtimeMs&&cached.ctimeMs===info.ctimeMs&&cached.ino===info.ino){
+        if(isCurrent()!==true)return;return {changed:false,skipped:true};
       }
-      const staging=file+'.'+randomUUID()+'.tmp';
-      try{
-        const result=await this.diskJob({action:'merge',scope,previous,staging,...input},{isCurrent});if(!result||isCurrent()!==true)return;
-        if(result.changed!==false){await rename(staging,file);this.revision++;await this._maybePrune(previous!==file);}
-        this.diskSignatures??=new Map();this.diskSignatures.delete(file);
-        if(signature){const info=await lstat(file);if(!info.isSymbolicLink()&&info.isFile())this.diskSignatures.set(file,{signature,size:info.size,mtimeMs:info.mtimeMs,ctimeMs:info.ctimeMs,ino:info.ino});}
-        while(this.diskSignatures.size>128)this.diskSignatures.delete(this.diskSignatures.keys().next().value);
-        return result;
-      }finally{for(const suffix of ['', '-journal'])await unlink(staging+suffix).catch(()=>{});}
+    }
+    const staging=file+'.'+randomUUID()+'.tmp';
+    try{
+      const result=await this.diskJob({action:'merge',scope,previous,staging,...input},{isCurrent});if(!result||isCurrent()!==true)return;
+      if(result.changed!==false){await rename(staging,file);this.revision++;await this._maybePrune(previous!==file);}
+      this.diskSignatures??=new Map();this.diskSignatures.delete(file);
+      if(signature){const info=await lstat(file);if(!info.isSymbolicLink()&&info.isFile())this.diskSignatures.set(file,{signature,size:info.size,mtimeMs:info.mtimeMs,ctimeMs:info.ctimeMs,ino:info.ino});}
+      while(this.diskSignatures.size>128)this.diskSignatures.delete(this.diskSignatures.keys().next().value);
+      return result;
+    }finally{for(const suffix of ['', '-journal'])await unlink(staging+suffix).catch(()=>{});}
   }
   ingestDiskRows(scope,id,input,options={}){
     if(!scope)return Promise.resolve();const file=this.file(scope,id);this.diskWrites=(this.diskWrites||0)+1;this.beginUsageWrite(scope);

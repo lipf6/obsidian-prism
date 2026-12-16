@@ -30,12 +30,21 @@ export const EMBEDDED_MODULES = Object.freeze({
   contextGuard: { configKey: 'contextGuard', onValue: 'on', offValue: 'off', tags: ['host-dom'] },
   composerDrafts: { configKey: 'composerDrafts', onValue: 'on', offValue: 'off', tags: ['host-dom'] },
   hostPerf: { configKey: 'hostPerf', onValue: 'on', offValue: 'off', tags: ['host-dom'] },
+  codexSuite: {
+    configKey: 'codexFlow',
+    onValue: 'on',
+    offValue: 'off',
+    extraOnDefaults: Object.freeze({ sideStage: 'on', nativeSkin: 'on' }),
+    extraOffDefaults: Object.freeze({ sideStage: 'off', nativeSkin: 'off' }),
+    beta: true,
+    tags: ['host-dom'],
+  },
 });
 
 export const DOCK_CATALOG_MODULES = Object.freeze([
   'wallpaper', 'mascot', 'ai', 'periodicModelPicker', 'effortSlider', 'telemetry',
   'sidebarStudio', 'projectPartitions', 'omniViewer',
-  'sidePanelVtabs', 'customAssets', 'visualAccents', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf',
+  'sidePanelVtabs', 'customAssets', 'visualAccents', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf', 'codexSuite',
 ]);
 
 export const MODULE_IMPACT_LEVELS = Object.freeze({
@@ -55,6 +64,7 @@ export const MODULE_IMPACT_LEVELS = Object.freeze({
   contextGuard: 'light',
   composerDrafts: 'light',
   hostPerf: 'light',
+  codexSuite: 'medium',
 });
 
 export const DLC_PARENTS = Object.freeze({

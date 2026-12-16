@@ -21,8 +21,8 @@ const messagesStorage = require(path.join(ROOT, 'src/utils/service-messages-stor
 const installSummaryI18n = require(path.join(ROOT, 'src/utils/install-summary-i18n.cjs'));
 const installPlugin = require(path.join(ROOT, 'tools/install-plugin.cjs'));
 
-const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -44,6 +44,8 @@ test('service-locale.cjs: 9-locale normalization, config priority, auto detectio
   assert.equal(serviceLocale.normalizeServiceLocale('de-DE'), 'de');
   assert.equal(serviceLocale.normalizeServiceLocale('tr_TR.UTF-8'), 'tr');
   assert.equal(serviceLocale.normalizeServiceLocale('türkçe'), 'tr');
+  assert.equal(serviceLocale.normalizeServiceLocale('vi_VN.UTF-8'), 'vi');
+  assert.equal(serviceLocale.normalizeServiceLocale('pt-BR'), 'pt-BR');
   assert.equal(serviceLocale.normalizeServiceLocale('unknown-xx'), 'en');
   assert.equal(serviceLocale.resolveServiceLocale(null), 'en');
   assert.equal(serviceLocale.resolveServiceLocale({}), 'en');
@@ -76,7 +78,7 @@ test('All backend service i18n catalogs cover 9 locales cleanly (0 CJK in non-CJ
   ];
   for (const [name, cat] of catalogs) {
     assert.equal(cat.yue, undefined, `${name} must not define standalone yue`);
-    assert.deepEqual(Object.keys(cat).sort(), [...CANONICAL_9].sort(), `${name} must cover exactly 9 locales`);
+    assert.deepEqual(Object.keys(cat).sort(), [...CANONICAL_9].sort(), `${name} must cover exactly 11 locales`);
     const zhKeys = Object.keys(cat['zh-CN']).sort();
     for (const loc of CANONICAL_9) {
       assert.deepEqual(Object.keys(cat[loc]).sort(), zhKeys, `${name}[${loc}] keys must match zh-CN`);

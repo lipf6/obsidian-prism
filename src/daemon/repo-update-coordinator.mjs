@@ -408,16 +408,20 @@ export function buildCombinedUpdateStatus(
   const gitHasUpdate = Boolean(isGitRemote && gitState.behind > 0);
   const relHasUpdate = Boolean(rel.hasUpdate);
   const hasUpdate = gitHasUpdate || relHasUpdate;
-  const mode = isGitRemote ? 'git' : rel.mode || (process.platform === 'win32' ? 'installer' : 'manual');
+  const mode = isGitRemote ? 'git' : rel.mode || (process.platform === 'win32' || process.platform === 'linux' ? 'installer' : 'manual');
   const hotReloadCapable = isGitRemote ? true : Boolean(rel.hotReloadCapable);
   const manualRequired = isGitRemote ? false : Boolean(rel.manualRequired);
+  const relError = rel.lastError || rel.error || null;
+  const checkFailed = action === 'check-update' && !isGitRemote && (rel.ok === false || Boolean(relError));
   return {
-    ok: true, action, channel, updateChannel, isPrerelease, currentVersion,
+    ok: !checkFailed,
+    ...(checkFailed ? { error: relError || 'check_failed' } : {}),
+    action, channel, updateChannel, isPrerelease, currentVersion,
     latestVersion: rel.latestVersion || currentVersion, latestTag: rel.latestTag || null,
     hasUpdate, autoUpdate, mode, hotReloadCapable, manualRequired,
     releaseUrl: rel.releaseUrl || RELEASES_PAGE_URL, downloadUrl: rel.downloadUrl || null,
     checkedAt: rel.checkedAt || (isGitRemote ? Date.now() : null),
-    applying: Boolean(upd.updateService?.applying), lastError: rel.lastError || rel.error || null,
+    applying: Boolean(upd.updateService?.applying), lastError: relError,
     isGitRepo: Boolean(gitState?.isGitRepo), hasRemote: isGitRemote,
     behind: Number(gitState?.behind || 0),
     branch: gitState?.branch || 'standalone', commit: gitState?.commit || currentVersion,
@@ -579,6 +583,7 @@ export async function executeRepoAction(upd, rawInput = {}, secondArg = undefine
     if (hasFreshCached) {
       return {
         ...upd._lastUpdateState,
+        ok: true,
         action: 'update-status',
         channel,
         updateChannel: channel,
@@ -618,6 +623,7 @@ export async function executeRepoAction(upd, rawInput = {}, secondArg = undefine
       if (settled?.done && settled.res && settled.res.channel === channel) {
         return {
           ...settled.res,
+          ok: true,
           action: 'update-status',
           channel,
           updateChannel: channel,
@@ -650,6 +656,16 @@ export async function executeRepoAction(upd, rawInput = {}, secondArg = undefine
       allowAutoApply: false,
       channel: explicitChannel,
     });
+    const relError = res?.lastError || res?.error || null;
+    if (!res?.hasRemote && (res?.ok === false || (Boolean(relError) && !res?.hasUpdate))) {
+      return {
+        ...res,
+        ok: false,
+        error: res?.error || relError || 'check_failed',
+        lastError: relError,
+        action: 'check-update',
+      };
+    }
     return { ...res, action: 'check-update' };
   }
   if (rawInput?.action === 'apply-update') {

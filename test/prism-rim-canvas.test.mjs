@@ -267,7 +267,7 @@ test('surface-composer-card 使用全周 prism rim，interaction-takeover-card �
     'style.css 必须为 [data-ag-cs-prism-reflect="bottom"] 卡片（含问答卡与排队卡）挂载共享 .ag-cs-prism-rim-cv 定位样式'
   );
   assert.ok(
-    css.includes('& :is([data-testid="interaction-takeover-card"],.agy-takeover-frame){border-color:var(--border,var(--ag-cs-border-2))!important}'),
+    css.includes('& :is([data-testid="interaction-takeover-card"],.agy-takeover-frame){border-color:var(--border,var(--ag-cs-border-2))!important;'),
     'style.css 必须赋予暗色问答卡与输入框呼应的边缘质感'
   );
   assert.ok(

@@ -98,7 +98,7 @@ final class PluginManifest {
         if let rawDef = raw["defaultConfig"]?.objectValue { for (k, v) in rawDef { if case .null = v { continue }; defaultConfig[k] = v } }
         var validators = CdpHelper.createDefaultValidators()
         if let rawVal = raw["validators"]?.objectValue { for (k, v) in rawVal { if case .null = v { continue }; validators[k] = v } }
-        let version = raw["version"]?.stringValue ?? "1.0.9"
+        let version = raw["version"]?.stringValue ?? "1.1.0-beta.5"
         return PluginManifest(
             version: version,
             styleId: raw["styleId"]?.stringValue ?? "ag-prism-css",
@@ -313,28 +313,6 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
 }
 
 enum CdpHelper {
-    static func getPortFilePath() -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return ((home as NSString)
-            .appendingPathComponent("Library/Application Support/Antigravity/DevToolsActivePort"))
-    }
-
-    static func readPort(overridePort: Int?) -> Int? {
-        if let p = overridePort, p > 0 { return p }
-        if let envPort = ProcessInfo.processInfo.environment["AG_CDP_PORT"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !envPort.isEmpty,
-           let p = Int(envPort), p > 0 {
-            return p
-        }
-        let portFile = getPortFilePath()
-        guard let text = try? String(contentsOfFile: portFile, encoding: .utf8) else { return nil }
-        let firstLine = text.components(separatedBy: CharacterSet.newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if let p = Int(firstLine), p > 0 {
-            return p
-        }
-        return nil
-    }
-
     // Shared ephemeral session for /json/list probes.
     private static let listPagesSession: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -416,15 +394,15 @@ enum CdpHelper {
         return String(h, radix: 36)
     }
 
-    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr"]
+    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr","vi","pt-BR"]
     private static let onOffValues = ["on","off"]
     private static let autoOnOffValues = ["auto","on","off"]
     private static let strictOnBoolKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
-    private static let notOffBoolKeys = ["homeGlow","smoothCaret","contextMenu","showDownloadableContent"]
+    private static let notOffBoolKeys = ["homeGlow","smoothCaret","contextMenu","showDownloadableContent","telemetryPassiveQuotaOnly"]
 
     // Schema (83 keys)
     private static let enumSchemaSpecs: [(String, String, String)] = [
-    ("language","auto","L"),("lang","auto","L"),("palette","obsidian","host,obsidian,warm,claude"),("themeOverride","auto","auto,dark,light"),("lightPreset","crystal","crystal,alabaster"),("darkAuraStyle","prism","prism,neon"),
+    ("language","auto","L"),("lang","auto","L"),("palette","obsidian","host,obsidian,warm,claude"),("preAstraPalette","",",obsidian,warm,claude"),("themeOverride","auto","auto,dark,light"),("lightPreset","crystal","crystal,alabaster"),("darkAuraStyle","prism","prism,neon"),
     ("motionLevel","ultra","off,subtle,standard,ultra"),("performanceMode","balanced","balanced,performance,quality,auto,eco"),("targetFps","180","60,120,180,native"),("telemetryModule","auto","A"),("telemetryQuotaMode","compact","compact,both"),
     ("effortSliderModule","auto","A"),("effortMemory","on","O"),("periodicModelPicker","standard","standard,keyboard3d,off"),("thoughtTranslate","off","off,machine,ai"),("thoughtTrigger","preload","preload,expand"),
     ("homeLayout","studio","studio,classic,off"),("homeMode","studio","studio,classic,off"),("convRipple","off","off,subtle,medium,full"),("ripple","on","O"),("composer","on","O"),("placeholderStyle","studio","studio,host"),("promptStyle","studio","studio,host"),
@@ -433,14 +411,14 @@ enum CdpHelper {
     ("chatFont","default","default,system-sans,noto-sans,inter,harmony,custom"),("uiFontSize","default","default,12px,14px,16px"),("codeFont","default","default,jetbrains,cascadia,sfmono,custom"),("ambientIntensity","100","0,35,70,100"),
     ("darkAura","subtle","subtle,balanced,vivid"),("thoughtView","immersive","immersive,bilingual"),("omniModule","on","O"),("linkTarget","builtin","builtin,external"),("sidebarStudio","off","O"),("hostLocalization","auto","A"),
     ("autoUpdate","off","O"),("updateChannel","stable","stable,beta"),("sidePanelVerticalTabs","off","O"),("customCss","off","O"),("uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"),
-    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),
+    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),("codexFlow","on","O"),("sideStage","on","O"),("sideStageMiniPod","off","O"),("nativeSkin","on","O"),
     ]
     private static let boolSchemaDefaultTrueKeys = ["homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent"]
-    private static let boolSchemaDefaultFalseKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
+    private static let boolSchemaDefaultFalseKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard","telemetryPassiveQuotaOnly"]
     private static let stringSchemaKeys = ["chatFontCustom","codeFontCustom","themeId","hiddenDockTabs","uiFontCustom","terminalFontCustom","telemetryMetrics","telemetryCardOrder"]
 
     private static func expandEnumSpec(_ spec: String) -> JsonValue {
-        let items = spec == "L" ? canonicalLangValues : (spec == "A" ? autoOnOffValues : (spec == "O" ? onOffValues : spec.split(separator: ",").map(String.init)))
+        let items = spec == "L" ? canonicalLangValues : (spec == "A" ? autoOnOffValues : (spec == "O" ? onOffValues : spec.split(separator: ",", omittingEmptySubsequences: false).map(String.init)))
         return .array(items.map { .string($0) })
     }
 
@@ -458,7 +436,7 @@ enum CdpHelper {
 
     static func createFreshInstallConfig() -> [String: JsonValue] {
         var d = createDefaultConfig()
-        d["configVersion"] = .int(2); d["mascot"] = .string("off"); d["homeGlow"] = .bool(false); d["homeRipple"] = .bool(false); d["ripple"] = .string("off")
+        d["configVersion"] = .int(2); d["compatSeeded"] = .bool(false); d["mascot"] = .string("off"); d["homeGlow"] = .bool(false); d["homeRipple"] = .bool(false); d["ripple"] = .string("off")
         d["convRipple"] = .string("off"); d["hiddenDockTabs"] = .string("wallpaper,mascot,ai")
         d["features"] = .object(["wallpaper": .bool(false), "mascot": .bool(false), "ai": .bool(false)])
         return d
@@ -633,10 +611,11 @@ enum CdpHelper {
         }
         for k in strictOnBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toStrictOnBool(v)) } }
         for k in notOffBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toBoolOnOff(v)) } }
-        for k in ["telemetryModule","effortSliderModule","effortMemory","omniModule","sidebarStudio","autoUpdate","sidebarNavFold","projectPartitions","sidePanelVerticalTabs","customCss","promptEnhancer","contextGuard","storageGuard","hostPerf","composerDrafts","inlineDiff","strictInputFocus","batterySaver"] {
+        for k in ["telemetryModule","effortSliderModule","effortMemory","omniModule","sidebarStudio","autoUpdate","sidebarNavFold","projectPartitions","sidePanelVerticalTabs","customCss","promptEnhancer","contextGuard","storageGuard","hostPerf","composerDrafts","inlineDiff","strictInputFocus","batterySaver","codexFlow","sideStage","sideStageMiniPod","nativeSkin"] {
             if let v = out[k], case .bool(let b) = v { out[k] = .string(b ? "on" : "off") }
         }
         if out["palette"]?.stringValue == "claude" { out["palette"] = .string("warm") }
+        if out["preAstraPalette"]?.stringValue == "claude" { out["preAstraPalette"] = .string("warm") }
         if let pm = out["performanceMode"]?.stringValue { if pm == "auto" { out["performanceMode"] = .string("balanced") } else if pm == "eco" { out["performanceMode"] = .string("performance") } }
         if out["mascot"]?.stringValue == "dual" { out["mascot"] = .string("crab") }
         else if let ms = out["mascot"]?.stringValue, let nm = normalizeMascotConfigValue(ms) { out["mascot"] = .string(nm) }
@@ -661,6 +640,7 @@ enum CdpHelper {
                 if k == "pollIntervalMs" { if let iv = extractSchemaInteger(v), iv >= 500 && iv <= 60000 { cfg[k] = .int(iv) }; continue }
                 if k == "configVersion" { if let iv = extractSchemaInteger(v), iv >= 1 && iv <= 10 { cfg[k] = .int(iv) }; continue }
                 if k == "autoPromptCdpRelaunch" || k == "autoRelaunchOnBareLaunch" { if v.boolValue != nil { cfg[k] = v }; continue }
+                if k == "compatSeeded" { if v.boolValue != nil { cfg[k] = v }; continue }
                 if k == "features" { if let normFeat = validateFeaturesConfig(v) { cfg[k] = .object(normFeat) }; continue }
                 if (builtinValidators[k] == nil && manifest.validators[k] == nil) || validateConfigEntry(manifest: manifest, key: k, value: v) { cfg[k] = v }
             }
@@ -684,6 +664,7 @@ enum CdpHelper {
         if key == "pollIntervalMs" { guard let iv = extractSchemaInteger(value) else { return false }; return iv >= 500 && iv <= 60000 }
         if key == "configVersion" { guard let iv = extractSchemaInteger(value) else { return false }; return iv >= 1 && iv <= 10 }
         if key == "autoPromptCdpRelaunch" || key == "autoRelaunchOnBareLaunch" { if case .bool = value { return true }; return false }
+        if key == "compatSeeded" { if case .bool = value { return true }; return false }
         guard let rule = manifest.validators[key] ?? builtinValidators[key] else { return false }
         if let ruleStr = rule.stringValue {
             if ruleStr == "boolean" {
@@ -714,6 +695,7 @@ enum CdpHelper {
 
         let reconciledPatch = reconcileConfigAliases(validPatch)
         var next = readConfig(baseDir: baseDir, manifest: manifest)
+        if reconciledPatch["compatSeeded"]?.boolValue == true && next["compatSeeded"]?.boolValue != false { return true }
         for (k, v) in reconciledPatch {
             next[k] = v
         }
@@ -800,6 +782,7 @@ enum CdpHelper {
             let cmd = runPsQuery(pid: pid, format: "command=").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\", with: "/").lowercased()
             if cmd.isEmpty { return false }
             if cmd.contains("obsidian-prism") || cmd.contains("antigravity-prism") || cmd.contains("agy-claude-style") ||
+               cmd.contains("sidecars/daemon/boot.mjs") || cmd.contains("daemon/boot.mjs") ||
                cmd.contains("sidecars/daemon/main.mjs") || cmd.contains("daemon/main.mjs") || cmd.contains("watch.js") { return true }
             if !pluginDir.isEmpty {
                 let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
@@ -815,11 +798,11 @@ enum CdpHelper {
                 let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").lowercased()
                 if !normPlugin.isEmpty && args.contains(normPlugin) { hasPrismOwner = true }
             }
-            let hasDaemonEntry = args.contains("sidecars/daemon/main.mjs") || args.contains("/daemon/main.mjs") || args.contains("/watch.js")
+            let hasDaemonEntry = args.contains("sidecars/daemon/boot.mjs") || args.contains("/daemon/boot.mjs") || args.contains("sidecars/daemon/main.mjs") || args.contains("/daemon/main.mjs") || args.contains("/watch.js")
             let matchedLock = (!pluginDir.isEmpty && readNativeDaemonPid(pluginDir: pluginDir) == pid) ||
                               (readNativeDaemonPid(pluginDir: getDefaultNativePluginDir()) == pid)
             if (hasPrismOwner || matchedLock) && hasDaemonEntry { return true }
-            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && args.contains("main.mjs") { return true }
+            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && (args.contains("boot.mjs") || args.contains("main.mjs")) { return true }
             return false
         }
         return false
@@ -1149,7 +1132,9 @@ enum CdpHelper {
     static func ensureNativeDaemonRunning(pluginDir: String, cdpPort: Int? = nil, preferredApp: String? = nil, log: ((String) -> Void)? = nil) -> Bool {
         if ProcessInfo.processInfo.environment["AG_PRISM_NO_NATIVE_DAEMON"] == "1" || pluginDir.isEmpty { return false }
         if isNativeDaemonAlive(pluginDir: pluginDir) { return true }
-        let daemonEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/main.mjs")
+        let bootEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/boot.mjs")
+        let mainEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/main.mjs")
+        let daemonEntry = FileManager.default.fileExists(atPath: bootEntry) ? bootEntry : mainEntry
         guard FileManager.default.fileExists(atPath: daemonEntry) else { return false }
         let runtime: (executable: String, runAsNode: Bool)? =
             findAntigravityNodeRuntime(preferredApp: preferredApp) ?? findFallbackNodeExecutable().map { ($0, false) }
@@ -1236,6 +1221,7 @@ enum CdpHelper {
                 }
                 if lowerCmd.contains("--type=") ||
                    lowerCmd.contains("sidecar_sdk") ||
+                   lowerCmd.contains("boot.mjs") ||
                    lowerCmd.contains("main.mjs") ||
                    lowerCmd.contains("watch.js") {
                     continue
@@ -1287,14 +1273,6 @@ enum CdpHelper {
             let path = (dir as NSString).appendingPathComponent(".relaunch-prompt-state.json")
             try? atomicWriteJsonObject(obj, toFile: path)
         }
-    }
-
-    static func escapeAppleScriptString(_ s: String) -> String {
-        return s
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\r", with: "\\r")
-            .replacingOccurrences(of: "\n", with: "\\n")
     }
 
     static func normalizeAntigravityAppPath(_ rawPath: String) -> String {
@@ -1360,7 +1338,9 @@ enum CdpHelper {
     }
 
     private static func isSidecarOrWatcherCommand(_ lowerCmd: String) -> Bool {
-        return lowerCmd.contains("sidecars/daemon/main.mjs") ||
+        return lowerCmd.contains("sidecars/daemon/boot.mjs") ||
+            lowerCmd.contains("/daemon/boot.mjs") ||
+            lowerCmd.contains("sidecars/daemon/main.mjs") ||
             lowerCmd.contains("/daemon/main.mjs") ||
             lowerCmd.contains("sidecar_sdk") ||
             lowerCmd.contains("obsidian-prism-watcher") ||
@@ -1662,7 +1642,7 @@ enum CdpHelper {
             "      try { window.__agPrismSidebar?.destroy?.(); } catch {}\n      try { delete window.__agPrismSidebar; } catch {}\n" +
             "      try { if (document.documentElement) ['data-ag-prism-mode', 'data-ag-prism-chat-kind', 'data-ag-prism-chat-telemetry', 'data-ag-cs-space', 'data-ag-cs-space-palette', 'data-ag-cs-space-accent'].forEach((a) => document.documentElement.removeAttribute(a)); } catch {}\n" +
             "    } else { try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {} }\n" +
-            "    try { const hiMode = effectiveCfg.hostLocalization; const hiLang = effectiveCfg.language; const navL = String((typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '').trim(); if (hiMode === 'off') window.__agPrismHostI18n?.setMode?.('off'); else if (hiMode === 'on') window.__agPrismHostI18n?.setMode?.('on'); else if ((hiLang && hiLang !== 'zh-CN' && hiLang !== 'tr' && hiLang !== 'auto') || ((!hiLang || hiLang === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|tr(?:$|-))/i.test(navL))) window.__agPrismHostI18n?.destroy?.(); else window.__agPrismHostI18n?.setMode?.('auto'); } catch {}\n" +
+            "    try { const hiMode = effectiveCfg.hostLocalization; const hiLang = effectiveCfg.language; const navL = String((typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '').trim(); if (hiMode === 'off') window.__agPrismHostI18n?.setMode?.('off'); else if (hiMode === 'on') window.__agPrismHostI18n?.setMode?.('on'); else if ((hiLang && hiLang !== 'zh-CN' && hiLang !== 'tr' && hiLang !== 'vi' && hiLang !== 'pt-BR' && hiLang !== 'auto') || ((!hiLang || hiLang === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|(?:tr|vi|pt)(?:$|-))/i.test(navL))) window.__agPrismHostI18n?.destroy?.(); else window.__agPrismHostI18n?.setMode?.('auto'); } catch {}\n" +
             "    if (document.documentElement) {\n" +
             "      if (effectiveCfg && effectiveCfg.thoughtTranslate && effectiveCfg.thoughtTranslate !== 'off') document.documentElement.setAttribute('data-ag-prism-thought-view', effectiveCfg.thoughtView === 'bilingual' ? 'bilingual' : 'immersive');\n" +
             "      else document.documentElement.removeAttribute('data-ag-prism-thought-view');\n" +
@@ -1674,9 +1654,10 @@ enum CdpHelper {
 
     static func buildOmniClientExpression(baseDir: String, manifest: PluginManifest) -> String {
         let omniPath = (baseDir as NSString).appendingPathComponent("vendor/omni-viewer/omni-client.js")
-        guard let clientSource = try? String(contentsOfFile: omniPath, encoding: .utf8), !clientSource.isEmpty else {
+        guard let raw = try? String(contentsOfFile: omniPath, encoding: .utf8), !raw.isEmpty else {
             return ""
         }
+        let clientSource = splitWrap(baseDir, raw, "o")
         let config = readConfig(baseDir: baseDir, manifest: manifest)
         let cfgJson = MiniJson.stringify(.object(config), pretty: false)
         let hashJson = MiniJson.stringifyString(computeHash(clientSource))
@@ -1790,7 +1771,7 @@ enum CdpHelper {
             return ""
         }
         let verbsSource = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/thought-translator/tool-step-verbs.js").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
-        let clientSource = verbsSource.isEmpty ? rawClientSource : (verbsSource + ";\n" + rawClientSource)
+        let clientSource = splitWrap(baseDir, verbsSource.isEmpty ? rawClientSource : (verbsSource + ";\n" + rawClientSource), "t")
         var bootCfg = reconcileConfigAliases(rawCfg)
         let rawMode = (bootCfg["thoughtTranslate"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         bootCfg["thoughtTranslate"] = .string(rawMode == "machine" ? "machine" : "ai")
@@ -1882,9 +1863,10 @@ enum CdpHelper {
     static func buildInlineDiffExpression(baseDir: String, cfg: [String: JsonValue]?) -> String {
         if !shouldEnableInlineDiff(cfg) { return "" }
         guard let clientPath = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/inline-diff/inline-diff-client.js"),
-              let clientSource = try? String(contentsOfFile: clientPath, encoding: .utf8), !clientSource.isEmpty else {
+              let raw = try? String(contentsOfFile: clientPath, encoding: .utf8), !raw.isEmpty else {
             return ""
         }
+        let clientSource = splitWrap(baseDir, raw, "d")
         let bootCfg = reconcileConfigAliases(cfg ?? [:])
         let bootCfgJson = MiniJson.stringify(.object(bootCfg), pretty: false)
         let codeHash = computeHash(clientSource)
@@ -1930,8 +1912,7 @@ enum CdpHelper {
 
     static func buildInjectExpression(baseDir: String, manifest: PluginManifest) throws -> String {
         let config = readConfig(baseDir: baseDir, manifest: manifest)
-        let cssPath = (baseDir as NSString).appendingPathComponent("style.css")
-        let css = try String(contentsOfFile: cssPath, encoding: .utf8)
+        let css = try readCombinedCss(baseDir)
         let bundle = try readRuntimeBundle(baseDir: baseDir, manifest: manifest)
         let codeHash = computeHash(bundle)
 

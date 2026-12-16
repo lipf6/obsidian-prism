@@ -4,16 +4,8 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const {
-  IS_WIN,
-  isSymlinkPathSync,
-  getFileSig,
-} = require('../utils/fs-safe.cjs');
-const {
-  STYLE_ID,
-  LEGACY_STYLE_ID,
-  SETTING_BINDING,
-} = require('../config/schema.cjs');
+const { IS_WIN, isSymlinkPathSync, getFileSig } = require('../utils/fs-safe.cjs');
+const { STYLE_ID, LEGACY_STYLE_ID, SETTING_BINDING } = require('../config/schema.cjs');
 const { RUNTIME_PARTS } = require('./part-preprocess.cjs');
 const {
   BUNDLE_CACHE_SCHEMA_VERSION,
@@ -28,6 +20,7 @@ const {
   freezeBundleCacheRoot,
   isValidBundleBaseTemplate,
   isValidBundleCacheEntry,
+  validateAndAssembleBundleEntry,
   isValidChannelCacheEntry,
 } = require('./cache-validate.cjs');
 
@@ -35,8 +28,7 @@ const {
 function listSelfFingerprintFiles(rootDir) {
   const files = [{ rel: 'cdp.js', fullPath: path.join(rootDir, 'cdp.js'), optional: false }];
   const fixedSrc = [
-    'src/utils/fs-safe.cjs',
-    'src/config/schema.cjs',
+    'src/utils/fs-safe.cjs', 'src/config/schema.cjs', 'src/compat/third-party-compat.cjs',
   ];
   for (const rel of fixedSrc) {
     files.push({ rel, fullPath: path.join(rootDir, ...rel.split('/')), optional: true });
@@ -91,7 +83,7 @@ function matchesCachedStatTuples(cachedStats, fileSpecs, statFn = fs.statSync) {
 
 function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
   let _cdpSelfHashCache = { sig: '', hash: '' };
-  let _selfFilesDirCache = { compilerMtime: -1, channelsMtime: -1, files: null, pathSet: null };
+  let _selfFilesDirCache = { compilerMtime: -1, channelsMtime: -1, files: null, pathSet: null, bundleFiles: null };
   const _selfStatMemo = new Map();
   let _statEpochDepth = 0;
   let _bundleCacheRootCache = {
@@ -119,7 +111,7 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
     const files = listSelfFingerprintFiles(rootDir);
     const pathSet = new Set(files.map((f) => f.fullPath));
     _selfStatMemo.clear();
-    _selfFilesDirCache = { compilerMtime: cMtime, channelsMtime: chMtime, files, pathSet };
+    _selfFilesDirCache = { compilerMtime: cMtime, channelsMtime: chMtime, files, pathSet, bundleFiles: null };
     return files;
   }
 
@@ -175,11 +167,17 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
   }
 
   function getBundleSourceFiles() {
+    const selfFiles = getCachedSelfFingerprintFiles();
+    if (_selfFilesDirCache.bundleFiles) return _selfFilesDirCache.bundleFiles;
     const files = [
-      ...getCachedSelfFingerprintFiles(),
+      ...selfFiles,
       { rel: 'style.css', fullPath: path.join(rootDir, 'style.css'), optional: false },
+      { rel: 'src/theme/prism-theme-tokens.css', fullPath: path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css'), optional: true },
       // i18n-locales.js 活跃语言迷你切片会打入 Channel 1 bootCfg.__uiSlice，纳入源哈希确保缓存强一致
       { rel: 'i18n-locales.js', fullPath: path.join(rootDir, 'i18n-locales.js'), optional: true },
+      { rel: 'src/runtime/i18n-tr-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-tr-locale.js'), optional: true },
+      { rel: 'src/runtime/i18n-vi-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-vi-locale.js'), optional: true },
+      { rel: 'src/runtime/i18n-pt-br-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-pt-br-locale.js'), optional: true },
     ];
     for (const partName of RUNTIME_PARTS) {
       files.push({ rel: partName, fullPath: path.join(rootDir, partName), optional: false });
@@ -191,6 +189,7 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
         });
       }
     }
+    _selfFilesDirCache.bundleFiles = files;
     return files;
   }
 
@@ -546,11 +545,12 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
           );
         }
         if (matchedEnt) {
-          if (isValidBundleCacheEntry(matchedEnt, baseTemplate)) {
+          const assembled = validateAndAssembleBundleEntry(matchedEnt, baseTemplate);
+          if (assembled !== null) {
             return {
               hit: true,
               reason: 'hit',
-              expr: baseTemplate.basePrefix + matchedEnt.bootCfgJson + baseTemplate.baseSuffix,
+              expr: assembled,
               codeHash: matchedEnt.codeHash,
               existingEntries: [],
               baseTemplate,

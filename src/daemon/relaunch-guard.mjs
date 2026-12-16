@@ -1,5 +1,7 @@
 // Obsidian Prism 快捷方式 CDP 参数退避同步与无端口重启弹窗守卫（Tier 1，独立组合类，无原型 Mixin）
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { discoverActivePort } from './constants.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
@@ -44,6 +46,33 @@ export class RelaunchGuard {
     this._shortcutSyncInFlight = false;
     this._shortcutForcePending = false;
     this._hostDetectCache = null;
+    this._promptedWatcherPids = new Set();
+    this._lastWatcherPromptAt = 0;
+  }
+
+  async detectHostCandidate({ maxAgeMs = 30000 } = {}) {
+    const cdp = this._getCdp?.();
+    const hasHook = typeof this._relaunchHooks?.detectHost === 'function';
+    if (!hasHook && isAutomatedTestRuntime() && process.env.PRISM_ENABLE_HOST_DETECT_IN_TEST !== '1' && cdp?._isMock !== true) {
+      return null;
+    }
+    const detectFn = hasHook
+      ? this._relaunchHooks.detectHost
+      : typeof cdp?.detectRunningAntigravityHost === 'function'
+      ? () => cdp.detectRunningAntigravityHost(this._portFile ? { portFile: this._portFile } : undefined)
+      : null;
+    if (!detectFn) return null;
+    const now = Date.now();
+    if (!hasHook && this._hostDetectCache && now - this._hostDetectCache.at < maxAgeMs) {
+      return this._hostDetectCache.host;
+    }
+    try {
+      const host = await detectFn();
+      this._hostDetectCache = { at: Date.now(), host: host || null };
+      return host || null;
+    } catch {
+      return null;
+    }
   }
 
   setRootDir(dir) {
@@ -144,6 +173,49 @@ export class RelaunchGuard {
     }
   }
 
+  _maybeDispatchWindowsWatcherRelaunchPrompt(host, now, cdp) {
+    const hooks = this._relaunchHooks;
+    const plat = hooks?.platform || process.platform;
+    if (plat !== 'win32' || !host?.pid) return false;
+    const hasTestHook = typeof hooks?.spawnWatcherPrompt === 'function' || typeof hooks?.watcherExePath === 'string';
+    if (!hasTestHook && isAutomatedTestRuntime()) return false;
+    const hostAgeMs = host.startMs > 0 ? Math.max(0, now - host.startMs) : now - this._noPortSinceMs;
+    if (hostAgeMs < this.noPortRelaunchThresholdMs) return false;
+    if (this._promptedWatcherPids.has(host.pid)) return false;
+    if (this._lastWatcherPromptAt > 0 && now - this._lastWatcherPromptAt < 300000) return false;
+    const extraDirs = Array.isArray(hooks?.stateExtraDirs) ? hooks.stateExtraDirs : [];
+    if (typeof cdp?.hasRelaunchBeenPromptedForHost === 'function' && cdp.hasRelaunchBeenPromptedForHost(this._rootDir, host.pid, host.startMs, extraDirs)) {
+      return false;
+    }
+    const localAppData = String(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')).trim();
+    const watcherExe = typeof hooks?.watcherExePath === 'string' ? hooks.watcherExePath.trim() : path.join(localAppData, 'obsidian-prism', 'obsidian-prism-watcher.exe');
+    if (!watcherExe) return false;
+    if (typeof hooks?.spawnWatcherPrompt !== 'function') {
+      try {
+        const lst = fs.lstatSync(watcherExe);
+        if (!lst || lst.isSymbolicLink() || !lst.isFile()) return false;
+      } catch {
+        return false;
+      }
+    }
+    if (this._promptedWatcherPids.size >= 128) this._promptedWatcherPids.clear();
+    this._promptedWatcherPids.add(host.pid);
+    this._lastWatcherPromptAt = now;
+    const watcherDir = path.dirname(watcherExe);
+    const args = ['--once-relaunch-prompt', '--dir', watcherDir];
+    if (this._rootDir) args.push('--plugin-dir', path.resolve(this._rootDir));
+    try {
+      const spawnFn = typeof hooks?.spawnWatcherPrompt === 'function' ? hooks.spawnWatcherPrompt : spawn;
+      const child = spawnFn(watcherExe, args, { cwd: watcherDir, detached: true, stdio: 'ignore', windowsHide: true });
+      child?.on?.('error', () => {});
+      child?.unref?.();
+      this._log(`[relaunch-guard] Dispatched on-demand watcher --once-relaunch-prompt for pid=${host.pid}`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async handleMissingCdpPort() {
     this._hasActiveCdpPort = false;
     this._shortcutAllClean = false;
@@ -166,26 +238,23 @@ export class RelaunchGuard {
     }
 
     const cdp = this._getCdp?.();
-    const detectFn =
-      typeof this._relaunchHooks?.detectHost === 'function'
-        ? this._relaunchHooks.detectHost
-        : typeof cdp?.detectRunningAntigravityHost === 'function'
-        ? () => cdp.detectRunningAntigravityHost()
-        : null;
-    if (!detectFn) return;
-
-    const useDetectCache = typeof this._relaunchHooks?.detectHost !== 'function';
-    const detectNow = Date.now();
-    let host = null;
-    if (useDetectCache && this._hostDetectCache && detectNow - this._hostDetectCache.at < 30000) {
-      host = this._hostDetectCache.host;
-    } else {
-      host = await detectFn();
-      if (useDetectCache) this._hostDetectCache = { at: Date.now(), host };
-    }
+    const host = await this.detectHostCandidate({ maxAgeMs: 30000 });
     if (!this._isRunning()) return;
     if (!host || !host.pid) {
       this._noPortSinceMs = Date.now();
+      return;
+    }
+
+    if (host.hasDebugPortSwitch || host.hasDebugPipeSwitch) {
+      return;
+    }
+
+    if (host.commandLineObservable === false) {
+      if (host.pid !== this._lastObservedHostPid) {
+        this._lastObservedHostPid = host.pid;
+        this._log(`[relaunch-guard] Host pid=${host.pid} cdp-port-unobservable; skipping relaunch prompt`);
+      }
+      this._maybeDispatchWindowsWatcherRelaunchPrompt(host, now, cdp);
       return;
     }
 
@@ -193,10 +262,6 @@ export class RelaunchGuard {
       this._lastObservedHostPid = host.pid;
       this._shortcutAllClean = false;
       this.maybeSyncShortcuts(true);
-    }
-
-    if (host.hasDebugPortSwitch) {
-      return;
     }
 
     const hostAgeMs = host.startMs > 0 ? Math.max(0, Date.now() - host.startMs) : now - this._noPortSinceMs;

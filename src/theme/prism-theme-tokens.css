@@ -1,0 +1,146 @@
+/* Obsidian Prism Theme Token Semantic Contract Layer (L1) */
+html[data-ag-cs-style] {
+  --ag-prism-bg-canvas: #0e0e11;
+  --ag-prism-bg-elevated: #131418eb;
+  --ag-prism-bg-card: #15161be0;
+  --ag-prism-bg-popover: #17181ef5;
+  --ag-prism-bg-pill: #ffffff0f;
+  --ag-prism-bg-hover: #ffffff1a;
+  --ag-prism-border-subtle: #ffffff14;
+  --ag-prism-border-default: #ffffff24;
+  --ag-prism-border-strong: #ffffff3d;
+  --ag-prism-glass-blur: 18px;
+  --ag-prism-glass-sheen: #ffffff0f;
+  --ag-prism-shadow-surface: 0 10px 28px #0000006b;
+  --ag-prism-shadow-popover: 0 20px 50px #00000099;
+  --ag-prism-text-primary: #f1f5f9;
+  --ag-prism-text-secondary: #cbd5e1;
+  --ag-prism-text-muted: #94a3b8;
+  --ag-prism-text-placeholder: #64748b;
+  --ag-prism-accent: #60a5fa;
+  --ag-prism-accent-soft: #60a5fa24;
+  --ag-prism-accent-border: #60a5fa57;
+  --ag-prism-status-success: #34d399;
+  --ag-prism-status-warning: #fbbf24;
+  --ag-prism-status-error: #f87171;
+  --ag-prism-rim-gradient: linear-gradient(90deg, #60a5fa, #a78bfa, #38bdf8);
+  --ag-prism-rim-opacity: 0.78;
+  --ag-prism-rim-glow: 0 0 18px #60a5fa5c;
+}
+
+html[data-ag-cs-style][data-ag-cs-palette="warm"]:not([data-ag-cs-theme="light"]) {
+  --ag-prism-bg-canvas: #171412;
+  --ag-prism-bg-elevated: #1f1b18eb;
+  --ag-prism-bg-card: #26211de0;
+  --ag-prism-bg-popover: #211d19f5;
+  --ag-prism-bg-pill: #f4e8d612;
+  --ag-prism-bg-hover: #f4e8d61f;
+  --ag-prism-border-subtle: #f4e8d614;
+  --ag-prism-border-default: #f4e8d626;
+  --ag-prism-border-strong: #f4e8d640;
+  --ag-prism-glass-sheen: #fff4e40d;
+  --ag-prism-shadow-surface: 0 10px 28px #0a070475;
+  --ag-prism-shadow-popover: 0 20px 50px #0806039e;
+  --ag-prism-text-primary: #f5efe6;
+  --ag-prism-text-secondary: #d7cdc0;
+  --ag-prism-text-muted: #a6998a;
+  --ag-prism-text-placeholder: #7a6f63;
+  --ag-prism-accent: #e08a58;
+  --ag-prism-accent-soft: #e08a5829;
+  --ag-prism-accent-border: #e08a585c;
+  --ag-prism-status-success: #58b885;
+  --ag-prism-status-warning: #eab34d;
+  --ag-prism-status-error: #e56b5d;
+  --ag-prism-rim-gradient: linear-gradient(90deg, #e08a58, #eab34d, #d97757);
+  --ag-prism-rim-opacity: 0.72;
+  --ag-prism-rim-glow: 0 0 18px #e08a5852;
+}
+
+html[data-ag-cs-style][data-ag-cs-theme="light"] {
+  --ag-prism-bg-canvas: #f6f8fc;
+  --ag-prism-bg-elevated: #ffffffeb;
+  --ag-prism-bg-card: #ffffffd6;
+  --ag-prism-bg-popover: #fffffff7;
+  --ag-prism-bg-pill: #0f172a0d;
+  --ag-prism-bg-hover: #0f172a14;
+  --ag-prism-border-subtle: #0f172a12;
+  --ag-prism-border-default: #0f172a21;
+  --ag-prism-border-strong: #0f172a38;
+  --ag-prism-glass-blur: 16px;
+  --ag-prism-glass-sheen: #ffffffad;
+  --ag-prism-shadow-surface: 0 8px 24px #0f172a14;
+  --ag-prism-shadow-popover: 0 18px 44px #0f172a24;
+  --ag-prism-text-primary: #0f172a;
+  --ag-prism-text-secondary: #334155;
+  --ag-prism-text-muted: #64748b;
+  --ag-prism-text-placeholder: #94a3b8;
+  --ag-prism-accent: #2563eb;
+  --ag-prism-accent-soft: #2563eb1c;
+  --ag-prism-accent-border: #2563eb47;
+  --ag-prism-status-success: #10b981;
+  --ag-prism-status-warning: #d97706;
+  --ag-prism-status-error: #dc2626;
+  --ag-prism-rim-gradient: linear-gradient(90deg, #3b82f6, #8b5cf6, #06b6d4);
+  --ag-prism-rim-opacity: 0.68;
+  --ag-prism-rim-glow: 0 0 14px #2563eb38;
+}
+
+html[data-ag-cs-style][data-ag-cs-theme="light"][data-ag-cs-light-preset="alabaster"],
+html[data-ag-cs-style][data-ag-cs-theme="light"][data-ag-cs-palette="warm"]:not([data-ag-cs-light-preset="crystal"]) {
+  --ag-prism-bg-canvas: #faf7f2;
+  --ag-prism-bg-elevated: #fdf9f3f0;
+  --ag-prism-bg-card: #fffcf7e0;
+  --ag-prism-bg-popover: #fdf9f2fa;
+  --ag-prism-bg-pill: #4434240f;
+  --ag-prism-bg-hover: #4434241a;
+  --ag-prism-border-subtle: #44342414;
+  --ag-prism-border-default: #44342424;
+  --ag-prism-border-strong: #4434243d;
+  --ag-prism-glass-blur: 14px;
+  --ag-prism-glass-sheen: #fffcf6b8;
+  --ag-prism-shadow-surface: 0 8px 24px #382a1a12;
+  --ag-prism-shadow-popover: 0 18px 44px #382a1a21;
+  --ag-prism-text-primary: #29221c;
+  --ag-prism-text-secondary: #53473b;
+  --ag-prism-text-muted: #7c6f62;
+  --ag-prism-text-placeholder: #a49688;
+  --ag-prism-accent: #c96a3a;
+  --ag-prism-accent-soft: #c96a3a1f;
+  --ag-prism-accent-border: #c96a3a4d;
+  --ag-prism-status-success: #2f855a;
+  --ag-prism-status-warning: #c07a1c;
+  --ag-prism-status-error: #c53030;
+  --ag-prism-rim-gradient: linear-gradient(90deg, #d97745, #eab308, #e08a58);
+  --ag-prism-rim-opacity: 0.64;
+  --ag-prism-rim-glow: 0 0 14px #c96a3a33;
+}
+
+html[data-ag-cs-style][data-ag-cs-palette="host"]:not(#_),
+html[data-ag-cs-style][data-astra-engine="on"][data-ag-cs-palette="host"]:not(#_) {
+  --ag-prism-bg-canvas: var(--background, #0b0e14);
+  --ag-prism-bg-elevated: var(--popover, var(--card, var(--background, #10141eeb)));
+  --ag-prism-bg-card: var(--card, var(--background, #131824db));
+  --ag-prism-bg-popover: var(--popover, var(--card, #10141e));
+  --ag-prism-bg-pill: var(--secondary, var(--muted, #94a3b824));
+  --ag-prism-bg-hover: var(--accent, var(--secondary, #94a3b833));
+  --ag-prism-border-subtle: var(--border, #94a3b824);
+  --ag-prism-border-default: var(--border, #94a3b838);
+  --ag-prism-border-strong: var(--input, var(--border, #94a3b857));
+  --ag-prism-glass-blur: 14px;
+  --ag-prism-glass-sheen: color-mix(in srgb, var(--foreground, #fff) 6%, transparent);
+  --ag-prism-shadow-surface: 0 8px 24px #00000038;
+  --ag-prism-shadow-popover: 0 18px 44px #00000057;
+  --ag-prism-text-primary: var(--foreground, #e2e8f0);
+  --ag-prism-text-secondary: var(--secondary-foreground, var(--foreground, #cbd5e1));
+  --ag-prism-text-muted: var(--muted-foreground, #94a3b8);
+  --ag-prism-text-placeholder: var(--muted-foreground, #64748b);
+  --ag-prism-accent: var(--primary, #60a5fa);
+  --ag-prism-accent-soft: color-mix(in srgb, var(--primary, #60a5fa) 14%, transparent);
+  --ag-prism-accent-border: color-mix(in srgb, var(--primary, #60a5fa) 34%, transparent);
+  --ag-prism-status-success: var(--chart-2, #34d399);
+  --ag-prism-status-warning: var(--chart-3, #fbbf24);
+  --ag-prism-status-error: var(--destructive, #f87171);
+  --ag-prism-rim-gradient: linear-gradient(90deg, var(--primary, #60a5fa), var(--ring, var(--primary, #a78bfa)));
+  --ag-prism-rim-opacity: 0.72;
+  --ag-prism-rim-glow: 0 0 16px color-mix(in srgb, var(--primary, #60a5fa) 30%, transparent);
+}

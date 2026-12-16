@@ -123,6 +123,7 @@ const ADR_FILES = [
   'docs/adr/ADR-007-dlc-module-paradigm.md',
   'docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md',
   'docs/adr/ADR-009-ch25-ch26-gate-admission.md',
+  'docs/adr/ADR-010-11-locales-gate-admission.md',
 ];
 
 test('Phase 1 directory hygiene: community docs live in .github/, multilingual docs in docs/, Windows bat scripts in scripts/win/, and root stays within allowlist', () => {

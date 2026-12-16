@@ -576,32 +576,32 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
     const D_BLD = ['244, 244, 245', '253, 224, 71', '221, 214, 254', '176, 224, 255'];
 
     const dSc = (ctx, st, curFill) => {
-      const wp = st.wp, isDark = wp.on ? true : B(st.isDark), maxTok = Number(st.maxTokens) > 0 ? Number(st.maxTokens) : 512000;
+      const wp = st.wp, dk = wp.on ? true : B(st.isDark), maxTok = Number(st.maxTokens) > 0 ? Number(st.maxTokens) : 512000;
       const tickX = TUBE_X + TUBE_OUT_R + 1.8, topCh = LIP_Y + 8, botCh = HEM_Y + 14, hCh = botCh - topCh, ti = tIx(st.accentTone);
       ctx.save(); ctx.font = '500 9px Inter, system-ui, "Segoe UI", sans-serif'; ctx.textBaseline = 'middle';
       for (const sf of [0.125, 0.375, 0.625, 0.875]) {
-        ctx.fillStyle = isDark ? 'rgba(168, 190, 224, 0.18)' : 'rgba(30, 41, 59, 0.24)';
+        ctx.fillStyle = dk ? 'rgba(168, 190, 224, 0.18)' : 'rgba(30, 41, 59, 0.24)';
         ctx.fillRect(tickX, R(botCh - sf * hCh) - 0.4, 1.8, 0.85);
       }
-      const activeCols = wp.on ? wp.hex : (isDark ? D_TICK_HEX : L_TICK_HEX)[ti];
-      const glowCols = ['161, 161, 170, 0.20', '217, 119, 6, 0.18', '139, 92, 246, 0.18', isDark ? '92, 198, 252, 0.18' : '37, 99, 235, 0.16'];
+      const activeCols = wp.on ? wp.hex : (dk ? D_TICK_HEX : L_TICK_HEX)[ti];
+      const glowCols = ['161, 161, 170, 0.20', '217, 119, 6, 0.18', '139, 92, 246, 0.18', dk ? '92, 198, 252, 0.18' : '37, 99, 235, 0.16'];
       for (let i = 0; i < 3; i++) {
         const frac = [0.25, 0.5, 0.75][i], ty = R(botCh - frac * hCh), reached = curFill >= frac - 0.012;
         if (reached) {
           ctx.fillStyle = wp.on ? rgbaArr(i < 2 ? wp.base : wp.glow[0], st.critical ? 0.34 : 0.22) : `rgba(${st.critical ? '234, 88, 12, 0.20' : glowCols[ti]})`;
           ctx.fillRect(tickX - 0.5, ty - 1.1, 4.0, 2.2);
         }
-        ctx.fillStyle = reached ? (st.critical && !wp.on ? (isDark ? '#F59E0B' : '#EA580C') : activeCols[i]) : (isDark ? 'rgba(172, 194, 228, 0.28)' : 'rgba(30, 41, 59, 0.38)');
+        ctx.fillStyle = reached ? (st.critical && !wp.on ? (dk ? '#F59E0B' : '#EA580C') : activeCols[i]) : (dk ? 'rgba(172, 194, 228, 0.28)' : 'rgba(30, 41, 59, 0.38)');
         ctx.fillRect(tickX, ty - 0.5, 3.0, 1.0);
-        ctx.fillStyle = reached ? (isDark ? 'rgba(222, 236, 252, 0.88)' : 'rgba(15, 23, 42, 0.90)') : (isDark ? 'rgba(140, 154, 178, 0.58)' : 'rgba(30, 41, 59, 0.62)');
+        ctx.fillStyle = reached ? (dk ? 'rgba(222, 236, 252, 0.88)' : 'rgba(15, 23, 42, 0.90)') : (dk ? 'rgba(140, 154, 178, 0.58)' : 'rgba(30, 41, 59, 0.62)');
         ctx.fillText(formatTickTokens(maxTok * frac), tickX + 4.2, ty + 0.3);
       }
       ctx.restore();
     };
 
-    const getIonCylGrad = (ctx, isDark, tone = 'cobalt', wp = WP_OFF) => {
+    const getIonCylGrad = (ctx, dk, tone = 'cobalt', wp = WP_OFF) => {
       if (wp.on && wp.sig !== lastWpGradSig) { gradCache.clear(); lastWpGradSig = wp.sig; }
-      const key = wp.on ? `wp:${wp.sig}` : `${isDark ? 'd' : 'l'}:${tone}`;
+      const key = wp.on ? `wp:${wp.sig}` : `${dk ? 'd' : 'l'}:${tone}`;
       let g = gradCache.get(key);
       if (g) return g;
       g = ctx.createLinearGradient(TUBE_X - TUBE_IN_R, 0, TUBE_X + TUBE_IN_R, 0);
@@ -611,7 +611,7 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
       } else {
         const ti = tIx(tone), eD = ti === 0 ? '24, 24, 27' : '15, 23, 58';
         const eL = rgT(ti === 0 ? '63, 63, 70' : L_RIM[ti], ti === 3 ? 0.32 : '0.30');
-        addG(g, [0, isDark ? rgT(eD, 0.58) : eL, 0.24, 'rgba(255, 255, 255, 0.08)', 0.5, isDark ? (ti === 0 ? 'rgba(228, 228, 231, 0.14)' : 'rgba(168, 220, 255, 0.14)') : 'rgba(255, 255, 255, 0.22)', 0.82, isDark ? rgT(eD, 0.38) : (ti === 3 ? 'rgba(30, 64, 175, 0.20)' : eL), 1, isDark ? rgT(eD, 0.64) : (ti === 3 ? 'rgba(30, 64, 175, 0.34)' : eL)]);
+        addG(g, [0, dk ? rgT(eD, 0.58) : eL, 0.24, 'rgba(255, 255, 255, 0.08)', 0.5, dk ? (ti === 0 ? 'rgba(228, 228, 231, 0.14)' : 'rgba(168, 220, 255, 0.14)') : 'rgba(255, 255, 255, 0.22)', 0.82, dk ? rgT(eD, 0.38) : (ti === 3 ? 'rgba(30, 64, 175, 0.20)' : eL), 1, dk ? rgT(eD, 0.64) : (ti === 3 ? 'rgba(30, 64, 175, 0.34)' : eL)]);
       }
       gradCache.set(key, g); return g;
     };
@@ -625,16 +625,16 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
     };
 
     const d2D = (ctx, st) => {
-      const wp = st.wp, wpOn = wp.on, isDark = wpOn ? true : B(st.isDark), W = [255, 255, 255];
+      const wp = st.wp, wpOn = wp.on, dk = wpOn ? true : B(st.isDark), W = [255, 255, 255];
       const tone = st.accentTone || 'cobalt', ti = tIx(tone), snap = phys.readSnapshotInto(snapBuf), surfY = phys.getSurfacePixelY();
       const tilt = snap.tiltAngle, slope = M.tan(tilt) * TUBE_IN_R, isCl = st.camp === 'claude', isCrit = B(st.critical), wpCrit = wpOn && isCrit, calm = B(st.rm || st.subtle);
       const cw = 0.5 + 0.5 * M.sin(eT * 4.4), cB = (wpCrit && !calm) ? (0.45 + 0.55 * cw * cw) : 0;
       const wMix = (i, t, a) => rgbaArr(mixRgb(wp.glow[i], W, t), a);
-      const bladeCol = wpOn ? wMix(0, 0.28 + 0.36 * cB, 0.96) : isCrit ? (isDark ? 'rgba(255, 236, 168, 0.94)' : 'rgba(234, 88, 12, 0.96)') : (isDark ? rgT(D_BLD[ti], 0.94) : rgT(['39, 39, 42', '180, 83, 9', '109, 40, 217', '3, 105, 161'][ti], 0.96));
+      const bladeCol = wpOn ? wMix(0, 0.28 + 0.36 * cB, 0.96) : isCrit ? (dk ? 'rgba(255, 236, 168, 0.94)' : 'rgba(234, 88, 12, 0.96)') : (dk ? rgT(D_BLD[ti], 0.94) : rgT(['39, 39, 42', '180, 83, 9', '109, 40, 217', '3, 105, 161'][ti], 0.96));
 
       ctx.save();
       trCap(ctx, TUBE_X, TUBE_OUT_R, TOP_OUT, FLOOR_OUT, RC_OUT, RC_OUT);
-      ctx.fillStyle = wpOn ? rgbaArr(scaleRgb(wp.base, 0.24), 0.16) : (isDark ? (ti === 0 ? 'rgba(24, 24, 27, 0.14)' : 'rgba(11, 16, 30, 0.12)') : getAirGlassGrad2D(ctx, tone));
+      ctx.fillStyle = wpOn ? rgbaArr(scaleRgb(wp.base, 0.24), 0.16) : (dk ? (ti === 0 ? 'rgba(24, 24, 27, 0.14)' : 'rgba(11, 16, 30, 0.12)') : getAirGlassGrad2D(ctx, tone));
       ctx.fill();
 
       if (surfY < FLOOR_IN - 0.5) {
@@ -643,15 +643,15 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
         const lBase = ['39, 39, 42', '146, 64, 14', '91, 33, 182', '29, 78, 216'][ti];
         const stops = wpOn
           ? [0, rgbaArr(scaleRgb(wp.base, 0.28), 0.94), 0.48, rgbaArr(scaleRgb(wp.base, 0.76), 0.92), 1, rgbaArr(mixRgb(wp.base, W, 0.16), 0.92)]
-          : isCrit ? (isDark ? [0, 'rgba(92, 37, 9, 0.92)', 0.38, 'rgba(189, 84, 19, 0.90)', 0.75, 'rgba(241, 153, 18, 0.90)', 1, 'rgba(254, 213, 79, 0.90)'] : [0, 'rgba(124, 58, 237, 0.94)', 0.52, 'rgba(234, 88, 12, 0.93)', 1, 'rgba(245, 158, 11, 0.94)'])
-          : ti < 3 ? (isDark ? [0, rgT(dBase, 0.92), 0.45, rgT(['82, 82, 91', '180, 83, 9', '109, 40, 217'][ti], '0.90'), 1, rgT(D_TOP[ti], '0.90')] : [0, rgT(lBase, 0.94), 0.52, rgT(L_TOP[ti], 0.93), 1, rgT(['113, 113, 122', '245, 158, 11', '168, 85, 247'][ti], 0.94)])
-          : isDark ? [0, rgT(dBase, 0.92), 0.36, isCl ? 'rgba(32, 72, 180, 0.90)' : 'rgba(27, 73, 178, 0.90)', 0.74, isCl ? 'rgba(64, 132, 252, 0.90)' : 'rgba(49, 134, 255, 0.90)', 1, 'rgba(92, 198, 252, 0.90)']
+          : isCrit ? (dk ? [0, 'rgba(92, 37, 9, 0.92)', 0.38, 'rgba(189, 84, 19, 0.90)', 0.75, 'rgba(241, 153, 18, 0.90)', 1, 'rgba(254, 213, 79, 0.90)'] : [0, 'rgba(124, 58, 237, 0.94)', 0.52, 'rgba(234, 88, 12, 0.93)', 1, 'rgba(245, 158, 11, 0.94)'])
+          : ti < 3 ? (dk ? [0, rgT(dBase, 0.92), 0.45, rgT(['82, 82, 91', '180, 83, 9', '109, 40, 217'][ti], '0.90'), 1, rgT(D_TOP[ti], '0.90')] : [0, rgT(lBase, 0.94), 0.52, rgT(L_TOP[ti], 0.93), 1, rgT(['113, 113, 122', '245, 158, 11', '168, 85, 247'][ti], 0.94)])
+          : dk ? [0, rgT(dBase, 0.92), 0.36, isCl ? 'rgba(32, 72, 180, 0.90)' : 'rgba(27, 73, 178, 0.90)', 0.74, isCl ? 'rgba(64, 132, 252, 0.90)' : 'rgba(49, 134, 255, 0.90)', 1, 'rgba(92, 198, 252, 0.90)']
           : snap.fill >= 0.72 ? [0, '#1D4ED8', 0.55, '#4F46E5', 1, '#7C3AED']
           : [0, rgT(lBase, 0.94), 0.52, isCl ? 'rgba(59, 102, 228, 0.93)' : 'rgba(37, 99, 235, 0.93)', 1, rgT(L_TOP[3], 0.94)];
         addG(lG, stops);
         const colPath = () => trCol(ctx, TUBE_X, TUBE_IN_R, surfY - slope, surfY + slope, FLOOR_IN, RC_IN);
         colPath(); ctx.fillStyle = lG; ctx.fill();
-        colPath(); ctx.fillStyle = getIonCylGrad(ctx, isDark, tone, wp); ctx.fill();
+        colPath(); ctx.fillStyle = getIonCylGrad(ctx, dk, tone, wp); ctx.fill();
 
         if (wpCrit) {
           ctx.save();
@@ -667,7 +667,7 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
       }
 
       const fDot = (x, y, rx, ry = rx) => { ctx.beginPath(); ctx.ellipse(TUBE_X + x, y, rx, ry, 0, 0, P2); ctx.fill(); };
-      if (!wpOn) ctx.fillStyle = isDark ? (isCl ? 'rgba(182, 198, 255, 0.50)' : 'rgba(176, 224, 255, 0.50)') : 'rgba(255, 255, 255, 0.68)';
+      if (!wpOn) ctx.fillStyle = dk ? (isCl ? 'rgba(182, 198, 255, 0.50)' : 'rgba(176, 224, 255, 0.50)') : 'rgba(255, 255, 255, 0.68)';
       let dI = 0;
       for (let sy = surfY + 7; sy < FLOOR_IN - 6; sy += 7.5) {
         const half = mx(4, TUBE_IN_R - 4);
@@ -679,9 +679,9 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
       }
       for (let i = 0; i < mn(8, phys.bubbles.length); i++) {
         const b = phys.bubbles[i]; if (b.y <= surfY + 2) continue;
-        ctx.fillStyle = wpOn ? wMix(i % 3, 0.52, '0.90') : (isDark ? 'rgba(220, 242, 255, 0.84)' : 'rgba(240, 249, 255, 0.92)');
+        ctx.fillStyle = wpOn ? wMix(i % 3, 0.52, '0.90') : (dk ? 'rgba(220, 242, 255, 0.84)' : 'rgba(240, 249, 255, 0.92)');
         fDot(b.x, b.y, mx(0.85, b.r * 0.7));
-        if (!isDark) { ctx.strokeStyle = isCrit ? 'rgba(194, 65, 12, 0.72)' : rgT(L_MID[ti], 0.68); ctx.lineWidth = 0.65; ctx.stroke(); }
+        if (!dk) { ctx.strokeStyle = isCrit ? 'rgba(194, 65, 12, 0.72)' : rgT(L_MID[ti], 0.68); ctx.lineWidth = 0.65; ctx.stroke(); }
       }
       for (let i = 0; i < mn(4, phys.fallingDrops.length); i++) {
         const d = phys.fallingDrops[i]; ctx.fillStyle = bladeCol; fDot(d.x, d.y, d.r * 0.75, d.r * 1.15);
@@ -696,9 +696,9 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
         ctx.strokeStyle = addG(ctx.createLinearGradient(-TUBE_IN_R, 0, TUBE_IN_R, 0), [0, wMix(0, 0.25 + 0.35 * cB, 0.96), 0.5, wMix(1, 0.35 + 0.40 * cB, 0.98), 1, wMix(2, 0.25 + 0.35 * cB, 0.96)]);
         ctx.lineWidth = wpCrit ? 1.45 + 0.45 * cB : 1.2; eArc(0, M.PI);
       } else {
-        ctx.fillStyle = isCrit ? 'rgba(234, 88, 12, 0.44)' : (isDark ? rgT(D_TOP[ti], ti === 0 ? 0.32 : 0.36) : rgT(L_TOP[ti], ti === 0 ? 0.48 : ti === 3 ? 0.56 : '0.50'));
+        ctx.fillStyle = isCrit ? 'rgba(234, 88, 12, 0.44)' : (dk ? rgT(D_TOP[ti], ti === 0 ? 0.32 : 0.36) : rgT(L_TOP[ti], ti === 0 ? 0.48 : ti === 3 ? 0.56 : '0.50'));
         eArc(0, P2, 1);
-        ctx.strokeStyle = isDark ? rgT(ti === 0 ? '228, 228, 231' : D_BLD[ti], ti < 2 ? 0.42 : 0.44) : rgT(L_MID[ti], ti === 3 ? 0.58 : 0.56);
+        ctx.strokeStyle = dk ? rgT(ti === 0 ? '228, 228, 231' : D_BLD[ti], ti < 2 ? 0.42 : 0.44) : rgT(L_MID[ti], ti === 3 ? 0.58 : 0.56);
         ctx.lineWidth = 0.75; eArc(M.PI, P2);
         ctx.strokeStyle = bladeCol; ctx.lineWidth = 1.15; eArc(0, M.PI);
       }
@@ -707,12 +707,12 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
       if (typeof st.hoveredSlice === 'number' && st.hoveredSlice >= 0 && surfY < FLOOR_IN - 2) {
         const rt = Array.isArray(st.ratios) ? st.ratios : [0.08, 0.27, 0.12], r0 = Number(rt[0]) || 0, r1 = Number(rt[1]) || 0, r2 = Number(rt[2]) || 0;
         const sumR = mx(1e-3, r0 + r1 + r2), midF = st.hoveredSlice < 0.5 ? (r0 * 0.5) / sumR : st.hoveredSlice < 1.5 ? (r0 + r1 * 0.5) / sumR : (r0 + r1 + r2 * 0.5) / sumR;
-        ctx.save(); ctx.strokeStyle = wpOn ? wMix(1, 0.45, '0.90') : (isDark ? 'rgba(176, 224, 255, 0.85)' : 'rgba(255, 255, 255, 0.92)');
+        ctx.save(); ctx.strokeStyle = wpOn ? wMix(1, 0.45, '0.90') : (dk ? 'rgba(176, 224, 255, 0.85)' : 'rgba(255, 255, 255, 0.92)');
         ctx.lineWidth = 1.1; ctx.beginPath(); ctx.ellipse(TUBE_X, FLOOR_IN - mx(12, FLOOR_IN - surfY) * midF, TUBE_IN_R - 0.8, 2.8, 0, 0, M.PI); ctx.stroke(); ctx.restore();
       }
 
       const tx = TUBE_X - TUBE_OUT_R * 0.72, topTY = TOP_OUT + 16, botTY = FLOOR_OUT - 16;
-      if (isDark) {
+      if (dk) {
         ctx.fillStyle = wpOn ? wMix(2, 0.62, 0.34 + 0.14 * cB) : 'rgba(200, 226, 255, 0.32)';
         ctx.fillRect(tx, topTY, 0.8, botTY - topTY);
       } else {
@@ -722,8 +722,8 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
       }
 
       trCap(ctx, TUBE_X, TUBE_OUT_R, TOP_OUT, FLOOR_OUT, RC_OUT, RC_OUT);
-      ctx.strokeStyle = wpOn ? rgbaArr(mixRgb(wpCrit ? wp.glow[0] : mixRgb(wp.base, wp.glow[0], 0.45), W, 0.3 + 0.42 * cB), +(0.74 + 0.2 * cB).toFixed(2)) : (isDark ? rgT(ti === 3 ? '172, 204, 248' : D_TOP[ti], ti === 1 ? 0.62 : ti === 2 ? 0.64 : 0.68) : rgT(L_RIM[ti], 0.68));
-      ctx.lineWidth = wpCrit ? 1.25 : (isDark ? 1.0 : 1.15); ctx.stroke(); ctx.restore();
+      ctx.strokeStyle = wpOn ? rgbaArr(mixRgb(wpCrit ? wp.glow[0] : mixRgb(wp.base, wp.glow[0], 0.45), W, 0.3 + 0.42 * cB), +(0.74 + 0.2 * cB).toFixed(2)) : (dk ? rgT(ti === 3 ? '172, 204, 248' : D_TOP[ti], ti === 1 ? 0.62 : ti === 2 ? 0.64 : 0.68) : rgT(L_RIM[ti], 0.68));
+      ctx.lineWidth = wpCrit ? 1.25 : (dk ? 1.0 : 1.15); ctx.stroke(); ctx.restore();
     };
 
     const stepInternal = (dtSec, isInitBoot) => {
@@ -736,7 +736,7 @@ outColor=clamp(vec4(sc.rgb+vC*vA*(1.-sc.a),sc.a+vA*(1.-sc.a)),0.,1.);}`;
       else { phys.setTargetFill(st.fill); if (!isInitBoot) { eT += dt; sCk += dt; phys.step(dt); } }
 
       const pm = readVialPerf(), maxDpr = pm === 'performance' ? 1 : pm === 'quality' ? 2 : 1.5;
-      const dpr = mn((typeof window !== 'undefined' && window.devicePixelRatio) || 1, maxDpr);
+      const dpr = mn(getWin()?.devicePixelRatio || 1, maxDpr);
       const targetW = R(cssW * dpr), targetH = R(cssH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) { canvas.width = targetW; canvas.height = targetH; lastScaleSig = ''; }
 

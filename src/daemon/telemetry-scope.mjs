@@ -1,21 +1,69 @@
 // Obsidian Prism 遥测 Scope 归一化、远程环境隔离与 Renderer LS-RPC 路由纯函数（无原型 Mixin，供 TelemetrySubsystem 调用）
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   buildRendererRpcExpression,
   buildRendererRpcCallExpression,
   extractModelLabelMap,
   extractModelEnums,
   normalizeRendererUserStatus,
-  normalizeRendererQuotaSummary,
   normalizeRendererSummaries,
   normalizeRendererTrajectory,
 } from '../../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
-import { quotaContextKey, quotaAccountHash, withoutQuotaForce, isValidQuotaSuccess, QUOTA_ACCOUNT_ROUTE_STORAGE } from './quota-guard.mjs';
+import { quotaAccountHash, QUOTA_ACCOUNT_ROUTE_STORAGE } from './quota-guard.mjs';
 import { FORBIDDEN_SCOPE_SEGMENTS, RPC_ROUTE_STORAGE } from './constants.mjs';
 import serviceLocale from '../utils/service-locale.cjs';
 import storageMessages from '../utils/service-messages-storage.cjs';
 
 const { resolveServiceLocale } = serviceLocale;
 const { getStorageMessage } = storageMessages;
+
+export const HEAVY_TRAJECTORY_DB_BYTES = 50 * 1024 * 1024;
+export const HEAVY_TRAJECTORY_RPC_MS = 1200;
+const HEAVY_STAT_TTL_MS = 60_000;
+
+export function markHeavyTrajectory(tel, cascadeId, reason = '') {
+  const cid = String(cascadeId || '').trim().toLowerCase();
+  if (!cid || !tel || typeof tel !== 'object') return false;
+  if (!(tel._heavyTrajectoryIds instanceof Set)) tel._heavyTrajectoryIds = new Set();
+  const isNew = !tel._heavyTrajectoryIds.has(cid);
+  tel._heavyTrajectoryIds.add(cid);
+  if (isNew && typeof tel.log === 'function') {
+    tel.log(`[telemetry] Heavy trajectory circuit opened for ${cid} (${reason || 'threshold'})`);
+  }
+  return isNew;
+}
+
+export function isHeavyTrajectory(tel, cascadeId, { dbSize = 0, conversationsDir = '' } = {}) {
+  const cid = String(cascadeId || '').trim().toLowerCase();
+  if (!cid || !tel || typeof tel !== 'object') return false;
+  if (tel._heavyTrajectoryIds instanceof Set && tel._heavyTrajectoryIds.has(cid)) return true;
+  const knownBytes = Number(dbSize || 0);
+  if (Number.isFinite(knownBytes) && knownBytes > HEAVY_TRAJECTORY_DB_BYTES) {
+    markHeavyTrajectory(tel, cid, `db=${Math.round(knownBytes / 1048576)}MB`);
+    return true;
+  }
+  if (tel._disableHeavyDiskStat === true) return false;
+  const convDir = conversationsDir || tel._conversationsDir || path.join(os.homedir(), '.gemini', 'antigravity', 'conversations');
+  if (!convDir || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(cid)) return false;
+  if (!(tel._heavyDbStatCache instanceof Map)) tel._heavyDbStatCache = new Map();
+  const now = Date.now();
+  const cached = tel._heavyDbStatCache.get(cid);
+  if (cached && now - cached.at < HEAVY_STAT_TTL_MS) return cached.heavy;
+  let heavy = false;
+  try {
+    const st = fs.lstatSync(path.join(convDir, `${cid}.db`));
+    if (st && !st.isSymbolicLink() && st.isFile() && st.size > HEAVY_TRAJECTORY_DB_BYTES) {
+      heavy = true;
+      markHeavyTrajectory(tel, cid, `db=${Math.round(st.size / 1048576)}MB`);
+    }
+  } catch {}
+  tel._heavyDbStatCache.delete(cid);
+  tel._heavyDbStatCache.set(cid, { at: now, heavy });
+  while (tel._heavyDbStatCache.size > 256) tel._heavyDbStatCache.delete(tel._heavyDbStatCache.keys().next().value);
+  return heavy;
+}
 
 function sanitizeScopeSegment(raw) {
   let s = String(raw || '').trim();
@@ -313,8 +361,55 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
       };
       const now = Date.now();
       let cachedHit = null;
+      const existingHit = tel._scopedTrajCache.get(cacheKey) || null;
+      if (isHeavyTrajectory(tel, cid, { dbSize: Number(trajOpts?.dbSize || trajOpts?.summary?.dbSize || 0), conversationsDir: trajOpts?.conversationsDir || '' })) {
+        const peek = await tel.invokeRendererLsRpc('PeekContextState', { cascadeId }, routeOpts).catch(() => null);
+        const heavyGms = [];
+        let heavyTotalGm = null;
+        let heavyGmSteps = 0;
+        let gmOffset = 0;
+        for (let gmPage = 0; gmPage < 64; gmPage += 1) {
+          const page = await tel
+            .invokeRendererLsRpc(
+              'GetCascadeTrajectoryGeneratorMetadata',
+              { cascadeId, generatorMetadataOffset: gmOffset, includeMessages: false },
+              routeOpts
+            )
+            .catch(() => null);
+          const chunk = page?.generatorMetadata || page?.generatorMetadatas || [];
+          if (page?.numTotalGeneratorMetadata !== undefined && page?.numTotalGeneratorMetadata !== null) {
+            heavyTotalGm = Number(page.numTotalGeneratorMetadata);
+          }
+          if (page?.numTotalSteps !== undefined && page?.numTotalSteps !== null) {
+            heavyGmSteps = Math.max(heavyGmSteps, Number(page.numTotalSteps) || 0);
+          }
+          if (!Array.isArray(chunk) || chunk.length === 0) break;
+          heavyGms.push(...chunk);
+          gmOffset += chunk.length;
+          if (heavyTotalGm !== null && gmOffset >= heavyTotalGm) break;
+        }
+        const base = existingHit?.data && typeof existingHit.data === 'object' ? existingHit.data : null;
+        const baseGms = Array.isArray(base?.trajectory?.generatorMetadata) ? base.trajectory.generatorMetadata : [];
+        const gms = heavyGms.length > 0 ? heavyGms : baseGms;
+        const heavySteps = Number(peek?.stepCount ?? Math.max(heavyGmSteps, Number(base?.numTotalSteps ?? trajOpts?.summary?.stepCount ?? 0) || 0)) || 0;
+        return {
+          ...(base || {}),
+          heavyCircuitOpen: true,
+          status: peek?.status ?? base?.status ?? trajOpts?.summary?.status ?? '',
+          numTotalSteps: heavySteps,
+          numTotalGeneratorMetadata: heavyGms.length > 0 ? (heavyTotalGm ?? heavyGms.length) : (base?.numTotalGeneratorMetadata ?? gms.length),
+          ...(peek?.contextWindowUsage ? { contextWindowUsage: peek.contextWindowUsage } : {}),
+          ...(Array.isArray(peek?.compactedAtStepIndices) ? { compactedAtStepIndices: peek.compactedAtStepIndices } : {}),
+          trajectory: {
+            ...(base?.trajectory || {}),
+            cascadeId,
+            steps: [],
+            generatorMetadata: gms,
+          },
+        };
+      }
       if (!bypassCache) {
-        const hit = tel._scopedTrajCache.get(cacheKey);
+        const hit = existingHit;
         if (hit) {
           cachedHit = hit;
           const stampChanged = Boolean(sumStamp && hit.sumStamp && sumStamp !== hit.sumStamp);
@@ -356,9 +451,14 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
           ? { lastStepCount: trajOpts.lastStepCount, lastStepSig: trajOpts.lastStepSig }
           : {}),
       };
+      const rpcStartedAt = Date.now();
       const req = tel
         .invokeRendererLsRpc('GetCascadeTrajectory', reqBody, routeOpts)
         .then((data) => {
+          const rpcMs = Date.now() - rpcStartedAt;
+          if (rpcMs > HEAVY_TRAJECTORY_RPC_MS) {
+            markHeavyTrajectory(tel, cid, `rpc=${rpcMs}ms`);
+          }
           if (data && data.unchanged === true && cachedHit?.data) {
             cachedHit.at = Date.now();
             cachedHit.peekAt = cachedHit.at;
@@ -373,6 +473,13 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
             }
           }
           return data;
+        })
+        .catch((err) => {
+          const rpcMs = Date.now() - rpcStartedAt;
+          if (rpcMs > HEAVY_TRAJECTORY_RPC_MS) {
+            markHeavyTrajectory(tel, cid, `rpc-err=${rpcMs}ms`);
+          }
+          throw err;
         })
         .finally(() => {
           if (tel._scopedTrajInFlight.get(cacheKey) === req) {
@@ -425,10 +532,13 @@ export function resolveActiveRpcScope(tel) {
 }
 
 export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
+  if (method === 'RetrieveUserQuotaSummary') {
+    throw Object.assign(new Error('RetrieveUserQuotaSummary_removed'), { nonTransport: true });
+  }
   const asyncCtx = RPC_ROUTE_STORAGE.getStore();
   const routeOpts = opts || (asyncCtx && asyncCtx.owner === tel ? asyncCtx : null);
   const quotaRouteCtx = QUOTA_ACCOUNT_ROUTE_STORAGE.getStore();
-  const isQuotaRpc = method === 'RetrieveUserQuotaSummary';
+  const isStatusRpc = method === 'GetUserStatus';
   const expectedAccountHash = routeOpts?.quotaAccountHash ?? quotaRouteCtx?.accountHash ?? null;
   const rawExpectedScope = routeOpts?.scopeKey ?? quotaRouteCtx?.scopeKey ?? null;
   const expectedScopeKey = rawExpectedScope
@@ -445,13 +555,11 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
   }
   const timeoutMs = method === 'Probe' ? 2600 : method === 'GetCascadeTrajectory' ? 25000 : 12000;
   let lastErr = null;
-  let dispatchedQuota = false;
-  let emptyQuotaFallback = null;
   let failedAccountHash = null;
   for (const entry of candidates) {
     const generation = entry.sidebarDocument;
     const scopeKey = resolveEntryScopeKey(entry);
-    if (isQuotaRpc) {
+    if (isStatusRpc) {
       if (expectedScopeKey && expectedScopeKey !== 'unverified' && scopeKey !== expectedScopeKey) {
         continue;
       }
@@ -473,23 +581,12 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
         }
       }
     }
-    const unverified = scopeKey === 'local' && (routeOpts?.strictEntry || entry._usageScopeVerified === false) && !entry._usageScopeVerified;
-    const effectiveAccountHash = entry.quotaAccountHash ?? expectedAccountHash ?? null;
-    const quotaScope = unverified
-      ? `unverified:${entry?.pageId || '0'}`
-      : (expectedAccountHash && !entry.quotaAccountHash ? `${scopeKey}:page:${entry?.pageId || '0'}` : scopeKey);
-    const context = isQuotaRpc && quotaContextKey(quotaScope, effectiveAccountHash);
-    const allowReplay =
-      !(unverified && (routeOpts?.strictEntry || (!entry?.pageId && !entry?.quotaAccountHash))) &&
-      !(expectedAccountHash && !entry?.quotaAccountHash && !entry?.pageId);
-    let effectiveBody = body;
-    if (context) {
-      if (dispatchedQuota) effectiveBody = withoutQuotaForce(body);
-      const decision = tel._quotaForceRefreshGuard.prepare(effectiveBody, context, allowReplay);
-      if (decision.action === 'cached') return { ...decision.result, fetchedAt: decision.fetchedAt };
-      effectiveBody = decision.body;
-    }
-    if (isQuotaRpc && scopeKey !== 'local') effectiveBody = { ...effectiveBody, remote: true };
+    const effectiveBody = isStatusRpc
+      ? {
+          ...(body && typeof body === 'object' ? body : {}),
+          passiveQuotaOnly: tel?._getCdp?.()?.readConfig?.()?.telemetryPassiveQuotaOnly === true,
+        }
+      : body;
     try {
       if (!(tel._rendererEvalInFlight instanceof Map)) tel._rendererEvalInFlight = new Map();
       const evalKey = `${entry?.pageId || ''}::${generation}::${method}::${JSON.stringify(effectiveBody || {})}`;
@@ -503,7 +600,7 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
       const res = await evalPromise;
       if (entry.sidebarDocument !== generation || entry.session.closed) throw new Error('renderer_document_replaced');
       if (!res || res.ok !== true) {
-        if (isQuotaRpc && entry.quotaAccountHash) failedAccountHash ||= entry.quotaAccountHash;
+        if (isStatusRpc && entry.quotaAccountHash) failedAccountHash ||= entry.quotaAccountHash;
         lastErr = new Error(String(res?.error || 'renderer_ls_unavailable'));
         continue;
       }
@@ -529,18 +626,6 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
           }
         }
         return normalized;
-      }
-      if (method === 'RetrieveUserQuotaSummary') {
-        const normalized = normalizeRendererQuotaSummary(raw);
-        const fetchedAt = tel._quotaForceRefreshGuard.recordSuccess(normalized, context);
-        const result = { ...normalized, fetchedAt };
-        if (isValidQuotaSuccess(normalized)) {
-          dispatchedQuota = true;
-          return result;
-        }
-        if (entry.quotaAccountHash) failedAccountHash ||= entry.quotaAccountHash;
-        emptyQuotaFallback ||= result;
-        continue;
       }
       if (method === 'GetAllCascadeTrajectories') {
         const scopeHint = normalizeUsageScopeKey(raw?.scopeHint || '');
@@ -578,10 +663,8 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
       }
       return raw;
     } catch (err) {
-      if (isQuotaRpc && entry.quotaAccountHash) failedAccountHash ||= entry.quotaAccountHash;
       lastErr = err;
     }
   }
-  if (emptyQuotaFallback) return emptyQuotaFallback;
   throw lastErr || new Error(getStorageMessage('rendererTelemetryUnavailable', telLang));
 }

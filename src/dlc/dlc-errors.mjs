@@ -47,6 +47,14 @@ const WORDS = Object.freeze({
     failed: (id) => `${id} DLC işlemi başarısız oldu`, locked: 'Çalışan bir süreç dosyaları kullanıyor', untrusted: 'Motor paketi veya yerel dosyanın imzası doğrulanamadı', extension: 'Bu paket türü için dosya uzantısı izinli değil', security: 'Paket içeriği statik güvenlik taramasını geçemedi', undeclared: 'Paket bütünlük listesinde bulunmayan bir dosya içeriyor', integrity: 'Bütünlük listesi eksik veya dosya doğrulaması başarısız', kind: 'Paket türü kayıtlı değil',
     action: 'İlgili süreci durdurup yeniden deneyin veya paket kaynağını ve klasör izinlerini denetleyin',
   },
+  vi: {
+    failed: (id) => `Thao tác DLC ${id} thất bại`, locked: 'Tệp vẫn đang bị khóa bởi một tiến trình đang chạy', untrusted: 'Gói engine hoặc tệp gốc không vượt qua xác minh chữ ký', extension: 'Phần mở rộng tệp không được phép cho loại gói này', security: 'Nội dung gói không vượt qua kiểm tra bảo mật tĩnh', undeclared: 'Gói chứa tệp không có trong danh sách toàn vẹn', integrity: 'Thiếu danh sách toàn vẹn hoặc xác minh tệp thất bại', kind: 'Loại gói chưa được đăng ký',
+    action: 'Dừng tiến trình liên quan rồi thử lại, hoặc kiểm tra nguồn gói và quyền thư mục',
+  },
+  'pt-BR': {
+    failed: (id) => `Falha na operação do DLC ${id}`, locked: 'Os arquivos ainda estão em uso por um processo em execução', untrusted: 'O pacote do motor ou arquivo nativo falhou na verificação de assinatura', extension: 'Uma extensão de arquivo não é permitida para este tipo de pacote', security: 'O conteúdo do pacote falhou na verificação estática de segurança', undeclared: 'O pacote contém um arquivo ausente da lista de integridade', integrity: 'A lista de integridade está ausente ou um arquivo falhou na verificação', kind: 'O tipo de pacote não está registrado',
+    action: 'Pare o processo relacionado e tente novamente, ou verifique a origem do pacote e as permissões da pasta',
+  },
 });
 
 export function humanError(code, id, locale = 'en') {

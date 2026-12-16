@@ -16,7 +16,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const HANZI_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 
 function createMiniDom() {
   const mkEl = (tag) => {
@@ -389,11 +389,13 @@ test('storage-guard-ui: GOMEMLIMIT preset, flush-cache RSS reporting, and safe /
   assert.equal(statusEl.getAttribute('data-tone'), 'err');
 });
 
-test('storage-guard-ui: 9-locale completeness, 0 Hanzi in non-CJK locales, and DOM/copy locale inference', () => {
-  assert.equal(STORAGE_GUARD_LOCALES.length, 9);
+test('storage-guard-ui: 11-locale completeness, 0 Hanzi in non-CJK locales, and DOM/copy locale inference', () => {
+  assert.equal(STORAGE_GUARD_LOCALES.length, 11);
   assert.equal(normalizeGuardLocale('yue-HK'), 'zh-CN');
   assert.equal(normalizeGuardLocale('zh-Hant-TW'), 'zh-TW');
   assert.equal(normalizeGuardLocale('tr-TR'), 'tr');
+  assert.equal(normalizeGuardLocale('vi-VN'), 'vi');
+  assert.equal(normalizeGuardLocale('pt-BR'), 'pt-BR');
 
   const refKeys = Object.keys(getStorageGuardLocaleStrings('en'));
   for (const loc of STORAGE_GUARD_LOCALES) {

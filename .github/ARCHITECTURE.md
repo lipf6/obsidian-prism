@@ -3,7 +3,7 @@
 > **最高工程规范 / Supreme Engineering Constitution**
 > 本文件定义 **Obsidian Prism（黑曜棱镜）** 的长期架构边界、十条不可违工程铁律与自动化适应度门禁（Fitness Gates）。
 > 任何功能开发、重构、兼容性适配或社区 Pull Request 均须遵守本宪法，并由 `test/gates/*.test.mjs`（`npm run test:gates`，共 6 套 28 项门禁）与 CI Fail-Fast 门禁自动强制执行。
-> AI 编码代理实战开发合同（四态真交付、300Hz 体验红线、9 语种契约与 6 项交卷核验表）见 [`AGENTS.md`](../AGENTS.md)；核心不可回退架构决策卡见 [`docs/adr/README.md`](../docs/adr/README.md)。
+> AI 编码代理实战开发合同（四态真交付、300Hz 体验红线、11 语种契约与 6 项交卷核验表）见 [`AGENTS.md`](../AGENTS.md)；核心不可回退架构决策卡见 [`docs/adr/README.md`](../docs/adr/README.md)。
 
 ---
 
@@ -56,10 +56,10 @@
 2. **按需延迟通道优先**：新功能与重型交互能力优先设计为独立按需通道（`CHANNEL_REGISTRY` 注册的按需通道，或独立 Sidecar / DLC），而非塞入主入口 Channel 1。
 3. **开关关闭三零保障**：功能开关处于 `off` 时，必须保证 **0 编译开销、0 页面注入、0 运行期常驻内存**。
 4. **核心入口与按需通道独立字节预算（实测基线）**：
-   - **Channel 1 全语种（`auto` + 9 语：`zh-CN`/`zh-TW`/`en`/`ja`/`ko`/`es`/`fr`/`de`/`tr`）**：硬上限 `< 450,000 B`（依 [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) 放宽反可读性压缩余量）；
+   - **Channel 1 全语种（`auto` + 11 语：`zh-CN`/`zh-TW`/`en`/`ja`/`ko`/`es`/`fr`/`de`/`tr`/`vi`/`pt-BR`）**：硬上限 `< 450,000 B`（依 [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) 与 [`ADR-010`](../docs/adr/ADR-010-11-locales-gate-admission.md) 校验）；
    - **`pulse-vial-bridge.js`**：硬上限 `< 36,864 B`；
    - **增量 `configRefresh` 表达式**（不含语言包切换）：硬上限 `< 6,144 B`；
-   - **26 条按需通道独立预算（以 [`src/channels/registry.cjs`](../src/channels/registry.cjs) 为唯一代码真源，由 `npm run test:gates` 实时强检，含 [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) / [`ADR-009`](../docs/adr/ADR-009-ch25-ch26-gate-admission.md) 上限）**：覆盖 `Ch2–Ch20`（含 `Ch4.5`、`Ch10.5`）及 `Ch22 visualAccents`、`Ch23 promptEnhancer`、`Ch24 contextGuard`、`Ch25 composerDrafts`、`Ch26 hostPerf`，完整分通道字节预算与默认态见 [`docs/ROADMAP.md`](../docs/ROADMAP.md) 与 `src/channels/registry.cjs`；
+   - **29 条按需通道独立预算（以 [`src/channels/registry.cjs`](../src/channels/registry.cjs) 为唯一代码真源，由 `npm run test:gates` 实时强检，含 [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) / [`ADR-009`](../docs/adr/ADR-009-ch25-ch26-gate-admission.md) 上限）**：覆盖 `Ch2–Ch20`（含 `Ch4.5`、`Ch10.5`）及 `Ch22 visualAccents`、`Ch23 promptEnhancer`、`Ch24 contextGuard`、`Ch25 composerDrafts`、`Ch26 hostPerf`、`Ch27 codexFlow`、`Ch28 sideStage`、`Ch29 nativeSkin`，完整分通道字节预算与默认态见 [`docs/ROADMAP.md`](../docs/ROADMAP.md) 与 `src/channels/registry.cjs`；
    - 任何涉及 Channel 1 的变更须保持字节中性或同步无损瘦身。
 
 ---
@@ -111,10 +111,10 @@
 
 ---
 
-### 铁律 ⑨ · 9 语种一等公民与文案净洁
-*9 First-Class Locales & Clean Terminology*
+### 铁律 ⑨ · 11 语种一等公民与文案净洁
+*11 First-Class Locales & Clean Terminology*
 
-1. **统一 9 语种一等公民**：全仓 UI、词典与服务端文案统一收口至 **`zh-CN`、`zh-TW`、`en`、`ja`、`ko`、`es`、`fr`、`de`、`tr`** 9 个标准语种（含土耳其语 `tr` 一等覆盖）；非 CJK 语种（`en`、`ko`、`es`、`fr`、`de`、`tr`）严格 **0 汉字（CJK）泄漏**。
+1. **统一 11 语种一等公民**：全仓 UI、词典与服务端文案统一收口至 **`zh-CN`、`zh-TW`、`en`、`ja`、`ko`、`es`、`fr`、`de`、`tr`、`vi`、`pt-BR`** 11 个标准语种（依 [`ADR-010`](../docs/adr/ADR-010-11-locales-gate-admission.md)，含土耳其语 `tr`、越南语 `vi` 与巴西葡萄牙语 `pt-BR` 一等覆盖）；非 CJK 语种（`en`、`ko`、`es`、`fr`、`de`、`tr`、`vi`、`pt-BR`）严格 **0 汉字（CJK）泄漏**。
 2. **0 新增 `yue` 独立分支**：严禁在词典表或 UI 选项中新增或保留 `yue` 独立列；仅在 `normalizeLanguage` / `normalizeGreetingLang` 等规范化入口保留将历史 `'yue'` / `'zh-yue'` 平滑映射为 `'zh-CN'` 的向后兼容逻辑。
 3. **0 禁用词与版权归属**：所有面向用户的文案、文档、`CHANGELOG.md`、`src/` 与元数据严禁出现禁用项目外游戏术语；3D 元素周期表模块保留原设计来源与 GPL-3.0 协议归属说明。
 
@@ -140,20 +140,21 @@
 obsidian-prism/
 ├── AGENTS.md                        # AI 代理现行实战合同（四态真交付 / 300Hz 红线 / 6 项交卷核验表）
 ├── .github/                         # ARCHITECTURE.md / CONTRIBUTING.md / SECURITY.md / CI Workflows
-├── docs/                            # adr/ (ADR-001~009) / CODE_SIGNING_POLICY.md / CONTRIBUTORS.md / host-compat/
+├── docs/                            # adr/ (ADR-001~010) / CODE_SIGNING_POLICY.md / CONTRIBUTORS.md / THIRD_PARTY_COMPAT.md / host-compat/
 ├── package.json / plugin.json       # 版本唯一真相源、零运行期依赖声明与插件清单
 ├── cdp.js / inject.js / remove.js   # 薄 Facade 与 CLI 注入/移除入口
 ├── style.css / ui-runtime.js / ...  # 根目录 25 个存量前端运行期模块（白名单冻结）
 ├── src/
 │   ├── config/ & utils/             # L0 (.cjs)：schema.cjs / store.cjs / fs-safe.cjs / sync-manifest.cjs + 5 个国际化 .cjs 模块（install-summary-i18n.cjs / service-locale.cjs / service-messages-*.cjs）
-│   ├── cdp/ & compat/               # L1 (.cjs)：CDP 传输层与宿主 DOM 选择器收口表 host-selectors.cjs
+│   ├── cdp/ & compat/               # L1 (.cjs)：CDP 传输层、宿主 DOM 选择器表 host-selectors.cjs 与第三方兼容真相源 third-party-compat.cjs
 │   ├── compiler/ & channels/        # L1 (.cjs)：LZSS/CSS/GLSL 编译器、分块缓存与唯一 CHANNEL_REGISTRY
 │   ├── security/                    # L1 (.mjs)：net-guard.mjs (SSRF/回环防线) / win-picker.mjs
-│   ├── runtime/                     # L1 (.js) ：浏览器按需辅助与 OffscreenCanvas ripple-worker / tr 语种包
+│   ├── runtime/                     # L1 (.js) ：浏览器按需辅助、第三方隔离守卫 third-party-guard.js、OffscreenCanvas ripple-worker / tr/vi/pt-BR 语种包
+│   ├── theme/                       # L1 (.css)：prism-theme-tokens.css 语义主题 Token 契约层（--ag-prism-*，0 宿主变量覆盖）
 │   ├── platform/                    # L2 (.cjs)：install-manifest.cjs (四阶段原子升级) / repo-sync.cjs / process-probe.cjs / win-lnk.cjs 等
 │   └── daemon/                      # L3 (.mjs)：显式组合守护子系统与 session-fsm.mjs 状态机（详见 src/daemon/）
 ├── sidecars/daemon/                 # L3：原生 Sidecar 守护入口、归档器、更新器、脱敏规则与内存守卫
-├── vendor/                          # 按需通道实现：host-i18n(含 tr)、omni-viewer、sidebar-studio、thought-translator、periodic-picker、wallpaper、pulse-dashboard、effort-slider、clawd-mascot、inline-diff、prompt-suggester
+├── vendor/                          # 按需通道实现：host-i18n(含 tr/vi/pt-BR)、omni-viewer、sidebar-studio、thought-translator、periodic-picker、wallpaper、pulse-dashboard、effort-slider、clawd-mascot、inline-diff、prompt-suggester
 ├── tools/install-plugin.cjs         # L4：CLI 安装/卸载工具（已接入原子升级引擎，旧 patch-asar.cjs 已彻底清除）
 ├── scripts/                         # L4：run-tests.mjs / bump-version.mjs / probe-host-compat.mjs / profile-live-perf.mjs / build-*.mjs / i18n/ / win/
 ├── installer/                       # L4：Windows C# 与 macOS Swift 原生安装器 / Watcher
@@ -169,9 +170,9 @@ obsidian-prism/
 | --- | --- | --- |
 | [`repo-hygiene.test.mjs`](../test/gates/repo-hygiene.test.mjs) | ② ⑩ | 目录规范、根目录白名单棘轮、`AGENTS.md`/宪法/ADR 相对链接有效、测试命名棘轮 |
 | [`architecture-fitness.test.mjs`](../test/gates/architecture-fitness.test.mjs) | ① ② ⑥ | 0 外部依赖、0 循环依赖（含 Worker 边）、`L0→L4` 与 `src/` 四级内部单向分层、`src/` 扩展名统一与 Node 22.0 CJS 兼容、文件行数/体积棘轮、CSS 变量/卫生棘轮、运行期 0 `innerHTML`、0 原型 Mixin、唯一通道 SSOT、`config.example.json` 100% 对齐 `schema.cjs` |
-| [`bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs) | ④ ⑩ | Ch1 (`auto` + 9 语) `< 450,000 B`（对齐 `ADR-008`）、`CHANNEL_REGISTRY` 全量按需通道分通道预算（当前 26 条，含 `tr` 语种包与 `Ch17–Ch26` 新通道）及关闭态 `0 B`、`pulse-vial-bridge.js < 36,864 B`、`configRefresh < 6,144 B`、全仓 0 BOM / 0 CRLF |
+| [`bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs) | ④ ⑩ | Ch1 (`auto` + 11 语) `< 450,000 B`（对齐 `ADR-008` / `ADR-010`）、`CHANNEL_REGISTRY` 全量按需通道分通道预算（当前 29 条，含 `tr`/`vi`/`pt-BR` 语种包与 `Ch17–Ch29` 新通道）及关闭态 `0 B`、`pulse-vial-bridge.js < 36,864 B`、`configRefresh < 6,144 B`、全仓 0 BOM / 0 CRLF |
 | [`security-redteam.test.mjs`](../test/gates/security-redteam.test.mjs) | ⑦ | 全仓严苛 CDP Domain 白名单（仅 `Page.*`/`Runtime.*`/`Target.*`/`Browser.close`，探针仅放行只读 `Performance`）、宿主 `.db` 物理绝缘、全仓 AV 红线 0 债（含变量名无关 `-e` 防护）、本地 HTTP 强制 `127.0.0.1` 绑定、PE 元数据与 SignPath 双步钩子 |
-| [`i18n-and-version-sync.test.mjs`](../test/gates/i18n-and-version-sync.test.mjs) | ③ ⑨ | 9 语种（`+tr`）完整度 + 非 CJK 0 汉字 + 0 `yue` 独立词典、0 禁用词（覆盖文档/UI 运行时/全量 `src/`）、`bump-version.mjs` 全部 41 处静态版本锚点与 `CHANGELOG.md` 卫生校验 |
+| [`i18n-and-version-sync.test.mjs`](../test/gates/i18n-and-version-sync.test.mjs) | ③ ⑨ | 11 语种（`+tr/+vi/+pt-BR`）完整度 + 非 CJK 0 汉字 + 0 `yue` 独立词典、0 禁用词（覆盖文档/UI 运行时/全量 `src/`）、`bump-version.mjs` 全部静态版本锚点与 `CHANGELOG.md` 卫生校验 |
 | [`performance-fitness.test.mjs`](../test/gates/performance-fitness.test.mjs) | ⑥ | 首页/对话 WebGL2 原地 resize 与 0fps 休眠、`ripple-worker` 1×1 探针缓存与零泄漏释放、`vial-core` 零 `drawImage`、`crystal-prism-core` MSAA/DPR 上限、R2 V8 IC / 0 `preserveDrawingBuffer` / 暗色 CSS 与 stub 预算硬红线 |
 
 ---

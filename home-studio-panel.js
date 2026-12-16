@@ -6,48 +6,7 @@
   const STUDIO_STYLE_ID = 'ag-prism-studio-v101-css';
   const isFn = (v) => typeof v === 'function', isFin = (v) => typeof v === 'number' && Number.isFinite(v);
   const toNum = (v) => { const t = typeof v, n = t === 'number' || t === 'bigint' || t === 'string' ? Number(v) : 0; return isFin(n) ? n : 0; };
-  const markNoTr = (e) => { if (e?.setAttribute) for (const s of 'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1,data-ag-no-i18n='.split(',')) { const p = s.split('='); e.setAttribute(p[0], p[1]); } return e; };
-
-  const STUDIO_EXTRA_CSS = '.ag-cs-home-panel' + '-body{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;flex:auto;min-height:0;padding:14px;overflow:hidden auto}.' + 'ag-cs-home-panel' + '-head{flex-wrap:wrap;row-gap:8px}.ag-cs-home-tab,.ag-cs-home-range{white-space:nowrap}.ag-cs-home-ws-select{color-scheme:inherit}.ag-cs-home-ws-select option{background:var(--card,#141418);color:var(--foreground,#F2F2F5);}.agy-home{--_a:var(--ag-cs-accent);--_b:1px solid var(--_kb)}.ag-cs-hs-tg,.ag-cs-home-local-note{font-size:11px}.ag-cs-hs-tg{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:var(--_b);border-radius:6px;background:var(--_tb);color:var(--foreground);font-family:inherit;font-weight:500;white-space:nowrap;cursor:pointer;&:hover{background:var(--ag-cs-hover-wash)}&[aria-pressed="true"]{color:var(--_a);border-color:color-mix(in srgb,currentColor 32%,#0000);background:color-mix(in srgb,currentColor 11%,#0000)}& svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}}:is(.ag-cs-home-ws-select,.ag-cs-hs-tg,.ag-cs-quota-refresh):focus-visible{outline:2px solid var(--_a);outline-offset:1px}.ag-cs-home-local-note{line-height:1.4;color:var(--muted-foreground);opacity:.86;padding-top:8px;border-top:var(--_b)}html :is(.ag-cs-home-chart-seg,.ag-cs-home-model-swatch)[data-ag-mc]{background-color:var(--_mc-d);}:is(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) :is(.ag-cs-home-chart-seg,.ag-cs-home-model-swatch)[data-ag-mc]{background-color:var(--_mc-l);}.ag-cs-home-head-left{min-width:0}.ag-cs-home-tabs,.ag-cs-home-ranges{display:flex;align-items:center;gap:2px;padding:2px;border-radius:999px;background:var(--_k1);border:1px solid var(--_kb);box-shadow:var(--_kw)}.ag-cs-home-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}@media (max-width:540px){.ag-cs-home-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}.ag-cs-home-stat-label{color:var(--muted-foreground);font-size:10.5px;font-weight:500;line-height:15px;letter-spacing:.02em;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ag-cs-home-fun{color:var(--secondary-foreground);font-size:12px;line-height:16px}.ag-cs-home-chart-plot{position:relative;height:152px;margin-left:var(--_ax);border-bottom:1px solid var(--_kd)}.ag-cs-home-chart-tick{position:absolute;left:calc(-1 * var(--_ax));width:calc(var(--_ax) - 6px);transform:translateY(50%);color:var(--muted-foreground);font-family:var(--ag-cs-mono-stack);font-size:10.5px;line-height:14px;text-align:right;font-variant-numeric:tabular-nums}.ag-cs-home-chart-bars{position:absolute;inset:0;z-index:2;display:flex;align-items:flex-end;gap:2px}.ag-cs-home-chart-col{display:flex;flex:1;flex-direction:column;justify-content:flex-end;min-width:0;border-radius:2px 2px 0 0;overflow:hidden;opacity:.74;transition:opacity .12s ease;transform-origin:50% 100%;animation:ag-b-gr .26s cubic-bezier(.22,1,.36,1) both;&:hover{opacity:1}}@keyframes ag-b-gr{0%{transform:scaleY(0)}to{transform:scaleY(1)}}.ag-cs-home-chart-axis{position:relative;height:14px;margin-left:var(--_ax)}.ag-cs-home-chart-label{position:absolute;top:0;color:var(--muted-foreground);font-family:var(--ag-cs-mono-stack);font-size:10.5px;line-height:14px;white-space:nowrap;font-variant-numeric:tabular-nums}.ag-cs-home-model-name{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--foreground);font-size:12.5px;font-weight:500;line-height:18px;white-space:nowrap;text-overflow:ellipsis}.ag-cs-home-model-split{margin-left:auto;color:var(--muted-foreground);font-family:var(--ag-cs-mono-stack);font-size:11px;line-height:18px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.ag-cs-home-model-share{flex:none;width:46px;color:var(--foreground);font-family:var(--ag-cs-mono-stack);font-size:11.5px;font-weight:600;line-height:18px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.ag-cs-home-models-more{align-self:flex-start;padding:4px 4px 0}.ag-cs-home-models-more:hover{color:var(--foreground)}';
-
-  const pH = (s) => s.split(' ').map((p) => p.split('/').map((x) => '#' + x));
-  const [P_GM, P_CL, P_GP, P_DS, P_OV] = '4F8BFF/2563EB 22D3EE/0891B2 818CF8/4F46E5 2DD4BF/0D9488 93C5FD/1E40AF|F59E0B/D97706 FB7185/E11D48 F97316/C2410C FBBF24/B45309 F43F5E/BE123C|34D399/059669 A3E635/65A30D 4ADE80/16A34A 5EEAD4/0F766E|A78BFA/7C3AED E879F9/C026D3 C084FC/9333EA F472B6/DB2777|38BDF8/0284C7 EC4899/BE185D 84CC16/4D7C0F FB923C/EA580C C4B5FD/6D28D9 FACC15/CA8A04 14B8A6/115E59 94A3B8/475569'.split('|').map(pH);
-  const MODEL_CAMP_PALETTES = { gemini: P_GM, claude: P_CL, gpt: P_GP, deepseek: P_DS }, MODEL_ALL_FALLBACKS = [...P_OV, ...P_GM, ...P_CL, ...P_GP, ...P_DS];
-  const detectModelCamp = (id) => { const s = String(id || '').toLowerCase(); return /gemini|palm|bard/.test(s) ? 'gemini' : /claude|anthropic|opus|sonnet|haiku/.test(s) ? 'claude' : /gpt|openai|codex|chatgpt|\bo[134](?:-|\b)/.test(s) ? 'gpt' : /deepseek/.test(s) ? 'deepseek' : 'other'; };
-  const hslToHex = (hDeg, sPct, lPct) => {
-    const h = (((hDeg % 360) + 360) % 360) / 360, s = sPct / 100, l = lPct / 100, q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
-    const ch = (t) => { const k = t < 0 ? t + 1 : t > 1 ? t - 1 : t; return Math.round((k < 1 / 6 ? p + (q - p) * 6 * k : k < 0.5 ? q : k < 2 / 3 ? p + (q - p) * (2 / 3 - k) * 6 : p) * 255).toString(16).padStart(2, '0').toUpperCase(); };
-    return '#' + ch(h + 1 / 3) + ch(h) + ch(h - 1 / 3);
-  };
-  const resolveHomeModelColours = (ids, fbIdx) => {
-    const usedD = new Set(), usedL = new Set(), out = {};
-    let seq = 0;
-    for (const id of [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean))].sort()) {
-      const camp = detectModelCamp(id);
-      let picked = [...(MODEL_CAMP_PALETTES[camp] || []), ...MODEL_ALL_FALLBACKS].find((p) => !usedD.has(p[0]) && !usedL.has(p[1])) || null;
-      if (!picked) {
-        let h = 2166136261;
-        for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-        for (let st = 0, bH = (h >>> 0) % 360; st < 360; st++) {
-          const hue = (bH + st * 137.508) % 360, dH = hslToHex(hue, 76, st % 2 ? 54 : 64), lH = hslToHex(hue, 72, st % 2 ? 34 : 42);
-          if (!usedD.has(dH) && !usedL.has(lH)) { picked = [dH, lH]; break; }
-        }
-      }
-      usedD.add(picked[0]); usedL.add(picked[1]);
-      out[id] = { idx: fbIdx && Number.isInteger(fbIdx[id]) ? fbIdx[id] : seq % 10, dark: picked[0], light: picked[1], camp };
-      seq += 1;
-    }
-    return out;
-  };
-  const isLightHomeTheme = (d) => d?.documentElement?.getAttribute?.('data-ag-cs-theme') === 'light' || /(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test(String(d?.body?.className || ''));
-  const applyModelSwatchColor = (el, spec, lightNow) => {
-    if (!el || !spec) return el;
-    const c = lightNow ? spec.light : spec.dark, st = el.style;
-    el.setAttribute('data-color', String(spec.idx ?? 0));
-    el.setAttribute('data-ag-mc', c);
-    if (st) { if (isFn(st.setProperty)) { st.setProperty('--_mc-d', spec.dark); st.setProperty('--_mc-l', spec.light); } else st.background = c; }
-    return el;
-  };
+  const markNoTr = (e) => { const g = G.__agPrismThirdPartyGuard; if (g?.markNoTranslate) return g.markNoTranslate(e); if (e?.setAttribute) for (const s of 'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1,data-ag-no-i18n=,data-agi18n-ignore=true'.split(',')) { const p = s.split('='); e.setAttribute(p[0], p[1]); } return e; };
 
   const REMOTE_TITLE_RE = /\[(SSH|WSL|Dev Container|Codespaces|Tunnel|Remote):\s*([^\]]+)\]/i;
   const LOCAL_URI_RE = /^(?:file:\/\/|[a-z]:[\\/])/i;
@@ -79,35 +38,69 @@
     return o;
   };
   const STUDIO_FB = Object.fromEntries(
-    `zh-CN|子代理|Token|蜂群|入|出|额度偏低|余量偏紧|充裕|接下来做什么|，|？|含历史|仅当前|当前|历史|仅本地|仅统计本机已保存会话（不含云端）|包含已删除及离线归档会话的历史用量，用于保持总统计连续
-zh-TW|子代理|Token|蜂群|入|出|額度偏低|餘量偏緊|充裕|接下來做什麼|，|？|含歷史|僅當前|當前|歷史|僅本機|僅統計本機已儲存工作階段（不含雲端）|包含已刪除及離線封存工作階段的歷史用量，用於維持總統計連續
-en|subagents|tokens||in|out|Low Quota|Running Low|Healthy|What's up next|||All|Current|Active|History|Local only|Counts saved local sessions only (excludes cloud)|Includes usage from deleted and archived sessions to keep totals continuous
-ja|サブエージェント|トークン||入力|出力|残枠少|残り少なめ|余裕あり|次は何をしますか|、|？|履歴含む|現在のみ|現在|履歴|ローカルのみ|ローカル保存済みセッションのみ集計（クラウド除く）|削除済み・アーカイブ済みセッションの履歴使用量を含め、累計を連続して集計します
-ko|서브에이전트|토큰||입력|출력|할당량 부족|잔여량 적음|여유|다음은 무엇을 할까요|||이력 포함|현재만|현재|이력|로컬만|로컬 저장 세션만 집계 (클라우드 제외)|삭제되거나 보관된 세션의 이력 사용량을 포함해 누적 통계를 연속으로 유지합니다
-es|subagentes|tokens||entr.|sal.|Cuota baja|Casi agotada|Óptima|¿Qué hacemos ahora|||Todo|Actuales|Activas|Hist.|Solo local|Solo sesiones locales guardadas (sin nube)|Incluye el uso de sesiones eliminadas y archivadas para mantener el total continuo
-fr|sous-agents|tokens||entr.|sort.|Quota bas|Presque épuisé|Optimal|Que faisons-nous ensuite|| ?|Tout|Actuelles|Actives|Hist.|Local|Sessions locales enregistrées uniquement (hors cloud)|Inclut l’utilisation des sessions supprimées et archivées pour garder un total continu
-de|Subagenten|Token||Ein|Aus|Wenig Kontingent|Wird knapp|Reichlich|Was steht als Nächstes an|||Alle|Aktuell|Aktiv|Verlauf|Nur lokal|Nur lokal gespeicherte Sitzungen (ohne Cloud)|Umfasst die Nutzung gelöschter und archivierter Sitzungen für eine fortlaufende Gesamtstatistik
-tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne var|||Tümü|Geçerli|Etkin|Geçmiş|Yalnızca yerel|Yalnızca yerel kayıtlı oturumlar (bulut hariç)|Toplamların sürekliliğini korumak için silinen ve arşivlenen oturumların kullanımını içerir`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); a[2] ||= 'Swarm'; a[9] ||= ', '; a[10] ||= '?'; return [lang, a]; })
+    `zh-CN|子代理|Token|蜂群|入|出|额度偏低|余量偏紧|充裕|接下来做什么|，|？|含历史|仅当前|当前|历史|仅本地|仅统计本机已保存会话（不含云端）|包含已删除及离线归档会话的历史用量，用于保持总统计连续|当前正使用本地 Gemini API Key，云端模型额度暂不可用
+zh-TW|子代理|Token|蜂群|入|出|額度偏低|餘量偏緊|充裕|接下來做什麼|，|？|含歷史|僅當前|當前|歷史|僅本機|僅統計本機已儲存工作階段（不含雲端）|包含已刪除及離線封存工作階段的歷史用量，用於維持總統計連續|目前正使用本機 Gemini API Key，雲端模型額度暫時無法使用
+en|subagents|tokens||in|out|Low Quota|Running Low|Healthy|What's up next|||All|Current|Active|History|Local only|Counts saved local sessions only (excludes cloud)|Includes usage from deleted and archived sessions to keep totals continuous|Using local Gemini API Key — cloud model quotas are unavailable
+ja|サブエージェント|トークン||入力|出力|残枠少|残り少なめ|余裕あり|次は何をしますか|、|？|履歴含む|現在のみ|現在|履歴|ローカルのみ|ローカル保存済みセッションのみ集計（クラウド除く）|削除済み・アーカイブ済みセッションの履歴使用量を含め、累計を連続して集計します|ローカルの Gemini API Key を使用中のため、クラウドモデルのクォータは利用できません
+ko|서브에이전트|토큰||입력|출력|할당량 부족|잔여량 적음|여유|다음은 무엇을 할까요|||이력 포함|현재만|현재|이력|로컬만|로컬 저장 세션만 집계 (클라우드 제외)|삭제되거나 보관된 세션의 이력 사용량을 포함해 누적 통계를 연속으로 유지합니다|로컬 Gemini API Key를 사용 중이므로 클라우드 모델 할당량을 사용할 수 없습니다
+es|subagentes|tokens||entr.|sal.|Cuota baja|Casi agotada|Óptima|¿Qué hacemos ahora|||Todo|Actuales|Activas|Hist.|Solo local|Solo sesiones locales guardadas (sin nube)|Incluye el uso de sesiones eliminadas y archivadas para mantener el total continuo|Usando una API Key local de Gemini — las cuotas de modelos en la nube no están disponibles
+fr|sous-agents|tokens||entr.|sort.|Quota bas|Presque épuisé|Optimal|Que faisons-nous ensuite|| ?|Tout|Actuelles|Actives|Hist.|Local|Sessions locales enregistrées uniquement (hors cloud)|Inclut l’utilisation des sessions supprimées et archivées pour garder un total continu|Clé API Gemini locale utilisée — les quotas des modèles cloud sont indisponibles
+de|Subagenten|Token||Ein|Aus|Wenig Kontingent|Wird knapp|Reichlich|Was steht als Nächstes an|||Alle|Aktuell|Aktiv|Verlauf|Nur lokal|Nur lokal gespeicherte Sitzungen (ohne Cloud)|Umfasst die Nutzung gelöschter und archivierter Sitzungen für eine fortlaufende Gesamtstatistik|Lokaler Gemini-API-Schlüssel aktiv — Cloud-Modellkontingente sind nicht verfügbar
+tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne var|||Tümü|Geçerli|Etkin|Geçmiş|Yalnızca yerel|Yalnızca yerel kayıtlı oturumlar (bulut hariç)|Toplamların sürekliliğini korumak için silinen ve arşivlenen oturumların kullanımını içerir|Yerel Gemini API Anahtarı kullanılıyor — bulut model kotaları kullanılamıyor
+vi|subagent|token||vào|ra|Quota thấp|Sắp cạn|Dồi dào|Tiếp theo làm gì|||Tất cả|Hiện tại|Đang chạy|Lịch sử|Chỉ cục bộ|Chỉ tính phiên lưu cục bộ (không tính đám mây)|Gồm các phiên đã xóa/lưu trữ để giữ tổng liên tục|Đang dùng Gemini API Key cục bộ — hạn mức mô hình đám mây không khả dụng
+pt-BR|subagentes|tokens||entr.|saída|Cota Baixa|Acabando|Saudável|O que vem a seguir|||Todas|Atuais|Ativas|Histórico|Apenas local|Contabiliza só sessões locais salvas (sem nuvem)|Inclui sessões excluídas e arquivadas para manter totais contínuos|Usando Gemini API Key local — as cotas de modelos na nuvem estão indisponíveis`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); a[2] ||= 'Swarm'; a[9] ||= ', '; a[10] ||= '?'; return [lang, a]; })
+  );
+  const METRIC_FB = Object.fromEntries(
+    `zh-CN|总计|计费|计费 Token|统计全部 Token 用量（含缓存读取）|不含免计费缓存读取（Cache Read）
+zh-TW|總計|計費|計費 Token|統計全部 Token 用量（含快取讀取）|不含免計費快取讀取（Cache Read）
+en|Total|Billable|Billable tokens|Includes all tokens (including cache reads)|Excludes non-billable cache reads
+ja|合計|課金|課金トークン|キャッシュ読込を含む総トークン|無料のキャッシュ読込を除外
+ko|합계|과금|과금 토큰|캐시 읽기 포함 전체 토큰|무료 캐시 읽기 제외
+es|Total|Facturable|Tokens facturables|Incluye lectura de caché|Excluye lecturas de caché gratuitas
+fr|Total|Facturé|Jetons facturés|Inclut la lecture du cache|Exclut les lectures de cache gratuites
+de|Gesamt|Berechnet|Berechnete Token|Inklusive Cache-Lesevorgängen|Ohne kostenfreie Cache-Lesevorgänge
+tr|Toplam|Ücretli|Ücretli token|Önbellek okuma dahil tümü|Ücretsiz önbellek okumalarını hariç tutar
+vi|Tổng|Tính phí|Token tính phí|Gồm tất cả token (cả đọc cache)|Không tính lượt đọc cache miễn phí
+pt-BR|Total|Cobrável|Tokens cobráveis|Inclui leituras de cache|Exclui leituras de cache gratuitas`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); return [lang, a]; })
   );
   const hasTok = (r, c) => !!(r?.days && (toNum(r.calls) > 0 || Object.values(r.days).some((d) => d && (toNum(d.total || d.tokens) > 0 || (c && toNum(d.calls) > 0)))));
   const sT = (f, m) => G.setTimeout(f, m), cT = (t) => G.clearTimeout(t);
-  const hasRealUsage = (r) => hasTok(r, 1), hasPersistedTokens = (r) => hasTok(r), sleep = (ms) => new Promise((r) => sT(r, ms));
+  const hasPersistedTokens = (r) => hasTok(r), hasRealUsage = (r) => hasPersistedTokens(r) || (!r?._do && hasTok(r, 1)), sleep = (ms) => new Promise((r) => sT(r, ms));
+  const recTokSum = (r) => { let t = 0; for (const d of Object.values(r?.days || {})) t += toNum(d?.total || d?.tokens); return t; };
   const getDoc = () => (typeof document < 'u' ? document : null), getWin = () => (typeof window < 'u' ? window : G);
   const loadRuntimeMod = (key, relPath) => G[key] || (typeof require === 'function' ? (() => { try { return require(relPath); } catch { return null; } })() : null);
   const getStoreApi = () => loadRuntimeMod('__agPrismHomeStorage', './src/runtime/home-studio-storage.js');
   const getExpandApi = () => loadRuntimeMod('__agPrismHomeExpand', './src/runtime/home-studio-expand.js');
+  const getModelsChartApi = () => loadRuntimeMod('__agPrismHomeModelsChart', './src/runtime/home-studio-models-chart.js');
 
   const createHomeStudioPanelController = (cfg) => {
     const { usageCore, storageUsageCacheKey = 'ag-prism:trajRollup.v1', waitTickMs = 120, getHomeLayout, getLang, uiText, getDisplayName, ensureHooks, canMountRealCanvas, setAttrIfChanged, runGuardedMut } = cfg;
     const scOpt = cfg.scopeKey || '', isHostDead = cfg.isDestroyed;
     let disposed = false;
-    const isDestroyed = () => disposed || !!isHostDead?.(), usageRecords = new Map(), replacedGreetings = new Map(), stApi = getStoreApi(), expApi = getExpandApi();
+    const isDestroyed = () => disposed || !!isHostDead?.(), usageRecords = new Map(), replacedGreetings = new Map(), stApi = getStoreApi(), expApi = getExpandApi(), chartApi = getModelsChartApi();
     const isColdRec = (id, r) => (stApi ? stApi.isColdId(id, r) : !!r?._cold);
-    let usageLoading = false, usageHasData = false, modelsExpanded = false, wasHero = false, localSaveBlocked = false, isExpanded = false;
+    let usageLoading = false, usageHasData = false, modelsExpanded = false, wasHero = false, localSaveBlocked = false, isExpanded = false, pendingHeroSync = false, lastBridgeOnline = false;
     let lastUsageFetchAt = 0, lastQuotaFetchAt = 0, lastQuotaFailAt = 0, lastQuotaTabTriggerAt = 0, lastManualRefreshAt = 0, lastOfflineWaitAt = 0, quotaEpoch = 0, quotaBindingSeq = 0, usageDataEpoch = 0, deferredUsageTimer = 0, heatTipRaf = 0;
     let liveQuotaSnap = null, quotaPending = null, cachedAggData = null, panelSeat = null, panelEl = null, panelBody = null, heatTipEl = null, shownHeatCell = null, pendingHeatCell = null, pendingHeatGrid = null;
-    let bookPick = 0.07, activeTab = 'overview', activeRange = 'all', activeWorkspace = 'all', includeArchived = true, detectedCurrentWorkspace = '', lastPanelRenderKey = '', cachedAggKey = '', curScope = 'local';
-    const scopePrefKey = 'ag-prism:homeSessionScope.v1', HC = 'ag-cs-home-', QC = 'ag-cs-quota-';
+    let bookPick = 0.07, activeTab = 'overview', activeRange = 'all', activeWorkspace = 'all', includeArchived = true, metricMode = 'all', detectedCurrentWorkspace = '', lastPanelRenderKey = '', cachedAggKey = '', lastReduxSig = '', curScope = 'local', focusedModelId = '', modelsFocusCtl = null, escBound = false;
+    const onEscKey = (ev) => {
+      if (ev?.key === 'Escape' && focusedModelId) {
+        focusedModelId = '';
+        modelsFocusCtl?.setFocus?.('');
+        syncEscListener(false);
+      }
+    };
+    const syncEscListener = (want) => {
+      const target = getDoc() || getWin();
+      if (want && !escBound && isFn(target?.addEventListener)) {
+        target.addEventListener('keydown', onEscKey);
+        escBound = true;
+      } else if (!want && escBound && isFn(target?.removeEventListener)) {
+        target.removeEventListener('keydown', onEscKey);
+        escBound = false;
+      }
+    };
+    const scopePrefKey = 'ag-prism:homeSessionScope.v1', tokenScopePrefKey = 'agCs.homeTokenScope.v1', HC = 'ag-cs-home-', QC = 'ag-cs-quota-';
     const normStudioLang = (l) => G.__agCsI18nCore?.normalizeLanguage?.(l, 'en') || usageCore?.resolveLang?.(l) || (STUDIO_FB[l] ? l : 'en');
     const studioFb = (l) => STUDIO_FB[normStudioLang(l)] || STUDIO_FB.en;
     const mk = (tag, cls, txt, attrs) => {
@@ -152,7 +145,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
     syncScopeAttr(curScope);
 
     const getLs = () => typeof localStorage < 'u' && localStorage;
-    try { if (getLs()?.getItem(scopePrefKey) === 'active') includeArchived = false; } catch {}
+    try { if (getLs()?.getItem(scopePrefKey) === 'active') includeArchived = false; if (getLs()?.getItem(tokenScopePrefKey) === 'billable') metricMode = 'billable'; } catch {}
     isExpanded = !!expApi?.readExpandedPref?.(getLs());
     const needsQuotaUi = () => activeTab === 'quotas' || (activeTab === 'overview' && isExpanded);
     const cacheStore = stApi?.createScopeCacheStore?.(
@@ -174,7 +167,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
       clearQuota();
       cacheStore?.x();
       curScope = norm; localSaveBlocked = false; syncScopeAttr(curScope);
-      activeWorkspace = 'all'; detectedCurrentWorkspace = cachedAggKey = lastPanelRenderKey = ''; lastUsageFetchAt = 0; cachedAggData = null; usageDataEpoch += 1;
+      activeWorkspace = 'all'; detectedCurrentWorkspace = cachedAggKey = lastPanelRenderKey = lastReduxSig = ''; lastUsageFetchAt = 0; pendingHeroSync = true; cachedAggData = null; usageDataEpoch += 1;
       loadScopeCache(curScope);
       return true;
     };
@@ -196,10 +189,8 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
     };
     const advanceCachedCursor = (prev, id, sum, defer) => {
       const m = extractMeta(sum, id), p = fixRec(id, prev), base = { stepCount: m.stepCount, lastModifiedSec: m.lastModifiedSec, workspace: m.workspace || p?.workspace || '', parentId: m.parentId || p?.parentId || '', ...(defer ? { _do: 1 } : null) };
-      if (p?.days) return setArch({ ...p, ...base, subagent: !!(p.subagent || m.subagent) }, false);
-      const sec = m.lastModifiedSec || m.createdSec || 0, days = {};
-      if (sec > 0 && usageCore?.homeDayKey) { const d = new Date(sec * 1000); days[usageCore.homeDayKey(d)] = { calls: 1, total: 0, hours: { [d.getHours()]: 1 } }; }
-      return { cascadeId: String(id || ''), gmCount: 0, subagent: m.subagent, calls: 0, days, ...base };
+      if (p?.days && hasPersistedTokens(p)) return setArch({ ...p, ...base, subagent: !!(p.subagent || m.subagent) }, false);
+      return { cascadeId: String(id || ''), gmCount: 0, subagent: m.subagent, calls: 0, days: {}, ...base };
     };
     const detectCurrentWorkspaceName = (entries) => {
       try {
@@ -231,7 +222,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
       const win = getWin(), qk = 'quotaContext', chk = (c) => (c && c !== qCtx ? clearQuota(c) : qGen);
       let gen = chk(win.__agPrismMetricsLast?.[qk]);
       if (quotaPending) return quotaPending;
-      const isLoc = curScope === 'local', isForce = !!(force || opts?.forceRefresh || opts?.manual), isDegradedSnap = isDegradedQuota(liveQuotaSnap);
+      const isLoc = curScope === 'local', isForce = !!(force || opts?.manual), isDegradedSnap = isDegradedQuota(liveQuotaSnap);
       if (!isForce && ((liveQuotaSnap && !isDegradedSnap && inCooldown(lastQuotaFetchAt, 45000)) || (!opts?.ignoreFailCooldown && inCooldown(lastQuotaFailAt, 15000)))) return liveQuotaSnap;
       const telOff = getDoc()?.documentElement?.getAttribute?.('data-ag-cs-telemetry') === 'off';
       const p = (async () => {
@@ -240,7 +231,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
           const req = { conversationId: null, force: isForce, quotaRefresh: !!(opts?.quotaRefresh ?? isForce), selectLatest: false };
           const host = win.agPulseHost, hm = isFn(host?.getMetrics) && host.getMetrics, isPH = !!host?.__prismFallback, mb = win.__agPrismMetricsBridge, br = isFn(mb?.getMetrics) && mb, mc = isFn(win.__agPrismMetricsCall), tel = win.__agPrismTelemetry;
           let snap = null;
-          const pick = (v) => { if (v?.[qk] || hasUsableQuotas(v)) snap = v; }, wt = (fn, ms) => withTimeout(fn, ms).then(pick), callHm = (ms) => wt(() => host.getMetrics(req), ms);
+          const pick = (v) => { if (v?.[qk] || hasUsableQuotas(v) || v?.isUsingLocalGeminiApiKey === true) snap = v; }, wt = (fn, ms) => withTimeout(fn, ms).then(pick), callHm = (ms) => wt(() => host.getMetrics(req), ms);
           if (isLoc && hm && !isPH && (!qGen || telOff || !(br || mc))) await callHm(3000);
           if (!snap && !telOff) {
             if (isPH && hm) await callHm(10500);
@@ -251,7 +242,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
           }
           if (gen !== qGen || isDestroyed()) return liveQuotaSnap;
           gen = chk(snap?.[qk]);
-          if (hasUsableQuotas(snap)) {
+          if (hasUsableQuotas(snap) || snap?.isUsingLocalGeminiApiKey === true) {
             liveQuotaSnap = snap; lastQuotaFailAt = 0; quotaEpoch++; ok = 1;
             if (isDegradedQuota(snap)) lastQuotaFetchAt = lastManualRefreshAt = 0;
             else lastQuotaFetchAt = Date.now();
@@ -279,16 +270,33 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
       }, usageHasData ? Math.max(400, delayMs) : 80);
     };
 
+    const inspectReduxDelta = (reduxSums) => {
+      let cnt = 0, stepSum = 0, maxMod = 0, newer = false;
+      for (const id in reduxSums) {
+        const s = reduxSums[id];
+        if (!s) continue;
+        cnt += 1;
+        const sc = toNum(s.stepCount ?? s.steps ?? 0), lm = toSec(s.lastModifiedSec, s.lastModifiedTime, s.modifiedAt);
+        stepSum += sc;
+        if (lm > maxMod) maxMod = lm;
+        const cur = usageRecords.get(id);
+        if (!cur || sc > toNum(cur.stepCount) || lm > toNum(cur.lastModifiedSec)) newer = true;
+      }
+      const sig = `${cnt}:${stepSum}:${maxMod}`;
+      return { sig, changed: newer || Boolean(lastReduxSig && sig !== lastReduxSig) };
+    };
+
     const refreshUsageRollup = async (force = false) => {
       if (isDestroyed() || usageLoading || !usageCore) return;
       const h = ensureHooks(), st = h?.store?.getState?.() || {}, reduxSums = st.trajectorySummaries?.summaries || {};
       switchScope(detectScope(Object.entries(reduxSums), st));
       const liveSnapProm = refreshLiveTelemetrySnapshot(force);
       if (!h) { if (!usageHasData) { usageHasData = true; renderHomePanel(); } return; }
-      const now = Date.now();
-      if (!force && usageHasData && now - lastUsageFetchAt < 60000) return;
+      const now = Date.now(), win = getWin(), usageBridge = win?.__agPrismUsageBridge;
+      const bridgeOnlineNow = !!usageBridge?.isOnline?.(), reduxDelta = inspectReduxDelta(reduxSums);
+      const needFreshSync = pendingHeroSync || (bridgeOnlineNow && !lastBridgeOnline) || (bridgeOnlineNow && reduxDelta.changed);
+      if (!force && usageHasData && !needFreshSync && now - lastUsageFetchAt < 60000) return;
 
-      const win = getWin(), usageBridge = win?.__agPrismUsageBridge;
       if (!usageHasData && canMountRealCanvas(getDoc()?.body) && usageBridge && !usageBridge.isOnline?.() && !inCooldown(lastOfflineWaitAt, 15000)) {
         const wTick = Math.max(5, toNum(waitTickMs) || 120);
         usageLoading = true; renderHomePanel();
@@ -336,31 +344,34 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
         const cur = usageRecords.get(hit.id);
         let cr = fixRec(hit.id, hit.record);
         if (!!hit.archived !== !!cr.archived) cr = setArch(cr, !!hit.archived);
-        if (!cur || fixRec(hit.id, cur) !== cur || !!cur.archived !== !!cr.archived || ((cur._do || !hasRealUsage(cur)) && hasRealUsage(cr))) { putRec(hit.id, cr); seededCache = true; }
+        const curDayN = Object.keys(cur?.days || {}).length, nextDayN = Object.keys(cr.days || {}).length;
+        const hasUsageUpgrade = Boolean(cur && hasRealUsage(cr) && (cur._do || !hasRealUsage(cur) || toNum(cr.stepCount) > toNum(cur.stepCount) || toNum(cr.lastModifiedSec) > toNum(cur.lastModifiedSec) || recTokSum(cr) > recTokSum(cur) || toNum(cr.calls) > toNum(cur.calls) || nextDayN > curDayN));
+        if (!cur || fixRec(hit.id, cur) !== cur || !!cur.archived !== !!cr.archived || hasUsageUpgrade) { putRec(hit.id, cr); seededCache = true; }
       }
 
       for (const c of (curScope === 'local' && liveQuotaSnap?.conversations) || []) if (c?.id && !sumsMap.has(c.id)) sumsMap.set(c.id, { stepCount: toNum(c.steps), subagent: !!c.subagent, parentId: c.parentConversationId, rootId: c.rootConversationId, workspace: c.workspace, modifiedAt: c.modifiedAt });
       const entries = [...sumsMap], canPrune = bridgeOnline, rawTitle = String((getDoc() || win?.document)?.title || '').trim();
       localSaveBlocked = curScope === 'local' && !!(usageBridge && !bridgeOnline) && (!rawTitle || /^antigravity$/i.test(rawTitle)) && ![scOpt, win?.__agPrismScopeKey, bridgeScopeKey].some(normalizeScopeKey) && !entries.some(([, s]) => wsUrisOf(s).some((u) => LOCAL_URI_RE.test(u)));
       detectedCurrentWorkspace = detectCurrentWorkspaceName(entries) || detectedCurrentWorkspace;
-      if (!entries.length) { usageHasData = true; if (seededCache || cacheStore?.h()) { mkD(); usageDataEpoch += 1; saveUsageCache(); } if (canPrune) lastUsageFetchAt = now; renderHomePanel(); return; }
+      if (!entries.length) { usageHasData = true; lastBridgeOnline = bridgeOnline; lastReduxSig = reduxDelta.sig; if (seededCache || cacheStore?.h()) { mkD(); usageDataEpoch += 1; saveUsageCache(); } if (canPrune) { lastUsageFetchAt = now; pendingHeroSync = false; } renderHomePanel(); return; }
 
-      const staleIds = [], presentIds = new Set(), mergeMeta = (o, m) => ({ ...o, workspace: o.workspace || m.workspace || '', parentId: o.parentId || m.parentId || '' });
+      const presentIds = new Set(), mergeMeta = (o, m) => ({ ...o, workspace: o.workspace || m.workspace || '', parentId: o.parentId || m.parentId || '' });
       let patchedMeta = seededCache || !!cacheStore?.h(), deletedAny = false;
       for (const [id, sum] of entries) {
         presentIds.add(id);
         if (sum?.dormant) continue;
-        const m = extractMeta(sum, id), c = usageRecords.get(id), dS = toNum(sum?.dbSize), dM = toNum(sum?.dbMtimeSec);
-        const sameDb = dM > 0 && toNum(c?.dbMtimeSec || c?.lastModifiedSec) === dM && (!dS || !toNum(c?.dbSize) || toNum(c.dbSize) === dS);
-        const sameRpc0 = !dM && !m.stepCount && m.lastModifiedSec > 0 && toNum(c?.lastModifiedSec) === m.lastModifiedSec && (hasRealUsage(c) || toNum(c?.stepCount) > 0);
-        const diskMatch = !!(c && !c._do && (sum?.diskUnchanged ? (sameDb || !dM) : (sameDb && (!m.stepCount || hasRealUsage(c))) || sameRpc0));
-        if (!diskMatch && (!c || (bridgeOnline && c._do) || toNum(c.stepCount) !== m.stepCount || toNum(c.lastModifiedSec) !== m.lastModifiedSec)) staleIds.push([id, sum, m]);
-        else if (c) {
+        const m = extractMeta(sum, id), c = usageRecords.get(id);
+        if (c && hasRealUsage(c)) {
           const nc = fixRec(id, c);
-          if (nc !== c || nc.archived || (m.workspace && !nc.workspace) || (m.parentId && !nc.parentId)) { putRec(id, setArch(mergeMeta(nc, m), false)); patchedMeta = true; }
+          if (nc !== c || nc.archived || (m.subagent && !nc.subagent) || (m.workspace && !nc.workspace) || (m.parentId && !nc.parentId)) {
+            putRec(id, setArch(mergeMeta({ ...nc, subagent: !!(nc.subagent || m.subagent) }, m), false));
+            patchedMeta = true;
+          }
+        } else if (!c || c.archived || (c._do && Object.keys(c.days || {}).length > 0) || toNum(c.stepCount) !== m.stepCount || toNum(c.lastModifiedSec) !== m.lastModifiedSec || (m.subagent && !c.subagent) || (m.workspace && !c.workspace) || (m.parentId && !c.parentId)) {
+          putRec(id, advanceCachedCursor(c, id, sum, true));
+          patchedMeta = true;
         }
       }
-      staleIds.sort((a, b) => b[2].lastModifiedSec - a[2].lastModifiedSec);
       if (canPrune) {
         for (const oldId of [...usageRecords.keys()]) {
           if (presentIds.has(oldId)) continue;
@@ -372,60 +383,16 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
         }
       }
       if (deletedAny || patchedMeta) { mkD(); usageDataEpoch += 1; }
-      if (!staleIds.length) { usageHasData = true; if (canPrune) lastUsageFetchAt = now; if (patchedMeta || deletedAny) saveUsageCache(); renderHomePanel(); return; }
-
-      usageLoading = true;
-      if (seededCache) saveUsageCache();
-      if (!usageHasData || seededCache) renderHomePanel();
-      const dbMeta = (a, b) => { const o = {}, m = toNum(a?.dbMtimeSec || b?.dbMtimeSec), s = toNum(a?.dbSize || b?.dbSize); if (m > 0) o.dbMtimeSec = m; if (s > 0) o.dbSize = s; return o; };
-      const deferRec = (id, prev, sum) => putRec(id, advanceCachedCursor(prev, id, sum, true));
-      const applyRecord = (id, sum, prev, rec, m) => {
-        if (hasRealUsage(prev) && !hasRealUsage(rec)) return deferRec(id, prev, sum);
-        const cr = fixRec(id, rec), n = setArch(mergeMeta({ ...cr, ...dbMeta(sum, cr), subagent: !!(cr.subagent || m.subagent) }, m), false);
-        delete n._do; putRec(id, n);
-      };
-      try {
-        if (bridgeOnline && isFn(usageBridge?.fetchBatch)) {
-          for (let i = 0; i < staleIds.length && !isDestroyed(); i += 6) {
-            const slice = staleIds.slice(i, i + 6);
-            const res = await usageBridge.fetchBatch(slice.map(([id, sum, m]) => {
-              const c = usageRecords.get(id), { u, ...mr } = m, gm = toNum(c?.gmCount);
-              return { id, ...mr, ...dbMeta(sum), ...(u.length ? { workspaces: u } : {}), gmOffset: c && !c._do && Number.isInteger(gm) && gm > 0 ? gm : 0 };
-            }), 18000);
-            const byId = res?.ok && Array.isArray(res.records) ? new Map(res.records.map((r) => [r.id, r])) : null;
-            for (const [id, sum, m] of slice) {
-              const prev = usageRecords.get(id), hit = byId?.get(id);
-              if (hit?.mode === 'full' && hit.record) applyRecord(id, sum, prev, hit.record, m);
-              else if (hit?.mode === 'delta' && hit.delta && usageCore.mergeUsageRecordDelta) {
-                const nr = usageCore.mergeUsageRecordDelta(fixRec(id, prev), hit.delta, { cascadeId: id, ...m, gmCount: toNum(hit.gmCount) });
-                if (nr && typeof nr === 'object') { delete nr._do; delete nr.archived; }
-                putRec(id, fixRec(id, nr));
-              } else deferRec(id, prev, sum);
-            }
-            if (i + 6 < staleIds.length && !isDestroyed()) await sleep(40);
-          }
-        } else {
-          const CONC = usageHasData ? 1 : 2, fn = h.svc?.getCascadeTrajectory;
-          for (let i = 0; i < staleIds.length && !isDestroyed(); i += CONC) {
-            await Promise.all(staleIds.slice(i, i + CONC).map(async ([id, sum, m]) => {
-              const prev = usageRecords.get(id);
-              if (!isFn(fn) || m.stepCount > 240) return deferRec(id, prev, sum);
-              let tId = null;
-              try {
-                const res = await Promise.race([fn.call(h.svc, { cascadeId: id }), new Promise((_, rej) => { tId = sT(() => rej(new Error('timeout')), 2800); })]).finally(() => cT(tId));
-                applyRecord(id, sum, prev, usageCore.analyzeTrajectoryForUsage(res, sum, id), m);
-              } catch { deferRec(id, prev, sum); }
-            }));
-            if (i + CONC < staleIds.length && !isDestroyed()) await sleep(usageHasData ? 120 : 24);
-          }
-        }
-        if (!isDestroyed()) { usageHasData = true; usageDataEpoch += 1; if (canPrune) lastUsageFetchAt = Date.now(); saveUsageCache(); }
-      } catch { if (!isDestroyed()) usageHasData = true; }
-      finally { usageLoading = false; if (!isDestroyed()) renderHomePanel(); }
+      usageHasData = true;
+      lastBridgeOnline = bridgeOnline;
+      lastReduxSig = reduxDelta.sig;
+      if (canPrune) { lastUsageFetchAt = now; pendingHeroSync = false; }
+      if (patchedMeta || deletedAny) saveUsageCache();
+      renderHomePanel();
     };
 
     const syncGreeting = (inHero) => {
-      if (inHero && !wasHero) { if (!usageHasData) bookPick = Math.random(); if (getHomeLayout() === 'studio') scheduleUsageRollupRefresh(1800); }
+      if (inHero && !wasHero) { if (!usageHasData) bookPick = Math.random(); pendingHeroSync = true; if (getHomeLayout() === 'studio') scheduleUsageRollupRefresh(usageHasData ? 500 : 1800); }
       else if (!inHero && deferredUsageTimer) deferredUsageTimer = (cT(deferredUsageTimer), 0);
       wasHero = !!inHero;
       const h1 = getDoc()?.querySelector('[data-testid="home-greeting"] h1');
@@ -486,7 +453,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
     const unmountPanelSeat = () => { if (deferredUsageTimer) deferredUsageTimer = (cT(deferredUsageTimer), 0); parkPanelSeat(); panelSeat = panelEl = panelBody = heatTipEl = null; lastPanelRenderKey = ''; };
     const ensurePanelSeat = () => {
       if (getHomeLayout() !== 'studio') { unmountPanelSeat(); return null; }
-      const d = getDoc(), st = d?.head && d.getElementById(STUDIO_STYLE_ID), css = STUDIO_EXTRA_CSS + (expApi?.EXPAND_CSS || '');
+      const d = getDoc(), st = d?.head && d.getElementById(STUDIO_STYLE_ID), css = (chartApi?.MODELS_CHART_CSS || '') + (expApi?.EXPAND_CSS || '') + '.ag-cs-quota-apikey-note{padding:8px 10px;border-radius:6px;border:1px solid var(--_kb);background:var(--_k1);color:var(--muted-foreground);font-size:11.5px;line-height:1.45}';
       if (d?.head && (!st || st.textContent !== css)) runGuardedMut(() => { if (st) st.textContent = css; else { const s = mk('style', '', css, { 'data-ag-owned': '1' }); s.id = STUDIO_STYLE_ID; ap(d.head, s); } });
       const home = d?.querySelector('.agy-home');
       if (!home) { parkPanelSeat(); return null; }
@@ -500,23 +467,25 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
     };
 
     const dAct = (k, v, on) => (on ? { [k]: v, 'data-active': '' } : { [k]: v });
-    const syncQuotaNow = () => { const now = Date.now(); if (quotaPending || inCooldown(lastManualRefreshAt, 5000, now)) return; lastManualRefreshAt = lastQuotaTabTriggerAt = now; void refreshLiveTelemetrySnapshot(true); };
+    const syncQuotaNow = () => { const now = Date.now(); if (quotaPending || inCooldown(lastManualRefreshAt, 5000, now)) return; lastManualRefreshAt = lastQuotaTabTriggerAt = now; void refreshLiveTelemetrySnapshot(true, { quotaRefresh: true }); };
     const warmQuotaSnap = (opts = null) => {
-      const isForce = !!(opts?.forceRefresh || opts?.force), needFresh = isForce || !liveQuotaSnap || isDegradedQuota(liveQuotaSnap);
+      const isForce = !!(opts?.force), needFresh = isForce || !liveQuotaSnap || isDegradedQuota(liveQuotaSnap);
       if (needFresh && (isForce || !inCooldown(lastQuotaTabTriggerAt, 20000))) {
         lastQuotaTabTriggerAt = Date.now();
-        void refreshLiveTelemetrySnapshot(isForce, { quotaRefresh: true, ignoreFailCooldown: true, forceRefresh: isForce });
+        void refreshLiveTelemetrySnapshot(isForce, { quotaRefresh: true, ignoreFailCooldown: true });
       }
     };
 
     const renderQuotasView = (panel, lang, ui) => {
       const fmtTok = usageCore.formatCompactTokens, qWin = usageCore.quotaWindows, wrap = dv(QC + 'wrap', isDegradedQuota(liveQuotaSnap) ? { 'data-quota-stale': '1' } : null);
+      const es = expApi?.getExpandStrings?.(lang), qFb = studioFb(lang);
       const refreshBtn = bt(QC + 'refresh', quotaPending ? ui.thinkingEllipsis || 'Loading…' : ui.refreshBtnTitle || 'Refresh', syncQuotaNow);
       refreshBtn.disabled = !!quotaPending;
-      ap(wrap, ap(dv(QC + 'toolbar'), sp('', ui.quotaPoolsTitle || 'Model Quota Pools Remaining'), refreshBtn));
+      ap(wrap, ap(dv(QC + 'toolbar'), sp('', es?.pools || 'Quotas'), refreshBtn));
+      const apiKeyNote = liveQuotaSnap?.isUsingLocalGeminiApiKey === true ? dv(QC + 'apikey-note', ui.localApiKeyHint || qFb[18], { 'data-local-api-key': '1' }) : null;
       const groups = (liveQuotaSnap?.groups || []).filter((g) => g && (!qWin || qWin(g).length > 0));
-      if (!groups.length) return ap(panel, ap(wrap, dv(HC + 'models-empty', quotaPending ? ui.quotaLoading || 'Loading…' : ui.quotaEmptyHint || 'Waiting for live quota snapshot…')));
-      const grid = dv(QC + 'grid'), qUsage = liveQuotaSnap?.usage?.quotaWindows, qFb = studioFb(lang);
+      if (!groups.length) return ap(panel, ap(wrap, apiKeyNote || dv(HC + 'models-empty', quotaPending ? (es?.loading || 'Loading…') : (es?.empty || 'No quotas available'))));
+      const grid = dv(QC + 'grid'), qUsage = liveQuotaSnap?.usage?.quotaWindows;
       for (const grp of groups) {
         const card = dv(QC + 'card', { 'data-quota-kind': usageCore.quotaGroupKind?.(grp) || 'other' }), wins = [];
         let minRem = 2;
@@ -538,7 +507,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
         if (tok > 0) ap(card, dv(QC + 'foot', `${fmtTok(tok)} tok`));
         ap(grid, card);
       }
-      ap(panel, ap(wrap, grid));
+      ap(panel, ap(wrap, apiKeyNote, grid));
     };
 
     const renderHomePanel = (force = false) => {
@@ -550,171 +519,147 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
       const ui = hs ? { ...hs } : {};
       if (rawUi) for (const k in rawUi) if (rawUi[k] !== undefined && rawUi[k] !== '') ui[k] = rawUi[k];
       const fb = studioFb(lang), skeleton = !usageHasData;
-      const aggKey = `${usageDataEpoch}|${usageRecords.size}|${activeRange}|${activeWorkspace}|${+includeArchived}|${lang}|${bookPick}`;
+      const aggKey = `${usageDataEpoch}|${usageRecords.size}|${activeRange}|${activeWorkspace}|${+includeArchived}|${metricMode}|${lang}|${bookPick}`;
       if (!cachedAggData || cachedAggKey !== aggKey) {
-        cachedAggData = usageCore.aggregateUsageRollup([...usageRecords.values()], activeRange, bookPick, lang, undefined, { workspace: activeWorkspace, includeArchived });
+        cachedAggData = usageCore.aggregateUsageRollup([...usageRecords.values()], activeRange, bookPick, lang, undefined, { workspace: activeWorkspace, includeArchived, metricMode });
         cachedAggKey = aggKey;
       }
       const data = cachedAggData, dm = data.model || '—', wsList = Array.isArray(data.workspaces) ? data.workspaces : [];
       if (activeWorkspace !== 'all' && wsList.length && !wsList.some((w) => w.id === activeWorkspace)) { activeWorkspace = 'all'; return renderHomePanel(true); }
       const isQuotasTab = activeTab === 'quotas', arch = toNum(data.archivedSessions), hasArch = !!(data.hasArchived || arch > 0);
-      const renderKey = [curScope, lang, ui.tabOverview || '', ui.homeScopeAll || '', activeTab, activeRange, activeWorkspace, +includeArchived, +hasArch, +modelsExpanded, +isExpanded, +skeleton, needsQuotaUi() ? `${+!!quotaPending}:${quotaEpoch}` : 0, usageRecords.size, data.sessions, arch, data.calls, data.tokens, data.subagentTokens || 0, data.cacheHitRate?.toFixed(3) ?? '-', data.activeDays, dm].join('|');
+      const renderKey = [curScope, lang, ui.tabOverview || '', ui.homeScopeAll || '', activeTab, activeRange, activeWorkspace, +includeArchived, metricMode, +hasArch, +modelsExpanded, +isExpanded, +skeleton, needsQuotaUi() ? `${+!!quotaPending}:${quotaEpoch}` : 0, usageRecords.size, data.sessions, arch, data.calls, data.tokens, data.subagentTokens || 0, data.cacheHitRate?.toFixed(3) ?? '-', data.activeDays, dm].join('|');
       if (!force && renderKey === lastPanelRenderKey && panel.childElementCount > 0) return;
       lastPanelRenderKey = renderKey;
 
       const d = getDoc(), ae = d?.activeElement;
       let focusSel = '';
-      if (ae && panel.contains?.(ae)) for (const a of ['data-ag-hs-expand', 'data-ag-scope-toggle', 'data-tab', 'data-range', 'data-ag-cs-ws-filter']) { const v = ae.getAttribute?.(a); if (v != null) { focusSel = a.startsWith('data-ag-') && a !== 'data-ag-cs-ws-filter' ? `[${a}]` : `[${a}="${v}"]`; break; } }
+      if (ae && panel.contains?.(ae)) for (const a of ['data-ag-hs-expand', 'data-ag-scope-toggle', 'data-metric-mode', 'data-tab', 'data-range', 'data-ag-cs-ws-filter']) { const v = ae.getAttribute?.(a); if (v != null) { focusSel = a.startsWith('data-ag-') && a !== 'data-ag-cs-ws-filter' ? `[${a}]` : `[${a}="${v}"]`; break; } }
 
       const clrEl = (e) => { const u = G.__agPrismSvgUtil; if (u) u.mount(e); else if (e.replaceChildren) e.replaceChildren(); else for (let c; (c = e.firstChild || e.children?.[0]); ) e.removeChild ? e.removeChild(c) : (e.children.length = 0); };
       runGuardedMut(() => { clrEl(panel);
-
-        const headLeft = dv(HC + 'head-left'), tabs = dv(HC + 'tabs');
-        for (const [id, k, fbT] of [['overview', 'tabOverview', 'Overview'], ['models', 'tabModels', 'Models'], ['quotas', 'tabQuotas', 'Quotas']]) {
-          ap(tabs, bt(HC + 'tab', ui[k] || fbT, () => {
-            activeTab = id;
-            if (id === 'quotas') warmQuotaSnap();
-            renderHomePanel();
-          }, dAct('data-tab', id, activeTab === id)));
-        }
-        ap(headLeft, tabs);
-        const scopeLabel = formatScopeBadge(curScope);
-        if (scopeLabel) { const badge = markNoTr(sp('ag-cs-home-scope-badge', scopeLabel, { 'data-scope': curScope, 'data-scope-kind': curScope.startsWith('ssh:') ? 'ssh' : 'remote' })); badge.title = scopeLabel; ap(headLeft, badge); }
-
-        const scL = 'homeScopeAll,homeScopeActive,homeScopeActiveCount,homeScopeArchivedCount,homeLocalOnlyTag,homeLocalScopeNote,homeScopeHistoryNote'.split(',').map((k, i) => ui[k] || fb[11 + i]);
-        const headRight = dv(HC + 'head-right');
-        if (!isQuotasTab) {
-          if (wsList.length) {
-            const sel = mk('select', HC + 'ws-select', { 'data-ag-cs-ws-filter': '1', 'aria-label': ui.workspaceFilterAria || 'Workspace filter' });
-            const addOpt = (v, t) => { const o = mk('option', '', t); o.value = v; ap(sel, o); };
-            addOpt('all', ui.workspaceAll || 'All Projects');
-            for (const ws of wsList) addOpt(ws.id, `${detectedCurrentWorkspace && ws.id === detectedCurrentWorkspace ? '● ' : ''}${ws.id} (${fmtTok(ws.tokens)})`);
-            sel.value = activeWorkspace;
-            sel.addEventListener('change', () => { activeWorkspace = sel.value || 'all'; renderHomePanel(); });
-            ap(headRight, sel);
-          }
-          if (!skeleton && (hasArch || !includeArchived)) {
-            const tTip = `${scL[0]} / ${scL[1]}`, sv = isFn(d?.createElementNS) ? ap(mkSv(d, 'svg', ['viewBox', '0 0 24 24', 'aria-hidden', 'true', 'focusable', 'false']), mkSv(d, 'path', ['d', 'M7 10h14l-4-4m0 8H3l4 4'])) : null;
-            const tg = ap(bt('ag-cs-hs-tg', '', () => { includeArchived = !includeArchived; try { getLs()?.setItem(scopePrefKey, includeArchived ? 'all' : 'active'); } catch {} cachedAggKey = ''; renderHomePanel(true); }, { 'data-ag-scope-toggle': includeArchived ? 'all' : 'active', 'aria-pressed': String(!includeArchived), 'aria-label': tTip }), sv, sp('', includeArchived ? scL[0] : scL[1]));
-            tg.title = scL[6] ? `${tTip} · ${scL[6]}` : tTip;
-            ap(headRight, tg);
-          }
-          const ranges = dv(HC + 'ranges');
-          for (const r of usageCore.HOME_RANGES) ap(ranges, bt(HC + 'range', usageCore.homeRangeLabel?.(r, lang) || r.labelEn, () => { activeRange = r.id; renderHomePanel(); }, dAct('data-range', r.id, activeRange === r.id)));
-          ap(headRight, ranges);
-        }
-        if (expApi) {
-          ap(headRight, expApi.createExpandToggleButton(d, isExpanded, lang, () => {
-            isExpanded = !isExpanded;
-            expApi.writeExpandedPref(getLs(), isExpanded);
-            if (isExpanded) warmQuotaSnap();
-            expApi.animatePanelToggle(panelEl, isExpanded, () => { expApi.syncExpandedAttrs(panelSeat, panelEl, isExpanded); renderHomePanel(true); }, d, getWin());
-          }));
-        }
-        ap(panel, ap(dv(HC + 'panel-head'), headLeft, headRight));
-        if (isQuotasTab) return renderQuotasView(panel, lang, ui);
-
-        const makeLocalNote = () => dv(HC + 'local-note', scL[5], { 'data-local-scope-note': '1' });
-        const ac = fmtCnt(toNum(data.activeSessions)), ar = fmtCnt(arch), arSplit = arch > 0 ? `${scL[2]} ${ac} · ${scL[3]} ${ar}` : '', sS = arSplit || (!includeArchived ? scL[1] : ''), stC = HC + 'stat', skA = skeleton ? { 'data-skeleton': '' } : null, fmt = usageCore.homeShortDateFormat(lang);
-        if (activeTab === 'overview') {
-          const cacheVal = isFin(data.cacheHitRate) ? usageCore.fmtPct(data.cacheHitRate * 100, 1) : '—';
-          const cacheTitle = isFin(data.cacheHitRate) ? `${ui.cacheRead || 'Cache'}: ${fmtTok(data.cacheReadTokens || 0)} / ${fmtTok(data.totalInput || 0)}${data.peakHour ? ` · ${data.peakHour}` : ''}` : data.peakHour || '—';
-          const subTok = toNum(data.subagentTokens), subSes = toNum(data.subagentSessions), subPct = data.tokens > 0 && subTok > 0 ? Math.round((subTok / data.tokens) * 100) : 0;
-          const uL = 'subagentsUnit,tokenUnit,swarmBadge'.split(',').map((k, i) => ui[k] || fb[i]);
-          const swarmSub = subTok > 0 ? (isFn(ui.swarmSplitSub) ? ui.swarmSplitSub(100 - subPct, subPct) : ui.swarmSplitFmt ? ui.swarmSplitFmt.replace('{0}', 100 - subPct).replace('{1}', subPct) : `Main ${100 - subPct}% · ${uL[2]} ${subPct}%`) : '';
-          const sT = `${data.sessions}${subSes > 0 ? ` + ${subSes} ${uL[0]}` : ''}${arSplit ? ` (${arSplit})` : ''}`;
-          const sTip = arch > 0 && scL[6] ? `${sT} · ${scL[6]}` : sT;
-          const stats = dv(stC + 's');
-          for (const [k, lb, vt, tt, stx] of [
-            ['sessions', ui.kpiSessions || 'Sessions', fmtCnt(data.sessions), sTip, sS],
-            ['calls', ui.kpiCalls || 'Messages', fmtCnt(data.calls), data.calls],
-            ['tokens', ui.kpiTokens || 'Total tokens', fmtTok(data.tokens), `${fmtCnt(data.tokens)} ${uL[1]}${swarmSub ? ` (${swarmSub})` : ''} · ${scL[5]}`, swarmSub || scL[4]],
-            ['days', ui.kpiDays || 'Active days', fmtCnt(data.activeDays), data.activeDays],
-            ['cache', ui.kpiCacheHit || 'Cache Hit Rate', cacheVal, cacheTitle !== '—' ? `${cacheTitle} · ${scL[5]}` : scL[5], scL[4]],
-            ['model', ui.kpiFavModel || 'Favorite model', dm, dm],
-          ]) {
-            const cell = dv(stC, { 'data-stat': k, ...skA }), val = sp(stC + '-value', skeleton ? '' : vt), sEl = !skeleton && stx ? sp(stC + '-sub', stx) : null;
-            if (!skeleton) { val.title = tt; if (sEl) sEl.title = tt; }
-            ap(stats, ap(cell, sp(stC + '-label', lb), val, sEl));
-          }
-          const heat = dv(HC + 'heat', { ...skA, 'data-local-only': '1', 'aria-label': scL[5] }), heatFrag = isFn(d?.createDocumentFragment) ? d.createDocumentFragment() : heat;
-          for (const c of data.grid.cells) {
-            const lv = c.level, tip = skeleton ? '' : `${fmtD(fmt, c.date)} — ${fmtTok(c.tokens)} ${uL[1]}`;
-            ap(heatFrag, sp(HC + 'heat-cell', skeleton ? { 'data-level': lv } : { 'data-level': lv, 'data-tip': tip, 'aria-label': tip }));
-          }
-          if (heatFrag !== heat) ap(heat, heatFrag);
-          ap(heat, heatTipEl = markNoTr(sp(HC + 'heat-hint', { 'aria-hidden': 'true' })));
-          heat.addEventListener('mouseover', (ev) => { const t = ev.target?.closest?.('.' + HC + 'heat-cell'); if (t) showHeatTip(t, heat); });
-          heat.addEventListener('mouseleave', hideHeatTip);
-          const funEl = data.funBook ? sp(HC + 'fun', data.funBook) : null, noteEl = makeLocalNote();
-          if (isExpanded && expApi) {
-            expApi.renderExpandedOverview({
-              panel, doc: d, mainNodes: [stats, heat, funEl, noteEl], lang, ui, fb, liveQuotaSnap, quotaPending, usageCore,
-              onSyncQuota: syncQuotaNow,
-              onInspectQuotas: () => { activeTab = 'quotas'; warmQuotaSnap(); renderHomePanel(); },
-            });
-            return;
-          }
-          ap(panel, stats, heat, funEl, noteEl);
-        } else {
-          const models = data.models || [], emptyMsg = ui.noModelUsage || 'No model usage data yet';
-          if (!models.length) return ap(panel, dv(HC + 'models-empty', !includeArchived && arch > 0 ? `${emptyMsg} (${scL[3]} ${ar})` : emptyMsg), makeLocalNote());
-          const ids = models.map((m) => m.id), columns = data.modelDays || [];
-          for (const col of columns) for (const id in col.models || {}) ids.push(id);
-          const colourSpecs = resolveHomeModelColours(ids), mcOf = (id) => colourSpecs[id] || { idx: 0, dark: '#4F8BFF', light: '#2563EB' }, lightNow = isLightHomeTheme(d);
-
-          if (columns.length) {
-            let peak = 0, peakIdx = -1;
-            const dayTotals = columns.map((col, ci) => { let sum = 0; for (const k in col.models) sum += col.models[k]; if (sum > peak) { peak = sum; peakIdx = ci; } return sum; });
-            const top = usageCore.axisMax(peak), cC = HC + 'chart-', plot = dv(cC + 'plot'), bars = dv(cC + 'bars');
-            for (const at of [1, 0.75, 0.5, 0.25, 0]) { const tick = sp(cC + 'tick', top > 0 ? fmtTok(top * at) : ''); tick.style.bottom = `${at * 100}%`; ap(plot, tick); }
-            for (let ci = 0; ci < columns.length; ci++) {
-              const col = columns[ci], dayTotal = dayTotals[ci], colEl = sp(cC + 'col');
-              colEl.title = `${fmtD(fmt, col.date)} · ${fmtTok(dayTotal)}`;
-              colEl.style.height = `${top > 0 ? (dayTotal / top) * 100 : 0}%`;
-            for (const [mId, tok] of Object.entries(col.models).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) { const seg = applyModelSwatchColor(sp(cC + 'seg'), mcOf(mId), lightNow); seg.style.height = `${dayTotal > 0 ? (tok / dayTotal) * 100 : 0}%`; ap(colEl, seg); }
-            ap(bars, colEl);
-          }
-          ap(plot, bars);
-          if (top > 0 && isFn(d?.createElementNS)) {
-            const sv = (t, a) => mkSv(d, t, a), nP = dayTotals.length, f = (v) => v.toFixed(1), cl = (v, a, b) => Math.max(a, Math.min(b, v)), vE = 'vector-effect', nS = 'non-scaling-stroke';
-            const svg = sv('svg', ['class', cC + 'svg', 'viewBox', '0 0 1000 160', 'preserveAspectRatio', 'none', 'aria-hidden', 'true']), lg = sv('linearGradient', ['id', 'ag-cs-ag', 'x1', 0, 'y1', 0, 'x2', 0, 'y2', 1]);
-            for (const [o, p] of [[0, .22], [62, .05], [100, 0]]) ap(lg, sv('stop', ['offset', o + '%', 'stop-color', 'currentColor', 'stop-opacity', p]));
-            ap(svg, ap(sv('defs', []), lg));
-            for (const y of [0, 40, 80, 120]) ap(svg, sv('line', ['class', cC + 'grid', 'x1', 0, 'y1', y, 'x2', 1000, 'y2', y, vE, nS]));
-            const pts = dayTotals.map((v, i) => [nP < 2 ? 500 : ((i + 0.5) / nP) * 1000, Math.max(2, 160 - (v / top) * 160)]);
-            let dl = nP < 2 ? `M0 ${f(pts[0][1])} L1000 ${f(pts[0][1])}` : `M${f(pts[0][0])} ${f(pts[0][1])}`;
-            for (let i = 0; i < nP - 1; i++) {
-              const a = pts[i ? i - 1 : 0], b = pts[i], c = pts[i + 1], e = pts[i + 2 < nP ? i + 2 : nP - 1], lo = Math.min(b[1], c[1]), hi = Math.max(b[1], c[1]);
-              dl += ` C${f(b[0] + (c[0] - a[0]) / 6)} ${f(cl(b[1] + (c[1] - a[1]) / 6, lo, hi))} ${f(c[0] - (e[0] - b[0]) / 6)} ${f(cl(c[1] - (e[1] - b[1]) / 6, lo, hi))} ${f(c[0])} ${f(c[1])}`;
-            }
-            ap(plot, ap(svg, sv('path', ['class', cC + 'area', 'd', `${dl} L${nP < 2 ? 1000 : f(pts[nP - 1][0])} 160 L${nP < 2 ? 0 : f(pts[0][0])} 160 Z`, 'fill', 'url(#ag-cs-ag)']), sv('path', ['class', cC + 'line', 'd', dl, 'fill', 'none', vE, nS])));
-            if (peak > 0 && peakIdx >= 0) { const dot = sp(cC + 'peak', { 'aria-hidden': 'true' }); dot.style.left = `${nP < 2 ? 50 : ((peakIdx + 0.5) / nP) * 100}%`; dot.style.bottom = `${Math.min(99, (peak / top) * 100).toFixed(2)}%`; ap(plot, dot); }
-          }
-            const axis = dv(cC + 'axis');
-            ap(panel, ap(dv(HC + 'chart'), plot, axis));
-            G.requestAnimationFrame?.(() => {
-              if (isDestroyed() || !axis.isConnected) return;
-              const labels = columns.map((c) => fmtD(fmt, c.date)), ticks = usageCore.homeChartTicks(labels.map((l) => Math.max(32, l.length * 6.5)), plot.clientWidth || 420);
-              runGuardedMut(() => { clrEl(axis); for (const tk of ticks) { const lb = sp(cC + 'label', labels[tk.index]); lb.style.left = `${tk.left}px`; ap(axis, lb); } });
-            });
-          }
-
-      const totalAll = models.reduce((s, m) => s + m.tokens, 0), rowCap = usageCore.HOME_MODEL_ROWS, shown = modelsExpanded ? models : models.slice(0, rowCap), mC = HC + 'model', listEl = dv(mC + 's');
-      for (const m of shown) {
-        const row = dv(mC), inp = (m.input || 0) + (m.cacheRead || 0) + (m.cacheWrite || 0);
-        row.title = `${m.id} · ${m.sessions} ${ui.sessionsUnit || 'sessions'}${m.tokens > 0 && m.subagentTokens > 0 ? ` · ${ui.swarmBadge || fb[2]} ${Math.round((m.subagentTokens / m.tokens) * 100)}%` : ''}`;
-        ap(listEl, ap(row, applyModelSwatchColor(sp(mC + '-swatch'), mcOf(m.id), lightNow), sp(mC + '-name', m.id), sp(mC + '-split', `${fmtTok(inp)} ${ui.tokensInShort || fb[3]} · ${fmtTok(m.output || 0)} ${ui.tokensOutShort || fb[4]}${isFin(m.cacheHitRate) ? ` · ${Math.round(m.cacheHitRate * 100)}% ${ui.cacheShort || 'Cache'}` : ''}`), sp(mC + '-share', totalAll > 0 ? (Math.round((m.tokens / totalAll) * 1000) / 10).toFixed(1) + '%' : '—')));
+      const headLeft = dv(HC + 'head-left'), tabs = dv(HC + 'tabs');
+      for (const [id, k, fbT] of [['overview', 'tabOverview', 'Overview'], ['models', 'tabModels', 'Models'], ['quotas', 'tabQuotas', 'Quotas']]) {
+        ap(tabs, bt(HC + 'tab', ui[k] || fbT, () => {
+          activeTab = id;
+          if (id !== 'models') { focusedModelId = ''; modelsFocusCtl = null; syncEscListener(false); }
+          if (id === 'quotas') warmQuotaSnap();
+          renderHomePanel();
+        }, dAct('data-tab', id, activeTab === id)));
       }
-          if (models.length > rowCap) { const hc = models.length - rowCap; ap(listEl, bt(mC + 's-more', modelsExpanded ? ui.showLess || 'Show less' : isFn(ui.showMoreN) ? ui.showMoreN(hc) : (ui.showMoreFmt || 'Show {0} more').replace('{0}', hc), () => { modelsExpanded = !modelsExpanded; renderHomePanel(); })); }
-          ap(panel, listEl, makeLocalNote());
+      ap(headLeft, tabs);
+      const scopeLabel = formatScopeBadge(curScope);
+      if (scopeLabel) { const badge = markNoTr(sp('ag-cs-home-scope-badge', scopeLabel, { 'data-scope': curScope, 'data-scope-kind': curScope.startsWith('ssh:') ? 'ssh' : 'remote' })); badge.title = scopeLabel; ap(headLeft, badge); }
+
+      const scL = 'homeScopeAll,homeScopeActive,homeScopeActiveCount,homeScopeArchivedCount,homeLocalOnlyTag,homeLocalScopeNote,homeScopeHistoryNote'.split(',').map((k, i) => ui[k] || fb[11 + i]);
+      const headRight = dv(HC + 'head-right');
+      if (!isQuotasTab) {
+        if (wsList.length) {
+          const sel = mk('select', HC + 'ws-select', { 'data-ag-cs-ws-filter': '1', 'aria-label': ui.workspaceFilterAria || 'Workspace filter' });
+          const addOpt = (v, t) => { const o = mk('option', '', t); o.value = v; ap(sel, o); };
+          addOpt('all', ui.workspaceAll || 'All Projects');
+          for (const ws of wsList) addOpt(ws.id, `${detectedCurrentWorkspace && ws.id === detectedCurrentWorkspace ? '● ' : ''}${ws.id} (${fmtTok(ws.tokens)})`);
+          sel.value = activeWorkspace;
+          sel.addEventListener('change', () => { activeWorkspace = sel.value || 'all'; renderHomePanel(); });
+          ap(headRight, sel);
         }
+        if (!skeleton && (hasArch || !includeArchived)) {
+          const tTip = `${scL[0]} / ${scL[1]}`, sv = isFn(d?.createElementNS) ? ap(mkSv(d, 'svg', ['viewBox', '0 0 24 24', 'aria-hidden', 'true', 'focusable', 'false']), mkSv(d, 'path', ['d', 'M7 10h14l-4-4m0 8H3l4 4'])) : null;
+          const tg = ap(bt('ag-cs-hs-tg', '', () => { includeArchived = !includeArchived; try { getLs()?.setItem(scopePrefKey, includeArchived ? 'all' : 'active'); } catch {} cachedAggKey = ''; renderHomePanel(true); }, { 'data-ag-scope-toggle': includeArchived ? 'all' : 'active', 'aria-pressed': String(!includeArchived), 'aria-label': tTip }), sv, sp('', includeArchived ? scL[0] : scL[1]));
+          tg.title = scL[6] ? `${tTip} · ${scL[6]}` : tTip;
+          ap(headRight, tg);
+        }
+        const mFb = METRIC_FB[normStudioLang(lang)] || METRIC_FB.en;
+        const metrics = dv(HC + 'metrics', { 'data-ag-token-scope': '1', role: 'group' });
+        for (const [mId, mLbl, mTip] of [['all', mFb[0], mFb[3]], ['billable', mFb[1], mFb[4]]]) {
+          ap(metrics, bt(HC + 'metric', mLbl, () => {
+            if (metricMode === mId) return;
+            metricMode = mId;
+            try { getLs()?.setItem(tokenScopePrefKey, metricMode); } catch {}
+            cachedAggKey = '';
+            renderHomePanel(true);
+          }, { ...dAct('data-metric-mode', mId, metricMode === mId), 'aria-pressed': String(metricMode === mId), title: mTip }));
+        }
+        ap(headRight, metrics);
+        const ranges = dv(HC + 'ranges');
+        for (const r of usageCore.HOME_RANGES) ap(ranges, bt(HC + 'range', usageCore.homeRangeLabel?.(r, lang) || r.labelEn, () => { activeRange = r.id; renderHomePanel(); }, dAct('data-range', r.id, activeRange === r.id)));
+        ap(headRight, ranges);
+      }
+      if (expApi) {
+        ap(headRight, expApi.createExpandToggleButton(d, isExpanded, lang, () => {
+          isExpanded = !isExpanded;
+          expApi.writeExpandedPref(getLs(), isExpanded);
+          if (isExpanded) warmQuotaSnap();
+          expApi.animatePanelToggle(panelEl, isExpanded, () => { expApi.syncExpandedAttrs(panelSeat, panelEl, isExpanded); renderHomePanel(true); }, d, getWin());
+        }));
+      }
+      ap(panel, ap(dv(HC + 'panel-head'), headLeft, headRight));
+      if (isQuotasTab) return renderQuotasView(panel, lang, ui);
+
+      const makeLocalNote = () => null;
+      const ac = fmtCnt(toNum(data.activeSessions)), ar = fmtCnt(arch), arSplit = arch > 0 ? `${scL[2]} ${ac} · ${scL[3]} ${ar}` : '', sS = arSplit || (!includeArchived ? scL[1] : ''), stC = HC + 'stat', skA = skeleton ? { 'data-skeleton': '' } : null, fmt = usageCore.homeShortDateFormat(lang);
+      if (activeTab === 'overview') {
+        const cacheVal = isFin(data.cacheHitRate) ? usageCore.fmtPct(data.cacheHitRate * 100, 1) : '—';
+        const cacheTitle = isFin(data.cacheHitRate) ? `${ui.cacheRead || 'Cache'}: ${fmtTok(data.cacheReadTokens || 0)} / ${fmtTok(data.totalInput || 0)}${data.peakHour ? ` · ${data.peakHour}` : ''}` : data.peakHour || '—';
+        const subTok = toNum(data.subagentTokens), subSes = toNum(data.subagentSessions), subPct = data.tokens > 0 && subTok > 0 ? Math.round((subTok / data.tokens) * 100) : 0;
+        const uL = 'subagentsUnit,tokenUnit,swarmBadge'.split(',').map((k, i) => ui[k] || fb[i]);
+        const swarmSub = subTok > 0 ? (isFn(ui.swarmSplitSub) ? ui.swarmSplitSub(100 - subPct, subPct) : ui.swarmSplitFmt ? ui.swarmSplitFmt.replace('{0}', 100 - subPct).replace('{1}', subPct) : `Main ${100 - subPct}% · ${uL[2]} ${subPct}%`) : '';
+        const sT = `${data.sessions}${subSes > 0 ? ` + ${subSes} ${uL[0]}` : ''}${arSplit ? ` (${arSplit})` : ''}`;
+        const sTip = arch > 0 && scL[6] ? `${sT} · ${scL[6]}` : sT;
+        const stats = dv(stC + 's');
+        for (const [k, lb, vt, tt, stx] of [
+          ['sessions', ui.kpiSessions || 'Sessions', fmtCnt(data.sessions), sTip, sS],
+          ['calls', ui.kpiCalls || 'Messages', fmtCnt(data.calls), data.calls],
+          ['tokens', metricMode === 'billable' ? (ui.kpiBillableTokens || (METRIC_FB[normStudioLang(lang)] || METRIC_FB.en)[2]) : (ui.kpiTokens || 'Total tokens'), fmtTok(data.tokens), `${fmtCnt(data.tokens)} ${uL[1]}${swarmSub ? ` (${swarmSub})` : ''}`, swarmSub || scL[4]],
+          ['days', ui.kpiDays || 'Active days', fmtCnt(data.activeDays), data.activeDays],
+          ['cache', ui.kpiCacheHit || 'Cache Hit Rate', cacheVal, cacheTitle, scL[4]],
+          ['model', ui.kpiFavModel || 'Favorite model', dm, dm],
+        ]) {
+          const cell = dv(stC, { 'data-stat': k, ...skA }), val = sp(stC + '-value', skeleton ? '' : vt), sEl = !skeleton && stx ? sp(stC + '-sub', stx) : null;
+          if (!skeleton) { val.title = tt; if (sEl) sEl.title = tt; }
+          ap(stats, ap(cell, sp(stC + '-label', lb), val, sEl));
+        }
+        const heat = dv(HC + 'heat', { ...skA, 'data-local-only': '1' }), heatFrag = isFn(d?.createDocumentFragment) ? d.createDocumentFragment() : heat;
+        for (const c of data.grid.cells) {
+          const lv = c.level, tip = skeleton ? '' : `${fmtD(fmt, c.date)} — ${fmtTok(c.tokens)} ${uL[1]}`;
+          ap(heatFrag, sp(HC + 'heat-cell', skeleton ? { 'data-level': lv } : { 'data-level': lv, 'data-tip': tip, 'aria-label': tip }));
+        }
+        if (heatFrag !== heat) ap(heat, heatFrag);
+        ap(heat, heatTipEl = markNoTr(sp(HC + 'heat-hint', { 'aria-hidden': 'true' })));
+        heat.addEventListener('mouseover', (ev) => { const t = ev.target?.closest?.('.' + HC + 'heat-cell'); if (t) showHeatTip(t, heat); });
+        heat.addEventListener('mouseleave', hideHeatTip);
+        const funEl = data.funBook ? sp(HC + 'fun', data.funBook) : null, noteEl = makeLocalNote();
+        if (isExpanded && expApi) {
+          expApi.renderExpandedOverview({
+            panel, doc: d, mainNodes: [stats, heat, funEl, noteEl], lang, ui, fb, liveQuotaSnap, quotaPending, usageCore,
+            onSyncQuota: syncQuotaNow,
+            onInspectQuotas: () => { activeTab = 'quotas'; warmQuotaSnap(); renderHomePanel(); },
+          });
+          return;
+        }
+        ap(panel, stats, heat, funEl, noteEl);
+      } else {
+        const emptyMsg = ui.noModelUsage || 'No model usage data yet';
+        const emptyModelsText = !includeArchived && arch > 0 ? `${emptyMsg} (${scL[3]} ${ar})` : emptyMsg;
+        modelsFocusCtl = chartApi?.renderModelsView?.({
+          panel, doc: d, data, ui, fb, lang, modelsExpanded, focusedModelId, emptyModelsText,
+          onToggleExpanded: () => { modelsExpanded = !modelsExpanded; renderHomePanel(); },
+          onFocusChange: (nextId) => {
+            focusedModelId = nextId || '';
+            syncEscListener(Boolean(focusedModelId));
+          },
+          makeLocalNote, fmtTok, fmtD, fmt, usageCore, runGuardedMut, isDestroyed,
+        }) || null;
+        syncEscListener(Boolean(focusedModelId));
+      }
       });
       if (focusSel) try { panel.querySelector?.(focusSel)?.focus?.(); } catch {}
     };
 
     const dispose = () => {
       if (disposed) return;
+      syncEscListener(false);
+      modelsFocusCtl = null;
+      focusedModelId = '';
       flushUsageCacheNow();
       disposed = true; unmountPanelSeat(); restoreGreetings(); usageRecords.clear();
       cachedAggData = null; clearQuota();
@@ -728,6 +673,7 @@ tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne v
     };
   };
 
+  const resolveHomeModelColours = (...a) => getModelsChartApi()?.resolveHomeModelColours?.(...a) || {};
   const api = { createHomeStudioPanelController, hasPersistedTokens, resolveHomeModelColours };
   if (typeof module === 'object' && module.exports) module.exports = api;
   G.__agPrismHomeStudioPanel = G.__agHomeStudioPanel = api;

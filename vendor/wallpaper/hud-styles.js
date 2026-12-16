@@ -16,6 +16,7 @@
     ['data-agy-no-translate', 'true'],
     ['data-antigravity-zh-skip', '1'],
     ['data-ag-no-i18n', ''],
+    ['data-agi18n-ignore', 'true'],
   ];
 
   // Single-layer Fresnel capsule (no Glass-on-Glass, zero 1px border cages, APCA |Lc| >= 68)

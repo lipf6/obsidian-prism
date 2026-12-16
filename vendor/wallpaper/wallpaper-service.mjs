@@ -1,5 +1,6 @@
 // Obsidian Prism — Channel 7 本地壁纸与策划后台薄调度入口（Schema v2/v4，零第三方依赖 ESM）
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -161,17 +162,19 @@ export function createWallpaperService(opts = {}) {
     try { return !isAttachedDlcDisabled(root, 'wallpaper-scene-engine'); }
     catch { return false; }
   };
+  const resolveHostTheme = (p, hk = '') => hk || (hasOwn(p, 'activeTheme') ? p.activeTheme : '') || (typeof opts.getActiveTheme === 'function' ? opts.getActiveTheme() : '') || '';
   const reconcileActiveLiveScene = async (reason = 'reconcile', optsArg = {}) => {
     if (!sceneDlcEnabled()) {
       await stopLiveSceneIfActive({ reason: 'scene-dlc-disabled' });
       return { ok: true, action: 'stopped' };
     }
-    return weSceneRpc.reconcileActiveLiveScene(reason, { ...optsArg, activeTheme: 'dark', ...weSceneRpc.resolveSceneSize(optsArg) });
+    return weSceneRpc.reconcileActiveLiveScene(reason, { ...optsArg, activeTheme: resolveHostTheme(optsArg) || 'dark', ...weSceneRpc.resolveSceneSize(optsArg) });
   };
   const isDlcReady = () => sceneDlcEnabled() && weSceneRpc.isSceneDlcInstalled();
   const inCacheDir = (raw) => weSceneRpc.isPathUnderRenderedCache(raw);
   const keepSteamFlags = (s) => (s?.kind === 'steam' ? { ...(s.bakedScene ? { bakedScene: true } : {}), ...(s.scenePendingBake ? { scenePendingBake: true } : {}) } : null);
   let configMutSeq = 0;
+  const configMutEpoch = randomBytes(6).toString('hex');
   let switchEpoch = 0;
   const writeOrFail = (nextCfg, slot) => {
     try {
@@ -226,7 +229,7 @@ export function createWallpaperService(opts = {}) {
       maxVideoBytes: validateOpts.maxVideoBytes || MAX_VIDEO_FILE_BYTES,
     }), getSchemaVersion: () => WALLPAPER_SCHEMA_VERSION,
     getConfigPresets: () => ({ isValidMediaRecipeKey, cloneMediaPresetsMap }),
-    getSlotFields: slotFields, getSteamSummary, getMutationSeq: () => configMutSeq, getSwitchEpoch: () => switchEpoch,
+    getSlotFields: slotFields, getSteamSummary, getMutationSeq: () => configMutSeq, getMutationEpoch: () => configMutEpoch, getSwitchEpoch: () => switchEpoch,
   });
   refreshSlotMedia(config);
 
@@ -284,7 +287,7 @@ export function createWallpaperService(opts = {}) {
 
   const isEnabledSync = () => !disposed && Boolean(config.enabled) && (Boolean(slotMedia.dark) || Boolean(liveSceneState) || config.slots?.dark?.source?.kind === 'builtin');
 
-  async function savePatchUnlocked(patch, { rotateOnPathChange = true, keepLiveScene = false, expectedSceneEpoch = null } = {}) {
+  async function savePatchUnlocked(patch, { rotateOnPathChange = true, keepLiveScene = false, expectedSceneEpoch = null, activeTheme = '' } = {}) {
     if (Number.isInteger(expectedSceneEpoch) && expectedSceneEpoch !== weSceneRpc.getSceneSessionEpoch()) {
       return { ok: false, code: 'scene_session_superseded', cancelled: true, error: 'Scene render superseded', config: getConfigSync('dark') };
     }
@@ -411,7 +414,7 @@ export function createWallpaperService(opts = {}) {
       } else if (liveSceneState && liveSceneState.workshopId === effScNow.source.steamId && wgcRunner?.getActiveBridge?.()?.workshopId === effScNow.source.steamId) {
         liveSceneState.slot = 'dark';
       } else if (!wasEnabled || dCh || (liveSceneState && liveSceneState.workshopId !== effScNow.source.steamId)) {
-        await reconcileActiveLiveScene(!wasEnabled ? 'enable-toggle' : 'sync-slot', { activeTheme: 'dark' });
+        await reconcileActiveLiveScene(!wasEnabled ? 'enable-toggle' : 'sync-slot', { activeTheme: activeTheme || resolveHostTheme(src) || 'dark' });
       }
     }
     await syncStream(rotateOnPathChange && pathChanged);
@@ -433,7 +436,6 @@ export function createWallpaperService(opts = {}) {
     return enqueueWrite(() => savePatchUnlocked(patch, sOpts));
   };
 
-  const resolveHostTheme = (p, hk = '') => hk || (hasOwn(p, 'activeTheme') ? p.activeTheme : '') || (typeof opts.getActiveTheme === 'function' ? opts.getActiveTheme() : '') || '';
   const steamSelection = createSteamSelectionService({
     enqueueWrite, getConfig: () => config, getSteamCache: () => steamCache,
     getSwitchEpoch: () => switchEpoch, bumpSwitchEpoch: bumpSwitchAndSceneEpoch,
@@ -480,11 +482,11 @@ export function createWallpaperService(opts = {}) {
     if (act === 'get-config' || act === 'get-state') {
       await _writeQueue;
       if (config.enabled) refreshSlotMedia(config);
-      await reconcileActiveLiveScene(act, { activeTheme: 'dark' });
+      await reconcileActiveLiveScene(act, { activeTheme: resolveHostTheme(input, hTheme) || 'dark' });
       await syncStream(false);
       return stateSnapshots.getStateSync();
     }
-    if (act === 'save-config' || act === 'set-config') return savePatch(input, { activeTheme: 'dark' });
+    if (act === 'save-config' || act === 'set-config') return savePatch(input, { activeTheme: resolveHostTheme(input, hTheme) || 'dark' });
     if (act === 'reset-media-preset') return resetMediaPreset({ ...input, slotKey: targetSlotOf(withT()) });
     if (act === 'pick-media') return pickMediaNative(withT(), hTheme);
     if (act === 'clear-media') return clearMedia(input);
@@ -566,7 +568,7 @@ export function createWallpaperService(opts = {}) {
 
   return {
     handleRpc, handleAction: handleRpc, getConfigSync: (input) => getConfigSync(targetSlotOf(input)), getStateSync,
-    getMutationSeq: () => configMutSeq, getSwitchEpoch: () => switchEpoch,
+    getMutationSeq: () => configMutSeq, getMutationEpoch: () => configMutEpoch, getSwitchEpoch: () => switchEpoch,
     getSlotMediaUrl: streamCtrl.getSlotMediaUrl,
     isEnabledSync, authorizeSteamRoot, scanSteamLibrary, weBridge, wgcRunner, reconcileActiveLiveScene, cleanupSceneDlc, suspendSceneDlc, revertSceneConfigOnDlcUninstall, dispose,
     detectSteamLibraries: () => detectSteamLibraries({ platform, execFileImpl, validateOpts, steamRegQueryImpl: opts.steamRegQueryImpl, steamRootsOverride: opts.steamRootsOverride }),

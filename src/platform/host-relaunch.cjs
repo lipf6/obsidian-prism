@@ -15,10 +15,12 @@ const {
   CDP_OPT_IN_SWITCH,
   RELAUNCH_STATE_FILENAME,
   hasRemoteDebuggingPortSwitch,
+  hasRemoteDebuggingPipeSwitch,
+  extractRemoteDebuggingPort,
   isAntigravityLinuxTarget,
   isMainAntigravityProcessSignature,
 } = require('./shortcut-flags.cjs');
-const { isAntigravityCdpVersionInfo } = require('./cdp-port-probe.cjs');
+const { isAntigravityCdpVersionInfo, hasAntigravityCdpTarget } = require('./cdp-port-probe.cjs');
 
 const CDP_PORT_PROBE_SCRIPT = path.join(__dirname, 'cdp-port-probe.cjs');
 
@@ -86,8 +88,13 @@ function readPortFromCustomOrDefaultFile(portFile = null) {
 async function probeLoopbackCdpVersionAsync(port, opts = {}) {
   const p = normalizeLoopbackPort(port);
   if (!p) return false;
-  if (typeof opts.probeCdpVersionAsync === 'function') {
-    return Boolean(await opts.probeCdpVersionAsync(p));
+  const mockProbe = typeof opts.probeLoopbackCdpVersionAsync === 'function'
+    ? opts.probeLoopbackCdpVersionAsync
+    : typeof opts.probeCdpVersionAsync === 'function'
+    ? opts.probeCdpVersionAsync
+    : null;
+  if (mockProbe) {
+    return Boolean(await mockProbe(p));
   }
   const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch;
   if (typeof fetchImpl !== 'function') return false;
@@ -98,7 +105,13 @@ async function probeLoopbackCdpVersionAsync(port, opts = {}) {
     const res = await fetchImpl(`http://127.0.0.1:${p}/json/version`, { signal: controller.signal });
     if (!res || !res.ok) return false;
     const info = await res.json();
-    return isAntigravityCdpVersionInfo(info, p);
+    if (!isAntigravityCdpVersionInfo(info, p)) return false;
+    if (!opts.verifyTargets) return true;
+    const sig = `${String(info?.Browser || '')} ${String(info?.['User-Agent'] || '')}`;
+    if (/\bAntigravity\b/i.test(sig)) return true;
+    const listRes = await fetchImpl(`http://127.0.0.1:${p}/json/list`, { signal: controller.signal });
+    if (!listRes || !listRes.ok) return false;
+    return hasAntigravityCdpTarget(await listRes.json());
   } catch {
     return false;
   } finally {
@@ -109,8 +122,13 @@ async function probeLoopbackCdpVersionAsync(port, opts = {}) {
 function probeLoopbackCdpVersionSync(port, opts = {}) {
   const p = normalizeLoopbackPort(port);
   if (!p) return false;
-  if (typeof opts.probeCdpVersionSync === 'function') {
-    return Boolean(opts.probeCdpVersionSync(p));
+  const mockProbe = typeof opts.probeLoopbackCdpVersionSync === 'function'
+    ? opts.probeLoopbackCdpVersionSync
+    : typeof opts.probeCdpVersionSync === 'function'
+    ? opts.probeCdpVersionSync
+    : null;
+  if (mockProbe) {
+    return Boolean(mockProbe(p));
   }
   if (!fs.existsSync(CDP_PORT_PROBE_SCRIPT)) return false;
   const timeoutMs = Math.max(200, Math.min(4000, Number(opts.timeoutMs) || 1000));
@@ -120,7 +138,8 @@ function probeLoopbackCdpVersionSync(port, opts = {}) {
   if (runtime.useElectronAsNode) env.ELECTRON_RUN_AS_NODE = '1';
   else delete env.ELECTRON_RUN_AS_NODE;
   try {
-    execSyncFn(runtime.execPath, [CDP_PORT_PROBE_SCRIPT, String(p), String(timeoutMs)], {
+    const probeArgs = opts.verifyTargets ? [CDP_PORT_PROBE_SCRIPT, String(p), String(timeoutMs), '1'] : [CDP_PORT_PROBE_SCRIPT, String(p), String(timeoutMs)];
+    execSyncFn(runtime.execPath, probeArgs, {
       env,
       windowsHide: true,
       timeout: timeoutMs + 1000,
@@ -234,13 +253,19 @@ function selectPrimaryHostCandidate(candidates, nowMs = Date.now()) {
     if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
     if (!isMainAntigravityProcessSignature(c.imageName, c.commandLine)) continue;
     const startMs = Number(c.startMs) > 0 ? Number(c.startMs) : 0;
+    const parsedPort = extractRemoteDebuggingPort(c.commandLine);
+    const explicitPort = normalizeLoopbackPort(c.debugPort);
+    const debugPort = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : explicitPort > 0 ? explicitPort : null;
     mains.push({
       pid,
       startMs,
       ageMs: startMs > 0 && nowMs >= startMs ? nowMs - startMs : 0,
       exePath: String(c.exePath || '').trim(),
       commandLine: String(c.commandLine || ''),
+      commandLineObservable: c.commandLineObservable !== false,
       hasDebugPortSwitch: hasRemoteDebuggingPortSwitch(c.commandLine),
+      debugPort,
+      hasDebugPipeSwitch: Boolean(c.hasDebugPipeSwitch || hasRemoteDebuggingPipeSwitch(c.commandLine)),
     });
   }
   if (mains.length === 0) return null;
@@ -541,7 +566,9 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
     const exePath = resolveInstalledAntigravityExeWin(opts);
     const hasActiveCdp = Boolean(opts.hasActiveCdp);
     const startMsHint = Number(opts.startMsHint) > 0 ? Number(opts.startMsHint) : readAntigravitySessionStartHintMs(opts);
-    const commandLine = hasActiveCdp ? `"${exePath}" ${CDP_OPT_IN_SWITCH}` : `"${exePath}"`;
+    const activePortHint = Number.isInteger(opts.activePort) && opts.activePort > 0 ? opts.activePort : 0;
+    const portSwitch = activePortHint > 0 ? `--remote-debugging-port=${activePortHint}` : CDP_OPT_IN_SWITCH;
+    const commandLine = hasActiveCdp ? `"${exePath}" ${portSwitch}` : `"${exePath}"`;
 
     return selectedRows.map((r) => ({
       pid: r.pid,
@@ -549,7 +576,34 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
       startMs: startMsHint,
       exePath,
       commandLine,
+      commandLineObservable: false,
     }));
+  }
+
+  function resolveWindowsProbePlan(opts = {}) {
+    const hasExplicitCdpPort = opts.cdpPort !== undefined;
+    const explicitPort = hasExplicitCdpPort ? normalizeLoopbackPort(opts.cdpPort) : 0;
+    const filePort = hasExplicitCdpPort ? 0 : normalizeLoopbackPort(readPortFromCustomOrDefaultFile(opts.portFile || null));
+    const activePort = explicitPort > 0 ? explicitPort : filePort;
+    const ports = [];
+    const seen = new Set();
+    const pushPort = (raw) => {
+      const p = normalizeLoopbackPort(raw);
+      if (p > 0 && !seen.has(p)) {
+        seen.add(p);
+        ports.push(p);
+      }
+    };
+    pushPort(activePort);
+    if (explicitPort <= 0 && !opts.disableBoundedPortScan) {
+      pushPort(9333);
+      pushPort(9222);
+    }
+    return { ports, activePort };
+  }
+
+  function resolveWindowsProbePorts(opts = {}) {
+    return resolveWindowsProbePlan(opts).ports;
   }
 
   function detectRunningAntigravityHostSync(opts = {}) {
@@ -569,10 +623,17 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
         const out = decodeWindowsConsoleOutput(rawOut);
         const preliminary = buildWindowsHostCandidatesFromTasklist(out, { ...opts, hasActiveCdp: false });
         if (preliminary.length === 0) return null;
-        const activePort = opts.cdpPort !== undefined ? normalizeLoopbackPort(opts.cdpPort) : readPortFromCustomOrDefaultFile(opts.portFile || null);
-        const hasActiveCdp = activePort > 0 ? probeLoopbackCdpVersionSync(activePort, opts) : false;
-        const candidates = hasActiveCdp
-          ? buildWindowsHostCandidatesFromTasklist(out, { ...opts, hasActiveCdp: true })
+        const { ports: probePorts, activePort } = resolveWindowsProbePlan(opts);
+        const probeOpts = opts && typeof opts === 'object' ? { ...opts, execFileSyncFn: undefined } : {};
+        let discoveredPort = 0;
+        for (const port of probePorts) {
+          if (probeLoopbackCdpVersionSync(port, { ...probeOpts, verifyTargets: activePort <= 0 || port !== activePort })) {
+            discoveredPort = port;
+            break;
+          }
+        }
+        const candidates = discoveredPort > 0
+          ? buildWindowsHostCandidatesFromTasklist(out, { ...opts, hasActiveCdp: true, activePort: discoveredPort })
           : preliminary;
         return selectPrimaryHostCandidate(candidates, nowMs);
       }
@@ -613,13 +674,16 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
                   resolve(null);
                   return;
                 }
-                const activePort =
-                  opts.cdpPort !== undefined
-                    ? normalizeLoopbackPort(opts.cdpPort)
-                    : readPortFromCustomOrDefaultFile(opts.portFile || null);
-                const hasActiveCdp = activePort > 0 ? await probeLoopbackCdpVersionAsync(activePort, opts) : false;
-                const candidates = hasActiveCdp
-                  ? buildWindowsHostCandidatesFromTasklist(stdout, { ...opts, hasActiveCdp: true })
+                const { ports: probePorts, activePort } = resolveWindowsProbePlan(opts);
+                let discoveredPort = 0;
+                for (const port of probePorts) {
+                  if (await probeLoopbackCdpVersionAsync(port, { ...opts, verifyTargets: activePort <= 0 || port !== activePort })) {
+                    discoveredPort = port;
+                    break;
+                  }
+                }
+                const candidates = discoveredPort > 0
+                  ? buildWindowsHostCandidatesFromTasklist(stdout, { ...opts, hasActiveCdp: true, activePort: discoveredPort })
                   : preliminary;
                 resolve(selectPrimaryHostCandidate(candidates, nowMs));
               } catch {

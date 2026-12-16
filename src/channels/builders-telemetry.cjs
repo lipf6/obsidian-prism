@@ -29,6 +29,10 @@ const {
 const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
+const {
+  buildExternalPulseShadowCleanupSnippet,
+  buildHiddenExternalRestoreSnippet,
+} = require('./external-telemetry-restore.cjs');
 
 const TELEMETRY_FILES = Object.freeze([
   'vial-core.js',
@@ -71,7 +75,7 @@ function unwrapConfigAndOpts(config, opts, cfgKeys) {
 
 // 纯数据静态压缩：复用共享 L1 packDeflateBase91Expr，优先调用 Ch1 __agB91 并对比 LZSS 择优
 function packDataPoolExpr(text) {
-  return packDeflateBase91Expr(text, { lzThreshold: 760, sharedGlobal: true, vmTimeoutMs: 1500 });
+  return packDeflateBase91Expr(text, { lzThreshold: 760, sharedGlobal: true, vmTimeoutMs: 6000 });
 }
 
 // 编译期将各模块静态 CSS/i18n 表展开为纯字面量（便于跨模块统一字符串池与 Deflate 高倍率压缩）
@@ -81,19 +85,19 @@ function preprocessTelemetryEntry(rel, rawSrc) {
   if (rel === 'vendor/pulse-dashboard/telemetry-popover-layout.js') {
     src = src.replace(/const CSS=\(\(\)=>\{[\s\S]*?\}\)\(\);/, (m) => {
       try {
-        const val = vm.runInNewContext(m.replace(/^const CSS=/, ''), { Z: (s) => s.split('|') }, { timeout: 500 });
+        const val = vm.runInNewContext(m.replace(/^const CSS=/, ''), { Z: (s) => s.split('|') }, { timeout: 2500 });
         return typeof val === 'string' ? `const CSS=${serializeJsonForEval(val)};` : m;
       } catch { return m; }
     });
     src = src.replace(/const CSS\s*=\s*\[([\s\S]*?)\]\.join\(''\);/, (m, body) => {
       try {
-        const joined = vm.runInNewContext(`[${body}].join('')`, {}, { timeout: 500 });
+        const joined = vm.runInNewContext(`[${body}].join('')`, {}, { timeout: 2500 });
         return typeof joined === 'string' ? `const CSS=${serializeJsonForEval(joined)};` : m;
       } catch { return m; }
     });
     src = src.replace(/const RAW_LOCALES\s*=\s*\[([\s\S]*?)\];/, (m, body) => {
       try {
-        const arr = vm.runInNewContext(`[${body}]`, {}, { timeout: 500 });
+        const arr = vm.runInNewContext(`[${body}]`, {}, { timeout: 2500 });
         if (Array.isArray(arr) && arr.every((x) => typeof x === 'string' && !x.includes('\n'))) {
           return `const RAW_LOCALES=${serializeJsonForEval(arr.join('\n'))}.split("\\n");`;
         }
@@ -103,7 +107,7 @@ function preprocessTelemetryEntry(rel, rawSrc) {
   } else if (rel === 'vendor/pulse-dashboard/telemetry-speed-card.js') {
     src = src.replace(/const RAW_LOCALES\s*=\s*\{([\s\S]*?)\};/, (m, body) => {
       try {
-        const obj = vm.runInNewContext(`({${body}})`, {}, { timeout: 500 });
+        const obj = vm.runInNewContext(`({${body}})`, {}, { timeout: 2500 });
         const rows = Object.entries(obj).map(([k, v]) => `${k}=${v}`);
         if (rows.length && rows.every((r) => !r.includes('\n'))) {
           return `const RAW_LOCALES=Object.fromEntries(${serializeJsonForEval(rows.join('\n'))}.split("\\n").map(r=>{const i=r.indexOf("=");return[r.slice(0,i),r.slice(i+1)]}));`;
@@ -115,7 +119,7 @@ function preprocessTelemetryEntry(rel, rawSrc) {
     src = src.replace(/const (WD|DIAG)\s*=[\s\S]*?const WCAP\s*=[^;]+;\s*\n/, (m) => {
       try {
         const ctx = {};
-        vm.runInNewContext(`${m};globalThis.__W=wpCss;globalThis.__C=CAP;globalThis.__WC=WCAP;`, ctx, { timeout: 500 });
+        vm.runInNewContext(`${m};globalThis.__W=wpCss;globalThis.__C=CAP;globalThis.__WC=WCAP;`, ctx, { timeout: 2500 });
         if (typeof ctx.__W === 'string' && typeof ctx.__C === 'string' && typeof ctx.__WC === 'string') {
           return `const wpCss=${serializeJsonForEval(ctx.__W)},CAP=${serializeJsonForEval(ctx.__C)},WCAP=${serializeJsonForEval(ctx.__WC)};\n`;
         }
@@ -124,13 +128,13 @@ function preprocessTelemetryEntry(rel, rawSrc) {
     });
     src = src.replace(/const (TIER_CSS|SHADOW_BASE_CSS)\s*=\s*\[([\s\S]*?)\]\.join\(''\);/g, (m, name, body) => {
       try {
-        const joined = vm.runInNewContext(`[${body}].join('')`, {}, { timeout: 500 });
+        const joined = vm.runInNewContext(`[${body}].join('')`, {}, { timeout: 2500 });
         return typeof joined === 'string' ? `const ${name}=${serializeJsonForEval(joined)};` : m;
       } catch { return m; }
     });
     src = src.replace(/const FB_ROWS\s*=\s*\{([\s\S]*?)\};/, (m, body) => {
       try {
-        const obj = vm.runInNewContext(`({${body}})`, {}, { timeout: 500 });
+        const obj = vm.runInNewContext(`({${body}})`, {}, { timeout: 2500 });
         const rows = Object.entries(obj).map(([k, v]) => `${k}=${v}`);
         if (rows.length && rows.every((r) => !r.includes('\n'))) {
           return `const FB_ROWS=Object.fromEntries(${serializeJsonForEval(rows.join('\n'))}.split("\\n").map(r=>{const i=r.indexOf("=");return[r.slice(0,i),r.slice(i+1)]}));`;
@@ -138,6 +142,8 @@ function preprocessTelemetryEntry(rel, rawSrc) {
       } catch {}
       return m;
     });
+  } else if (rel === 'vendor/pulse-dashboard/inline-fallback.js') {
+    src = src.replace(/try\s*\{\s*root\.__agPrismTelemetry\?\.destroy\?\.\(\);\s*\}\s*catch\s*\{\}\s*if\s*\([^)]+\)\s*\{\s*try\s*\{\s*window\.__agPrismTelemetry\?\.destroy\?\.\(\);\s*\}\s*catch\s*\{\}\s*\}/, '');
   } else if (rel === 'pulse-vial-bridge.js') {
     const iN = src.indexOf('let N=null');
     const iCut = src.indexOf(',PV=');
@@ -145,7 +151,7 @@ function preprocessTelemetryEntry(rel, rawSrc) {
     if (iN >= 0 && iCut > iN && iL0 > iCut) {
       try {
         const ctx = { G: {} };
-        vm.runInNewContext(`${src.slice(iN, iL0)};globalThis.__C=CSS;globalThis.__U=U0;`, ctx, { timeout: 800 });
+        vm.runInNewContext(`${src.slice(iN, iL0)};globalThis.__C=CSS;globalThis.__U=U0;`, ctx, { timeout: 2500 });
         if (typeof ctx.__C === 'string' && typeof ctx.__U === 'string') {
           src = `${src.slice(0, iCut)},CSS=${serializeJsonForEval(ctx.__C)},U0=${serializeJsonForEval(ctx.__U)}${src.slice(iL0)}`;
         }
@@ -166,11 +172,7 @@ function preprocessTelemetryEntry(rel, rawSrc) {
     .replace(/if\s*\(\s*typeof\s+module\s*===\s*['"]object['"]\s*&&\s*module\.exports\s*\)\s*module\.exports\s*=\s*A\s*;?/g, '')
     .replace(/typeof\s+globalThis\s*!==\s*['"]undefined['"]\s*\?\s*globalThis\s*:\s*\(\s*typeof\s+window\s*!==\s*['"]undefined['"]\s*\?\s*window\s*:\s*(?:this|null|\{\})\s*\)/g, 'globalThis')
     .replace(/typeof\s+globalThis\s*!==\s*['"]undefined['"]\s*\?\s*globalThis\s*:\s*typeof\s+window\s*!==\s*['"]undefined['"]\s*\?\s*window\s*:\s*(?:this|null|\{\})/g, 'globalThis')
-    .replace(/typeof\s+globalThis\s*!==\s*['"]undefined['"]\s*\?\s*globalThis\s*:\s*window\b/g, 'globalThis')
-    .replace(/typeof\s+window\s*!==\s*['"]undefined['"]\s*&&\s*window\s*&&\s*window\s*!==\s*([A-Za-z_$][\w$]*)/g, '__W&&__W!==$1')
-    .replace(/typeof\s+window\s*!==\s*['"]undefined['"]\s*\?\s*window\s*:\s*null\b/g, '__W')
-    .replace(/typeof\s+window\s*!==\s*['"]undefined['"]\s*\?\s*window\s*:\s*globalThis\b/g, '(__W||globalThis)')
-    .replace(/typeof\s+document\s*!==\s*['"]undefined['"]\s*\?\s*document\s*:\s*null\b/g, '__D');
+    .replace(/typeof\s+globalThis\s*!==\s*['"]undefined['"]\s*\?\s*globalThis\s*:\s*window\b/g, 'globalThis');
 
   return minifyJs(src);
 }
@@ -181,36 +183,81 @@ function compileMergedTelemetryPayload(entries) {
   if (!bodies.length) return '';
   // 仅对惰性挂载体执行全局别名提升，防止 SAFE_ALIAS_GLOBALS（如 clearTimeout/setTimeout）越过轻量守卫提前求值
   const mangledBodies = serializeTokens(mangleSafeLocals(foldStaticCssConstTokens(tokenizeJs(`(()=>{${bodies.join(';')}})()`))));
-  const buildCombined = (bodyExpr) => `'use strict';const __W=typeof window!=='undefined'?window:null,__D=typeof document!=='undefined'?document:null;${CHANNEL_MAIN_FRAME_HOST_GUARD}
-const g=globalThis,w=__W||g,d=__D||document,GK='__agPrismTelemetry __agVialCore __agPrismCapsuleSkin __agCsPulseCardLayout __agCsTelemetrySpeedCard __agCsPulseVialBridge __agCsPulseBridgeInst __agCsSideQuestionCid __agPrismSqStoreRef'.split(' '),HP='display position left top width height opacity pointer-events visibility overflow'.split(' '),gp=()=>w.__agPrism||w.__agClaudeStyle;
-const sv=(k,v)=>{if(v)try{w[k]=g[k]=v}catch{}};
-const cl=()=>{try{gp()?.detachTelemetry?.()}catch{}try{(w[GK[6]]||g[GK[6]])?.destroy?.()}catch{}try{(w[GK[0]]||g[GK[0]])?.destroy?.()}catch{}try{d.querySelectorAll?.('[data-ag-prism-fallback="1"]')?.forEach?.(n=>n.remove())}catch{}try{d.querySelectorAll?.('[data-ag-prism-hidden="1"]')?.forEach?.(e=>{e.removeAttribute('data-ag-prism-hidden');const s=e.style;if(s?.removeProperty)for(const p of HP)s.removeProperty(p)})}catch{}for(const k of GK)try{delete w[k];delete g[k]}catch{}};
-const mR=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(''+(d.title||''))))return{ok:!1,status:'skipped-non-host'};let lC=null;try{const s=gp()?.getState?.();if(s?.cfg&&typeof s.cfg==='object')lC=s.cfg}catch{}if(lC&&(lC.telemetryModule==='off'||lC.telemetryModule===!1)){cl();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const eC=lC||bC,ex=w[GK[0]]||g[GK[0]];if(ex&&ex.__prismCodeHash===tH&&(w[GK[1]]||g[GK[1]])&&(w[GK[2]]||g[GK[2]])&&(w[GK[5]]||g[GK[5]])&&(w[GK[7]]||g[GK[7]])){try{ex.sync?.(eC)}catch{}try{gp()?.syncTelemetry?.()}catch{}return{ok:!0,reused:!0,codeHash:tH}}cl();${bodyExpr};const mt=w[GK[0]]||g[GK[0]];if(mt&&typeof mt==='object'){mt.__prismCodeHash=tH;sv(GK[0],mt)}for(let i=1;i<6;i++)sv(GK[i],g[GK[i]]||w[GK[i]]);sv(GK[7],g[GK[7]]||w[GK[7]]);try{mt?.sync?.(eC)}catch{}try{gp()?.syncTelemetry?.()}catch{}try{gp()?.syncAbsorbed?.()}catch{}return{ok:!0,status:'mounted',codeHash:tH}};
-if((needDomMarkerOnReady||!d.documentElement)&&d.addEventListener){d.addEventListener('DOMContentLoaded',()=>{try{mR()}catch{}},{once:!0});return{ok:!0,status:'deferred',codeHash:tH}}return mR()`;
+  const cleanupDomSnippet =
+    buildExternalPulseShadowCleanupSnippet({ docRef: 'doc', queryAllFn: 'queryAll', includePrismHostAttrs: false, fallbackSelector: '[data-ag-prism-fallback="1"]', wrapTry: false }) +
+    buildHiddenExternalRestoreSnippet({ docRef: 'doc', queryAllFn: 'queryAll', hiddenPropsVar: 'hiddenProps', camelFallback: false, wrapTry: false });
+  const rawShell = `'use strict';const winRef=typeof window!=='undefined'?window:null,docRef=typeof document!=='undefined'?document:null;${CHANNEL_MAIN_FRAME_HOST_GUARD}
+const globalRoot=globalThis,win=winRef||globalRoot,doc=docRef||document,globalKeys='__agPrismTelemetry __agVialCore __agPrismCapsuleSkin __agCsPulseCardLayout __agCsTelemetrySpeedCard __agCsPulseVialBridge __agCsPulseBridgeInst __agCsSideQuestionCid __agPrismSqStoreRef'.split(' '),hiddenProps='display position left top width height opacity pointer-events visibility overflow'.split(' '),getPrismApi=()=>win.__agPrism||win.__agClaudeStyle,queryAll=(node,sel)=>node?.querySelectorAll?.(sel)||[],getGlobal=idx=>win[globalKeys[idx]]||globalRoot[globalKeys[idx]];
+const saveGlobal=(key,val)=>{if(val)try{win[key]=globalRoot[key]=val}catch{}};
+const cleanupTelemetry=()=>{try{getPrismApi()?.detachTelemetry?.()}catch{}for(const idx of[6,0])try{getGlobal(idx)?.destroy?.()}catch{}try{${cleanupDomSnippet}}catch{}for(const key of globalKeys)try{delete win[key];delete globalRoot[key]}catch{}};
+const mountTelemetry=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(''+(doc.title||''))))return{ok:!1,status:'skipped-non-host'};let liveCfg=null;try{const state=getPrismApi()?.getState?.();if(state?.cfg&&typeof state.cfg==='object')liveCfg=state.cfg}catch{}const telemetryMode=liveCfg?.telemetryModule;if(telemetryMode==='off'||telemetryMode===!1){cleanupTelemetry();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const effectiveCfg=liveCfg||bC,existingTel=getGlobal(0);if(existingTel&&existingTel.__prismCodeHash===tH&&[1,2,5,7].every(getGlobal)){try{existingTel.sync?.(effectiveCfg)}catch{}try{getPrismApi()?.syncTelemetry?.()}catch{}return{ok:!0,reused:!0,codeHash:tH}}cleanupTelemetry();globalThis.__PRISM_TEL_BODY__;const mountedTel=getGlobal(0);if(mountedTel&&typeof mountedTel==='object'){mountedTel.__prismCodeHash=tH;saveGlobal(globalKeys[0],mountedTel)}for(const idx of[1,2,3,4,5,7])saveGlobal(globalKeys[idx],getGlobal(idx));try{mountedTel?.sync?.(effectiveCfg)}catch{}try{getPrismApi()?.syncTelemetry?.()}catch{}try{getPrismApi()?.syncAbsorbed?.()}catch{}return{ok:!0,status:'mounted',codeHash:tH}};
+if((needDomMarkerOnReady||!doc.documentElement)&&doc.addEventListener){doc.addEventListener('DOMContentLoaded',()=>{try{mountTelemetry()}catch{}},{once:!0});return{ok:!0,status:'deferred',codeHash:tH}}return mountTelemetry()`;
+  const mangledShell = serializeTokens(mangleSafeLocals(tokenizeJs(`((bC,tH)=>{${rawShell}})`))).replace(/^\(\(bC,tH\)=>\{/, '').replace(/\}\)$/, '');
+  const buildCombined = (bodyExpr) => mangledShell.replace('globalThis.__PRISM_TEL_BODY__', () => bodyExpr);
   const combined = buildCombined(mangledBodies);
   const baseBodies = minifySingleSource(`(()=>{${bodies.join(';')}})()`, { allowMemberProps: false });
   const baseline = '(bC,tH)=>{__BODY__}'.replace('__BODY__', () => minifyJs(buildCombined(baseBodies)));
 
   try {
     const tokens = desugarInterpolatedTemplateTokens(foldStaticCssConstTokens(tokenizeJs(combined)));
-    const occurrences = scanModulePoolCandidates(tokens, true);
     const prevSig = new Array(tokens.length).fill(null);
     const nextSig = new Array(tokens.length).fill(null);
     let last = null;
     for (let i = 0; i < tokens.length; i++) { prevSig[i] = last; if (tokens[i].type !== 'ws' && tokens[i].type !== 'nl') last = tokens[i]; }
     last = null;
     for (let i = tokens.length - 1; i >= 0; i--) { nextSig[i] = last; if (tokens[i].type !== 'ws' && tokens[i].type !== 'nl') last = tokens[i]; }
-    let wVar = null, dVar = null;
+    let wVar = null, dVar = null, gVar = null, guardEndIdx = 0;
     for (let i = 2; i < tokens.length; i++) {
       if (tokens[i].type === 'id' && tokens[i].val === 'typeof' && prevSig[i]?.val === '=') {
         let eq = i - 1; while (eq > 0 && tokens[eq] !== prevSig[i]) eq--;
         const vName = prevSig[eq]?.val;
-        if (vName && nextSig[i]?.val === 'window') wVar = vName;
-        if (vName && nextSig[i]?.val === 'document') { dVar = vName; break; }
+        if (!wVar && vName && nextSig[i]?.val === 'window') wVar = vName;
+        if (!dVar && vName && nextSig[i]?.val === 'document') dVar = vName;
+      }
+      if (dVar && tokens[i].type === 'id' && tokens[i].val === 'globalThis' && prevSig[i]?.val === '=') {
+        let eq = i - 1; while (eq > 0 && tokens[eq] !== prevSig[i]) eq--;
+        gVar = prevSig[eq]?.val || null;
+        guardEndIdx = i;
+        break;
       }
     }
     for (let i = 0; i < tokens.length; i++) {
       const t = tokens[i], p = prevSig[i], nx = nextSig[i];
+      if (gVar && i > guardEndIdx && t.type === 'id' && t.val === 'globalThis' && (!p || (p.val !== '.' && p.val !== '?.' && p.val !== 'typeof' && p.val !== 'let' && p.val !== 'const' && p.val !== 'var' && p.val !== 'function' && p.val !== 'class')) && (!nx || (nx.val !== ':' && nx.val !== '=' && nx.val !== '=>'))) {
+        t.val = gVar;
+      }
+      if (i > guardEndIdx && t.type === 'id' && t.val === 'typeof' && (nx?.val === 'window' || nx?.val === 'document')) {
+        const rep = nx.val === 'window' ? wVar : dVar;
+        let k = i + 1; while (k < tokens.length && tokens[k] !== nx) k++;
+        const op = nextSig[k];
+        if (rep && op && (op.val === '!==' || op.val === '!=' || op.val === '===' || op.val === '==' || op.val === '<')) {
+          let m = k + 1; while (m < tokens.length && tokens[m] !== op) m++;
+          const rhs = nextSig[m];
+          if (rhs && ((op.val !== '<' && rhs.type === 'lit' && /^['"]undefined['"]$/.test(rhs.val)) || (op.val === '<' && rhs.type === 'lit' && /^['"]u['"]$/.test(rhs.val)))) {
+            let endR = m + 1; while (endR < tokens.length && tokens[endR] !== rhs) endR++;
+            if (endR >= i + 4) {
+              const isNeg = op.val === '===' || op.val === '==';
+              for (let z = i; z <= endR; z++) tokens[z] = { type: 'ws', val: '' };
+              tokens[i] = { type: 'punc', val: '(' };
+              tokens[i + 1] = { type: 'punc', val: '!' };
+              if (!isNeg) tokens[i + 2] = { type: 'punc', val: '!' };
+              tokens[endR - 1] = { type: 'id', val: rep };
+              tokens[endR] = { type: 'punc', val: ')' };
+            }
+          }
+        }
+      }
+    }
+    const reTokens = tokenizeJs(serializeTokens(tokens));
+    const prev2 = new Array(reTokens.length).fill(null);
+    const next2 = new Array(reTokens.length).fill(null);
+    last = null;
+    for (let i = 0; i < reTokens.length; i++) { prev2[i] = last; if (reTokens[i].type !== 'ws' && reTokens[i].type !== 'nl') last = reTokens[i]; }
+    last = null;
+    for (let i = reTokens.length - 1; i >= 0; i--) { next2[i] = last; if (reTokens[i].type !== 'ws' && reTokens[i].type !== 'nl') last = reTokens[i]; }
+    const occurrences = scanModulePoolCandidates(reTokens, true);
+    for (let i = 0; i < reTokens.length; i++) {
+      const t = reTokens[i], p = prev2[i], nx = next2[i];
       if (t.type === 'id' && (t.val === 'window' || t.val === 'document') && (!p || (p.val !== '.' && p.val !== '?.' && p.val !== 'typeof' && p.val !== 'let' && p.val !== 'const' && p.val !== 'var' && p.val !== 'function' && p.val !== 'class' && p.val !== '{' && p.val !== ',')) && (!nx || (nx.val !== ':' && nx.val !== '=' && nx.val !== '=>'))) {
         const rep = t.val === 'window' ? wVar : dVar;
         if (rep && nx && (nx.val === '.' || nx.val === '?.')) t.val = rep;
@@ -222,6 +269,15 @@ if((needDomMarkerOnReady||!d.documentElement)&&d.addEventListener){d.addEventLis
           if (!occurrences.has(s)) occurrences.set(s, []);
           occurrences.get(s).push({ kind: 'str', startIdx: i, endIdx: i, origBytes: Buffer.byteLength(t.val, 'utf8') });
         }
+      } else if (nx?.val !== ':' && (!p || !['case', 'import', 'export', 'from'].includes(p.val))) {
+        const s = decodeSimpleJsString(t.val);
+        if (s && !s.includes('\x7f') && Buffer.byteLength(s, 'utf8') >= 12) {
+          const list = occurrences.get(s) || [];
+          if (!list.some((x) => x.startIdx === i)) {
+            list.push({ kind: 'str', startIdx: i, endIdx: i, origBytes: Buffer.byteLength(t.val, 'utf8') });
+            occurrences.set(s, list);
+          }
+        }
       }
     }
     const selected = [];
@@ -230,13 +286,15 @@ if((needDomMarkerOnReady||!d.documentElement)&&d.addEventListener){d.addEventLis
       const count = list.length;
       const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
       const hasStrLit = list.some((x) => x.kind === 'str');
-      if ((count >= 2 && totalOrig > valBytes * 0.35 + 4 + count * 2) || (hasStrLit && valBytes >= 8)) {
-        selected.push({ strVal, list, totalOrig });
+      const replEst = list.reduce((s, x) => s + (x.kind === 'str' ? 2 : 4), 0);
+      const netGain = totalOrig - replEst;
+      if ((count >= 2 && netGain > valBytes * 0.72 + 3) || (hasStrLit && valBytes >= 8)) {
+        selected.push({ strVal, list, totalOrig, netGain });
       }
     }
     if (selected.length > 0) {
-      selected.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
-      const packedRaw = applyModulePoolReplacements(tokens, selected, (activeItems, bodyCode) => {
+      selected.sort((a, b) => (a.strVal < b.strVal ? -1 : a.strVal > b.strVal ? 1 : 0));
+      const packedRaw = applyModulePoolReplacements(reTokens, selected, (activeItems, bodyCode) => {
         const varNames = activeItems.map((x) => x.varName);
         const joined = activeItems.map((x) => x.strVal).join('\x7f');
         const poolExpr = packDataPoolExpr(joined);

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
 import { readProjectGitStatus, parseNumstatZ, clearProjectGitCaches } from '../src/daemon/project-git-service.mjs';
+import { handleInlineDiffRpcBinding } from '../src/daemon/inline-diff-rpc.mjs';
 import { clearInlineDiffCaches } from '../src/daemon/inline-diff-service.mjs';
 import { createSettingsMiniDom, assertCssHygiene, assertFileHygiene } from './helpers/mini-dom.mjs';
 
@@ -249,4 +250,35 @@ test('project-git client 2: 9 locales, non-CJK strings free of Han characters, C
   const src = fs.readFileSync(CLIENT_PATH, 'utf8');
   assert.equal(/innerHTML/.test(src), false, 'project-git client must not use innerHTML');
   assertFileHygiene([CLIENT_PATH, path.join(ROOT_DIR, 'src', 'daemon', 'project-git-service.mjs')]);
+});
+
+test('project-git rpc 1: inline-diff-rpc dispatches readProjectGitStatus to __agPrismProjectGitResolve and enforces trusted context', async () => {
+  clearInlineDiffCaches();
+  clearProjectGitCaches();
+  const repo = initRepo('ag-prism-pgit-rpc-');
+  try {
+    fs.writeFileSync(path.join(repo, 'app.js'), 'a\nB\nc\n', 'utf8');
+    const evals = [];
+    const entry = { session: { closed: false }, sidebarDocument: 1, contextFrames: new Map([[7, { frameId: 'main' }]]) };
+    const payload = JSON.stringify({ id: 42, action: 'readProjectGitStatus', projects: [{ id: 'p1', folders: [folderUri(repo)] }] });
+
+    const blocked = await handleInlineDiffRpcBinding(null, entry, payload, 7, {
+      isTrustedHostContext: () => false,
+      sendFireAndForgetEval: async (_s, expr) => { evals.push(expr); },
+    });
+    assert.equal(blocked, undefined);
+    assert.equal(evals.length, 0);
+
+    const resp = await handleInlineDiffRpcBinding(null, entry, payload, 7, {
+      isTrustedHostContext: () => true,
+      sendFireAndForgetEval: async (_s, expr, ctxId) => { evals.push({ expr, ctxId }); },
+    });
+    assert.equal(resp?.ok, true);
+    assert.equal(resp?.projects?.p1?.files, 1);
+    assert.equal(evals.length, 1);
+    assert.equal(evals[0].ctxId, 7);
+    assert.match(evals[0].expr, /^window\.__agPrismProjectGitResolve\?\.\(42, /);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
 });

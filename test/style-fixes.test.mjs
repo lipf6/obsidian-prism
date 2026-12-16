@@ -263,12 +263,110 @@ test('Fix 5 (PR #246 + L6 2.37.0): running indicator accent sync, custom win-con
     'L6 #4: permissions-sandbox-hint and tagged sandbox separator must stay hidden'
   );
   assert.ok(
-    rawCss.includes('& .xterm{background:var(--ag-cs-tonal-0)!important}&[data-ag-prism-wallpaper="on"] .xterm{background:#0B0B0ED9!important;color:#F2F2F5!important}'),
-    'L6 #5: .xterm must preserve tonal-0 base and readable contrast plate when wallpaper is on'
+    rawCss.includes('& .xterm{background:var(--ag-cs-tonal-0)!important}&:not([data-ag-cs-theme="light"])[data-ag-prism-wallpaper="on"] .xterm{background:#0B0B0ED9!important;color:#F2F2F5!important}&[data-ag-cs-theme="light"][data-ag-prism-wallpaper="on"] .xterm{background:#FAFBFDE0!important;color:#0F172A!important}'),
+    'L6 #5 + #321: .xterm must preserve tonal-0 base and readable dark/light contrast plates when wallpaper is on'
   );
   assert.ok(
     rawCss.includes('& [data-testid="step-plan-chip"]{border-radius:var(--ag-cs-r-sm)!important}'),
     'L6 #3: style.css must retain base step-plan-chip radius while Ch22 provides full surface polish'
   );
   assert.ok(rawCss.split('\n').length <= 856, 'style.css must stay <= 856 lines');
+});
+
+test('#392: style.css logoInk & sidebar spark target app-logo-menu-trigger>svg:first-of-type only, and animated-icons.js excludes app-logo-menu-trigger', () => {
+  const accentRule = flatCss.match(/html\[data-ag-cs-style\]\[data-ag-cs-logo-ink="accent"\][^{]*\{[^}]+\}/)?.[0] || '';
+  assert.ok(
+    accentRule.includes('[data-testid="app-logo-menu-trigger"]>svg:first-of-type'),
+    'logoInk="accent" must include [data-testid="app-logo-menu-trigger"]>svg:first-of-type'
+  );
+  const fgRule = flatCss.match(/html\[data-ag-cs-style\]\[data-ag-cs-logo-ink="foreground"\][^{]*\{[^}]+\}/)?.[0] || '';
+  assert.ok(
+    fgRule.includes('[data-testid="app-logo-menu-trigger"]>svg:first-of-type'),
+    'logoInk="foreground" must include [data-testid="app-logo-menu-trigger"]>svg:first-of-type'
+  );
+  const sparkRule = flatCss.match(/html\[data-ag-cs-style\]\[data-ag-cs-sidebar="on"\][^{]*\[data-testid="app-logo-menu-trigger"\]>svg:first-of-type[^{]*\{[^}]+\}/)?.[0] || '';
+  assert.ok(sparkRule.includes('-webkit-mask:'), 'sidebar="on" must apply spark mask strictly to >svg:first-of-type');
+  assert.equal(
+    /\[data-testid="app-logo-menu-trigger"\](?!>svg:first-of-type)/.test(rawCss),
+    false,
+    'style.css must never apply logoInk/spark rules to app-logo-menu-trigger button or chevron SVG'
+  );
+
+  const animSrc = fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8');
+  assert.ok(animSrc.includes('|app-logo-menu-trigger|'), 'animated-icons.js tid regex must exclude app-logo-menu-trigger');
+  assert.ok(animSrc.includes("if (cl(btn, '[data-testid=\"app-logo-menu-trigger\"]')) return '';"), 'animated-icons.js must guard ancestor app-logo-menu-trigger');
+});
+
+test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdrop-filter, honor [data-ag-ext-plugin="1"], and crop ag-ov-br::after to 76px', () => {
+  const decoupledTokens = [
+    '[data-ag-cs-overview-shell="1"]',
+    '.animate-overview-panel',
+    '[data-testid="permissions-menu"]',
+    '[data-testid="context-menu-popup"]',
+    '[data-testid="context-menu-submenu-popup"]',
+  ];
+  for (const r of flatRules) {
+    const isBeforeOrAfter = r.selector.includes('::before') || r.selector.includes('::after');
+    if (isBeforeOrAfter) continue;
+    const targetsDecoupled =
+      decoupledTokens.some((tok) => r.selector.includes(tok) && !r.selector.includes(`:not(${tok})`)) ||
+      (r.selector.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"])') &&
+        !r.selector.includes(':not(.agy-overlay)') &&
+        !r.selector.includes(' [role="menu"]'));
+    if (!targetsDecoupled) continue;
+    // Ignore sub-rules targeting child elements inside those containers
+    const tail = r.selector.split(',').find((part) =>
+      decoupledTokens.some((tok) => part.includes(tok) && !part.includes(`:not(${tok})`)) ||
+      (part.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"])') && !part.includes(' [role="menu"]'))
+    ) || '';
+    if (/\s/.test(tail.replace(/^.*?:is\([^)]*\)\s*/, '').trim())) continue;
+    // Only check container-level rules (not descendant selectors)
+    if (r.selector.includes('[data-testid="overview-panel"]') || r.selector.includes(' [role="menuitem"]') || r.selector.includes(' .divide-y')) continue;
+    assert.equal(
+      /backdrop-filter\s*:\s*blur\(/i.test(r.body),
+      false,
+      `Decoupled overlay container rule must not apply backdrop-filter:blur on container itself: ${r.selector}`
+    );
+    assert.equal(
+      /background(?:-color|-image)?\s*:\s*(?!0\s+0|none|transparent)/i.test(r.body) &&
+        !r.selector.includes('[data-ag-overview-running="1"]'),
+      false,
+      `Decoupled overlay container rule must not paint opaque/translucent background on container itself: ${r.selector}`
+    );
+  }
+
+  const ovDecoupleDark = flatRules.find(
+    (r) =>
+      r.selector.includes(':not([data-ag-ext-plugin="1"])') &&
+      r.selector.includes(':is([data-ag-cs-overview-shell="1"],.animate-overview-panel)') &&
+      !r.selector.includes('::before') &&
+      r.body.includes('backdrop-filter:none!important')
+  );
+  assert.ok(ovDecoupleDark, 'Dark overview decoupling rule must guard [data-ag-ext-plugin="1"]');
+
+  const ovDecoupleLight = flatRules.find(
+    (r) =>
+      r.selector.includes('[data-ag-cs-theme="light"]') &&
+      r.selector.includes(':not([data-ag-ext-plugin="1"])') &&
+      r.selector.includes(':is([data-ag-cs-overview-shell="1"],.animate-overview-panel)') &&
+      !r.selector.includes('::before') &&
+      r.body.includes('background:0 0!important')
+  );
+  assert.ok(ovDecoupleLight, 'Light overview decoupling rule must guard [data-ag-ext-plugin="1"]');
+  assert.equal(ovDecoupleLight.body.includes('border:0'), false, 'Light .animate-overview-panel rule must preserve border');
+
+  const ovBrAfter = flatRules.find(
+    (r) =>
+      r.selector.includes('[data-ag-cs-overview-shell="1"][data-ag-overview-running="1"]::after') &&
+      r.body.includes('ag-ov-br')
+  );
+  assert.ok(ovBrAfter, 'ag-ov-br::after rule must exist');
+  assert.ok(ovBrAfter.body.includes('inset:0 0 auto 0') && ovBrAfter.body.includes('height:76px'), 'ag-ov-br::after must crop to top 76px');
+
+  const sidecarOv = flatRules.find(
+    (r) =>
+      r.selector.includes('.group\\/headerbtn:hover [data-testid="sidecar-workspace-overlay"]') &&
+      r.body.includes('linear-gradient(var(--sidebar-muted),var(--sidebar-muted)) var(--sidebar)!important')
+  );
+  assert.ok(sidecarOv, 'Issue #446: hovered sidecar-workspace-overlay must composite --sidebar-muted over opaque --sidebar');
 });

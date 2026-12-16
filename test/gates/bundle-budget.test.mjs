@@ -12,7 +12,7 @@ const cdp = require(path.join(ROOT, 'cdp.js'));
 const CH1_HARD_LIMIT = 450000;
 const BRIDGE_HARD_LIMIT = 36864;
 const CONFIG_REFRESH_HARD_LIMIT = 6144;
-const TARGET_LOCALES = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+const TARGET_LOCALES = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 
 function listTrackedFiles() {
   try {
@@ -46,7 +46,7 @@ function listTrackedFiles() {
   }
 }
 
-test('Law 4: Channel 1 (auto + 9 locales) < 450,000 B, pulse-vial-bridge.js < 36,864 B, incremental configRefresh < 6,144 B', () => {
+test('Law 4: Channel 1 (auto + 11 locales) < 450,000 B, pulse-vial-bridge.js < 36,864 B, incremental configRefresh < 6,144 B', () => {
   const summary = [];
   for (const locale of TARGET_LOCALES) {
     const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: locale });
@@ -161,15 +161,17 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
     assert.equal(row.enabled, false);
     assert.equal(row.bytes, 0);
   }
-  const trI18nCfg = { ...allEnabledCfg, language: 'tr', hostLocalization: 'on' };
-  for (const id of ['hostI18n', 'swarmI18n']) {
-    const ch = cdp.findChannel(id);
-    assert.ok(ch, `Channel ${id} must be registered`);
-    assert.equal(ch.shouldEnable(trI18nCfg), true, `${id} shouldEnable must be true for tr`);
-    const expr = ch.build(trI18nCfg, { noDiskCache: true });
-    const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes > 0 && bytes <= ch.budgetBytes, `Channel ${id}[tr] payload ${bytes} B exceeds budgetBytes ${ch.budgetBytes} B`);
-    lines.push(`${id}[tr]=${bytes}B/${ch.budgetBytes}B`);
+  for (const hostLoc of ['tr', 'vi', 'pt-BR']) {
+    const locI18nCfg = { ...allEnabledCfg, language: hostLoc, hostLocalization: 'on' };
+    for (const id of ['hostI18n', 'swarmI18n']) {
+      const ch = cdp.findChannel(id);
+      assert.ok(ch, `Channel ${id} must be registered`);
+      assert.equal(ch.shouldEnable(locI18nCfg), true, `${id} shouldEnable must be true for ${hostLoc}`);
+      const expr = ch.build(locI18nCfg, { noDiskCache: true });
+      const bytes = Buffer.byteLength(expr, 'utf8');
+      assert.ok(bytes > 0 && bytes <= ch.budgetBytes, `Channel ${id}[${hostLoc}] payload ${bytes} B exceeds budgetBytes ${ch.budgetBytes} B`);
+      lines.push(`${id}[${hostLoc}]=${bytes}B/${ch.budgetBytes}B`);
+    }
   }
 
   console.log(`[bundle-budget] Channels (${report.channels.length}): ${lines.join(', ')}`);

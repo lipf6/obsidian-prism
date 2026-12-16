@@ -841,7 +841,7 @@ test('6) thought-client: defers unobserved page-switch targets to shared IO (0 s
   const bus = domBusMod.createInstance(env.doc, env.win);
   env.win.__agDomBus = env.win.__agPrismDomBus = bus;
 
-  const thoughtSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const thoughtSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const conv = env.makeEl('div', { 'data-testid': 'conversation-view', 'data-cascade-id': 'long-conv' });
   const sidebar = env.makeEl('div', { 'data-testid': 'conversation-list-sidebar' });
   env.body.appendChild(sidebar);

@@ -142,7 +142,6 @@
       );
     }
     if (chatStack) {
-      // 精准作用域：会话消息正文与输入框，绝不污染图标字体（codicon/SVG）且保护代码块
       rules.push(
         `${H} :is([data-testid="conversation-view"],${RESP},.ag-prism-thought-overlay,[data-testid="agent-input-box"] :is([data-lexical-editor="true"],[contenteditable="true"],textarea,input)){--font-sans:${chatStack};font-family:${chatStack} !important;}`,
         `${H} :is(${RESP}) :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,td,th,dt,dd,a,strong,em){font-family:${chatStack} !important;}`,
@@ -151,7 +150,6 @@
       );
     }
     if (codeStack) {
-      // 代码自定义字体：与既有 codeLigatures 开关（--_fvl / --_ffs）100% 兼容协同
       rules.push(
         `${H}[data-ag-cs-code-font="custom"]{--ag-cs-mono-stack:${codeStack};--font-mono:${codeStack} !important;--editor-font-family:${codeStack} !important;}`,
         `${H}[data-ag-cs-code-font="custom"] ${MONO}{font-family:${codeStack} !important;font-variant-ligatures:var(--_fvl) !important;font-feature-settings:var(--_ffs) !important;}`

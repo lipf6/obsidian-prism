@@ -111,17 +111,13 @@ test('adaptCdpForAgyDock and adaptPlatformModuleForAgyDock strip shortcut, probe
   }
 });
 
-test('adaptSettingsPanelForAgyDock hides updater, autoUpdate/updateChannel & uninstall UI', () => {
+test('adaptSettingsPanelForAgyDock marks lightweight Dock bridge and omits updater/uninstall UI', () => {
   const raw = fs.readFileSync(path.join(ROOT_DIR, 'settings-panel.js'), 'utf8');
   const adapted = adaptSettingsPanelForAgyDock(raw);
-  assert.ok(adapted.includes('managed by AGY Dock: git sync hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: built-in updater hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: autoUpdate & updateChannel hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: built-in uninstall button hidden'));
-  assert.ok(adapted.includes('managed by AGY Dock: repo status probe skipped'));
-  assert.ok(adapted.includes("managedBy: 'agy-dock'"));
-  assert.ok(!/ap\(aboutBox,\s*updNote,\s*ap\(mkEl\('div',\s*CARD_CLS\),\s*buildRow\(rowDefs\.autoUpdate\)/.test(adapted));
-  assert.ok(!/ap\(\s*aboutBox,\s*ap\(\s*uBox,/.test(adapted), 'uninstall confirm box should not be mounted to aboutBox');
+  assert.ok(adapted.includes('managed by agy-dock'));
+  assert.ok(adapted.includes('mountOrSyncSettingsSection'));
+  assert.ok(!/invokePrismRepoAction|autoUpdate|updateChannel/.test(adapted));
+  assert.ok(!/ap\(aboutBox,/.test(adapted));
 });
 
 test('configureManagedDaemon disables host config gate, auto-update, self-restart, relaunch & built-in uninstall', async () => {

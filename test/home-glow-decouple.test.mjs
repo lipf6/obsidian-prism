@@ -133,7 +133,8 @@ test('Issue #149 schema, config.example.json, registry, and legacy config migrat
   assert.equal(example.homeGlow, true, 'config.example.json must expose homeGlow: true');
 
   const chSettings = cdp.findChannel('settings');
-  assert.ok(chSettings.configKeys.includes('homeGlow'), 'Ch9 settings channel must watch homeGlow');
+  assert.ok(chSettings && chSettings.configKeys.includes('language'), 'Ch9 settings bridge must watch language');
+  assert.ok(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8').includes('homeGlow'), 'Dock appearance tab must expose homeGlow');
 
   // Legacy migration in store.cjs readConfig()
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-homeglow-'));
@@ -392,9 +393,10 @@ test('Issue #149 9-locale i18n copy (0 CJK in non-CJK) and settings-ext-beta4 ho
     }
   }
 
-  // Verify settings-panel presets & ui-runtime integration
-  const spSrc = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
-  assert.ok(spSrc.includes('homeGlow: S_T'), 'settings-panel.js schema must include homeGlow: S_T');
+  // Verify schema.cjs & Dock Appearance presets + ui-runtime integration (Ch9 is now a lightweight Dock bridge)
+  const { CONFIG_SCHEMA } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
+  assert.equal(CONFIG_SCHEMA.homeGlow.default, true);
+  assert.ok(/eco:F\(\{[^}]*homeGlow:!1/.test(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8')));
   const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
   assert.ok(uiSrc.includes("'homeGlow'"), 'ui-runtime.js must include homeGlow in BT_KEYS');
   assert.ok(uiSrc.includes('isGlowAllowed:'), 'ui-runtime.js must pass isGlowAllowed to home-ripple-host');

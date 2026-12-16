@@ -20,8 +20,10 @@ const BANNED_TERM_RE = /octopath|八方旅人/i;
 const DOM_SINK_RE = /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/;
 
 const DOCK_RUNTIME_FILES = [
-  'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js',
-  'dock-store.js', 'dock-ui-kit.js',
+  'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+  'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js',
+  'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js', 'dock-bridges.js',
+  'dock-store.js', 'dock-ui-kit.js', 'dock-specimen.js',
   'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
   'dock-tab-workspace.js', 'dock-tab-mascot.js', 'dock-tab-ai-profiles.js',
   'dock-tab-ai.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
@@ -287,6 +289,7 @@ test('1. Ch20 prismDock registration, compiled budget (<= 294,912 B), and PRISM_
     __agPrismDockBridges: {},
     __agPrismDockStore: {},
     __agPrismDockUiKit: {},
+    __agPrismDockSpecimen: {},
     __agPrismDockCssText: '.prism-dock{}',
     __agPrismDockCodeHash: 'abc123',
     __agPrismDockWpGallery: { renderGallery() {} },
@@ -305,7 +308,7 @@ test('1. Ch20 prismDock registration, compiled budget (<= 294,912 B), and PRISM_
   assert.equal(doc.getElementById('ag-prism-overlay-portal'), null);
   for (const key of [
     '__agPrismDock', '__agPrismDockModules', '__agPrismDockSlots', '__agPrismDockI18n',
-    '__agPrismDockBridges', '__agPrismDockStore', '__agPrismDockUiKit', '__agPrismDockCssText', '__agPrismDockCodeHash',
+    '__agPrismDockBridges', '__agPrismDockStore', '__agPrismDockUiKit', '__agPrismDockSpecimen', '__agPrismDockCssText', '__agPrismDockCodeHash',
     '__agPrismDockBridge', '__agPrismDockResolve', '__agPrismAgyDockManaged',
     '__agPrismHostSettingsBridge', '__agPrismDockSystemAbout',
     '__agPrismDockAiProfiles', '__agPrismDockWallpaperOptics',
@@ -350,7 +353,7 @@ test('2. File & CSS hygiene for vendor/prism-dock/* and src/channels/builders-pr
       assert.deepEqual(findUniversalSelectors(text), [], `${rel} must contain 0 * universal selectors`);
     }
   }
-  assert.ok(cssCount >= 3, 'Expected at least 3 CSS files in vendor/prism-dock');
+  assert.ok(cssCount >= 4, 'Expected at least 4 CSS files in vendor/prism-dock (including dock-swiss.css)');
 });
 
 test('3. 9-locale parity, 0 Hanzi in dock-i18n-latin.js, and 0 banned game terms in vendor/prism-dock/*', () => {
@@ -1375,4 +1378,207 @@ test('9. Pinned dock yields .agy-inset-shell right slot across macOS/Windows and
     assert.equal(getStyleVar(hostEl, '--dock-pin-inset'), '36px', 'Pinned inset must preserve top clearance when right slot does not yield');
     dock.destroy();
   }
+});
+
+test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt-BR, and per-locale slicing', () => {
+  const { normalizeDockLocale, createPrismDockChannelBuilders } = require(BUILDER_FILE);
+  const { resolveChannelLocaleSig } = require(path.join(ROOT, 'src', 'channels', 'channel-spec.cjs'));
+
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK_11 = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+
+  const cjkV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-cjk.js');
+  const latinV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-latin.js');
+  const latinV3Src = fs.readFileSync(latinV3Path, 'utf8');
+  assert.equal(CJK_RE.test(latinV3Src), false, 'dock-i18n-v3-latin.js must have 0 Hanzi');
+
+  const v3Box = {};
+  v3Box.window = v3Box;
+  v3Box.globalThis = v3Box;
+  const v3Ctx = vm.createContext(v3Box);
+  vm.runInContext(fs.readFileSync(cjkV3Path, 'utf8'), v3Ctx, { filename: cjkV3Path });
+  vm.runInContext(latinV3Src, v3Ctx, { filename: latinV3Path });
+  const v3Packs = v3Box.__agPrismDockI18n?.packs || {};
+  const v3Keys = Object.keys(v3Packs.en || {}).sort();
+  assert.equal(v3Keys.length, 52, 'v3 packs must expose 52 keys');
+  for (const extraKey of ['er.upd.w', 'er.upa.w', 'dock.sys.updateManual', 'dock.sys.autoPromptRelaunch', 'dock.sys.autoPromptRelaunchDesc']) {
+    assert.ok(v3Keys.includes(extraKey), `v3 packs missing new key: ${extraKey}`);
+  }
+  for (const swKey of [
+    'swSecCoreApp', 'swSecOpticsFine', 'swSecType', 'swSpecimenTag', 'swTypeSample',
+    'swSecCoreWp', 'swSecWpAdv', 'swStatModRun', 'swStatAiReady', 'swStatAiIdle',
+    'swStatWsReady', 'swStatMascotReady', 'swActionInstall', 'swActionEdit',
+  ]) {
+    assert.ok(v3Keys.includes(swKey), `v3 packs missing v2 Swiss key: ${swKey}`);
+  }
+  for (const loc of CANONICAL_11) {
+    assert.ok(v3Packs[loc], `v3 pack missing locale ${loc}`);
+    assert.deepEqual(Object.keys(v3Packs[loc]).sort(), v3Keys, `v3 locale ${loc} key parity mismatch`);
+    for (const k of v3Keys) {
+      assert.ok(typeof v3Packs[loc][k] === 'string' && v3Packs[loc][k].trim().length > 0);
+      assert.equal(/[|\n]/.test(v3Packs[loc][k]), false);
+      if (NON_CJK_11.has(loc)) assert.equal(CJK_RE.test(v3Packs[loc][k]), false, `v3 ${loc}.${k} must have 0 Hanzi`);
+    }
+  }
+
+  assert.equal(normalizeDockLocale('zh-HK'), 'zh-TW');
+  assert.equal(normalizeDockLocale('zh-MO'), 'zh-TW');
+  assert.equal(normalizeDockLocale('zh-Hant'), 'zh-TW');
+  assert.equal(normalizeDockLocale('zh'), 'zh-CN');
+  assert.equal(normalizeDockLocale('yue'), 'zh-CN');
+  assert.equal(normalizeDockLocale('pt'), 'pt-BR');
+  assert.equal(normalizeDockLocale('pt-br'), 'pt-BR');
+  assert.equal(normalizeDockLocale('vi-VN'), 'vi');
+  assert.equal(normalizeDockLocale('unknown-xx'), 'en');
+  assert.equal(resolveChannelLocaleSig({ language: 'vi-VN' }), 'vi');
+  assert.equal(resolveChannelLocaleSig({ language: 'pt-BR' }), 'pt-BR');
+
+  const bridgeBox = { __agCsI18nCore: require(path.join(ROOT, 'i18n-core.js')) };
+  bridgeBox.window = bridgeBox;
+  bridgeBox.globalThis = bridgeBox;
+  vm.runInContext(fs.readFileSync(path.join(VENDOR_DOCK_DIR, 'dock-bridges.js'), 'utf8'), vm.createContext(bridgeBox));
+  assert.equal(bridgeBox.__agPrismDockBridges.normalizeLang('vi-VN'), 'vi');
+  assert.equal(bridgeBox.__agPrismDockBridges.normalizeLang('pt-BR'), 'pt-BR');
+  assert.equal(bridgeBox.__agPrismDockBridges.normalizeLang('pt'), 'pt-BR');
+
+  const builders = createPrismDockChannelBuilders({ rootDir: ROOT });
+  const zhAssets = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'zh-CN');
+  const enAssets = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'en');
+  const viAssets = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'vi');
+  assert.ok(zhAssets.sig.startsWith('loc-zh-CN|'));
+  assert.ok(enAssets.sig.startsWith('loc-en|'));
+  assert.ok(viAssets.sig.startsWith('loc-vi|'));
+  assert.notEqual(zhAssets.codeHash, enAssets.codeHash);
+
+  const runRuntimeI18n = (minRuntime) => {
+    const { doc } = createSettingsMiniDom();
+    const sandbox = { document: doc, setTimeout, clearTimeout, URL, Map, Set, Uint8Array, TextDecoder, atob };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInContext(minRuntime, vm.createContext(sandbox));
+    return { packs: sandbox.__agPrismDockI18n?.packs || {}, bridges: sandbox.__agPrismDockBridges, doc };
+  };
+  const zhRt = runRuntimeI18n(zhAssets.minRuntime);
+  assert.deepEqual(Object.keys(zhRt.packs).sort(), ['en', 'zh-CN']);
+  const enRt = runRuntimeI18n(enAssets.minRuntime);
+  assert.deepEqual(Object.keys(enRt.packs).sort(), ['en']);
+  const viRt = runRuntimeI18n(viAssets.minRuntime);
+  assert.deepEqual(Object.keys(viRt.packs).sort(), ['en', 'vi']);
+  const trVi = viRt.bridges.createTranslator({ lang: 'vi', config: { language: 'vi' } });
+  assert.equal(trVi('appAstraTitle'), v3Packs.vi.appAstraTitle);
+  assert.equal(trVi('tabAppearance'), 'Giao diện');
+});
+
+test('11. Wave 3B-1: auto locale keeps [en, zh-CN, sys] and Ch20 hot-reload preserves open tab, subtab, and scrollTop', () => {
+  const { createPrismDockChannelBuilders } = require(BUILDER_FILE);
+  const builders = createPrismDockChannelBuilders({ rootDir: ROOT });
+
+  const runRuntimeI18n = (minRuntime) => {
+    const { doc } = createSettingsMiniDom();
+    const sandbox = { document: doc, setTimeout, clearTimeout, URL, Map, Set, Uint8Array, TextDecoder, atob };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInContext(minRuntime, vm.createContext(sandbox));
+    return Object.keys(sandbox.__agPrismDockI18n?.packs || {}).sort();
+  };
+
+  const autoEn = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'auto:en');
+  assert.ok(autoEn.sig.startsWith('loc-auto-en|'));
+  assert.deepEqual(runRuntimeI18n(autoEn.minRuntime), ['en', 'zh-CN']);
+
+  const autoJa = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'auto:ja');
+  assert.ok(autoJa.sig.startsWith('loc-auto-ja|'));
+  assert.deepEqual(runRuntimeI18n(autoJa.minRuntime), ['en', 'ja', 'zh-CN']);
+
+  const autoExprEn = cdp.buildPrismDockExpression(
+    { ...cdp.DEFAULT_CONFIG, language: 'auto' },
+    { noDiskCache: true, detectSystemUiLocale: () => 'en' }
+  );
+  const zhExpr = cdp.buildPrismDockExpression({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN' }, { noDiskCache: true });
+  assert.ok(autoExprEn.length <= 294912, `auto Ch20 bundle (${autoExprEn.length}) must stay within 294,912 B budget`);
+
+  const { doc } = createSettingsMiniDom();
+  doc.title = 'Antigravity';
+  let destroyedOld = false;
+
+  const sandbox = {
+    document: doc,
+    location: { href: 'vscode-file://vscode-app/index.html', protocol: 'vscode-file:' },
+    navigator: { language: 'zh-CN', platform: 'Win32' },
+    setTimeout, clearTimeout, URL, Map, Set, Uint8Array, TextDecoder, atob,
+    requestAnimationFrame: (cb) => { if (typeof cb === 'function') cb(); return 1; },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  sandbox.top = sandbox;
+
+  const ctx = vm.createContext(sandbox);
+  const res1 = vm.runInContext(autoExprEn, ctx);
+  assert.equal(res1?.status, 'mounted');
+  assert.deepEqual(Object.keys(sandbox.__agPrismDockI18n?.packs || {}).sort(), ['en', 'zh-CN']);
+
+  // Open real mounted Dock on wallpaper/weProps and scroll .dock-main before language switch triggers codeHash change
+  const oldDock = sandbox.__agPrismDock;
+  oldDock.open({ tab: 'wallpaper', subtab: 'weProps', force: true, skipHydrate: true });
+  const oldHost = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+  const oldMain = (oldHost?.shadowRoot || oldHost)?.querySelector('.dock-main');
+  assert.ok(oldMain, 'Real mounted dock must expose .dock-main');
+  oldMain.scrollTop = 240;
+  const origDestroy = oldDock.destroy.bind(oldDock);
+  sandbox.__agPrismDock = {
+    ...oldDock,
+    __prismCodeHash: oldDock.__prismCodeHash,
+    destroy: () => { destroyedOld = true; origDestroy(); },
+  };
+
+  // Re-evaluate with zh-CN expression -> codeHash changes, remounts, and restores open/tab/subtab/scrollTop
+  const res2 = vm.runInContext(zhExpr, ctx);
+  assert.equal(res2?.status, 'mounted');
+  assert.equal(destroyedOld, true, 'Old dock instance must be destroyed before remount');
+  assert.equal(sandbox.__agPrismDockReopenState, undefined, '__agPrismDockReopenState must be cleared after reopen restore');
+  const st2 = sandbox.__agPrismDock.getState();
+  assert.equal(st2.open, true, 'Open state must be preserved across Ch20 hot-reload');
+  assert.equal(st2.activeTab, 'wallpaper', 'Active tab must be preserved across Ch20 hot-reload');
+  assert.equal(st2.activeSubtab, 'weProps', 'Active subtab must be preserved across Ch20 hot-reload');
+  const newHost = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+  const newMain = (newHost?.shadowRoot || newHost)?.querySelector('.dock-main');
+  assert.ok(newMain, 'Remounted dock host must expose .dock-main');
+  assert.equal(newMain.scrollTop, 240, 'Scroll offset must be preserved across Ch20 hot-reload');
+
+  // Verify PRISM_DOCK_REMOVE_EXPRESSION cleans __agPrismDockReopenState if left set
+  sandbox.__agPrismDockReopenState = { stale: true };
+  vm.runInContext(cdp.PRISM_DOCK_REMOVE_EXPRESSION, ctx);
+  assert.equal(sandbox.__agPrismDockReopenState, undefined, 'PRISM_DOCK_REMOVE_EXPRESSION must clean __agPrismDockReopenState');
+});
+
+test('12. Bug A: pinned dock width & right-slot-yield share unified --ag-dock-user-width/--dock-pin-width and block rightZ50 drag overlap', () => {
+  const layoutCss = fs.readFileSync(path.join(VENDOR_DOCK_DIR, 'dock-layout.css'), 'utf8');
+  const shellSrc = fs.readFileSync(path.join(VENDOR_DOCK_DIR, 'dock-shell.js'), 'utf8');
+
+  const pinnedRule = layoutCss.match(/:host\(\[data-dock-layout="pinned"\]\)\s*\{[^}]+\}/);
+  assert.ok(pinnedRule, 'dock-layout.css must define :host([data-dock-layout="pinned"])');
+  assert.ok(
+    pinnedRule[0].includes('var(--ag-dock-user-width, var(--dock-pin-width, 400px))'),
+    'dock-layout.css pinned width must read unified --ag-dock-user-width/--dock-pin-width variable'
+  );
+
+  const trigMatch = shellSrc.match(/const TRIG_CSS='([^']+)';/);
+  assert.ok(trigMatch, 'dock-shell.js must define TRIG_CSS');
+  const trigCss = trigMatch[1];
+  assert.ok(
+    trigCss.includes('var(--ag-dock-user-width,var(--dock-pin-width,400px))'),
+    'dock-shell.js right-slot yield must match unified --ag-dock-user-width/--dock-pin-width'
+  );
+  assert.ok(
+    trigCss.includes('html[data-ag-dock-right-slot-yield="1"] .agy-inset-shell>div.absolute.right-0{') &&
+      trigCss.includes('pointer-events:none!important') &&
+      trigCss.includes('-webkit-app-region:no-drag!important') &&
+      trigCss.includes('app-region:no-drag!important'),
+    'rightZ50 yield wrapper must disable pointer-events and drag capture over side-panel tabs'
+  );
+  assert.ok(
+    trigCss.includes('html[data-ag-dock-right-slot-yield="1"] .agy-inset-shell>div.absolute.right-0 :is(button,[role="button"],a,[data-testid="toggle-aux-sidebar"]){pointer-events:auto!important'),
+    'rightZ50 interactive controls must remain clickable'
+  );
 });

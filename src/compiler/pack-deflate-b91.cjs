@@ -57,7 +57,7 @@ function packDeflateBase91Expr(text, opts = {}) {
   const options = typeof opts === 'number' ? { lzThreshold: opts } : (opts && typeof opts === 'object' ? opts : {});
   const lzThreshold = Number.isInteger(options.lzThreshold) ? options.lzThreshold : 760;
   const minSavingsBytes = Number.isInteger(options.minSavingsBytes) ? options.minSavingsBytes : 0;
-  const timeoutMs = Number.isInteger(options.vmTimeoutMs) ? options.vmTimeoutMs : 1500;
+  const timeoutMs = Number.isInteger(options.vmTimeoutMs) ? options.vmTimeoutMs : 5000;
   const raw = Buffer.from(text, 'utf8');
   const skipLzCompare = Boolean(options.forceB91) || raw.length > 32768;
   const lzExpr = skipLzCompare ? null : (typeof options.lzExpr === 'string' ? options.lzExpr : packTextJsExpr(text, lzThreshold));

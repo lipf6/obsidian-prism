@@ -821,12 +821,14 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
       [
         "const fs = require('node:fs');",
         `const storage = JSON.parse(fs.readFileSync(${JSON.stringify(appStoragePath)}, 'utf8'));`,
-        `fs.writeFileSync(${JSON.stringify(launchMarker)}, JSON.stringify({`,
+        `const tmpMarker = ${JSON.stringify(launchMarker + '.tmp')};`,
+        `fs.writeFileSync(tmpMarker, JSON.stringify({`,
         "  argv: process.argv.slice(2),",
         "  electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE || null,",
         "  runInBackgroundAtLaunch: storage.runInBackground,",
         "  exitFlushPreserved: Boolean(storage.exitFlush),",
         "}), 'utf8');",
+        `fs.renameSync(tmpMarker, ${JSON.stringify(launchMarker)});`,
       ].join('\n'),
       'utf8'
     );
@@ -868,7 +870,11 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
 
     const markerData = await waitFor(() => {
       if (!fs.existsSync(launchMarker)) return null;
-      return JSON.parse(fs.readFileSync(launchMarker, 'utf8'));
+      try {
+        return JSON.parse(fs.readFileSync(launchMarker, 'utf8'));
+      } catch {
+        return null;
+      }
     }, 8000, 80);
 
     assert.deepEqual(markerData.argv, ['--remote-debugging-port=0']);
@@ -889,6 +895,73 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
     const bText = await waitFor(() => (fs.existsSync(breakawayMarker) ? fs.readFileSync(breakawayMarker, 'utf8') : null), 5000, 60);
     assert.equal(bText, 'OK');
     await waitFor(() => !processProbe.isPidAlive(bRes.pid) && !processProbe.isPidAlive(spawnRes.pid), 5000, 40);
+
+    // 验证 Windows Sidecar Job Object 内优先派发 obsidian-prism-watcher.exe --once-relaunch，缺失时回退 node-detached-helper
+    const fakeWatcherExe = path.join(tmpDir, 'obsidian-prism-watcher.exe');
+    fs.writeFileSync(fakeWatcherExe, 'stub', 'utf8');
+    const watcherCalls = [];
+    const jobRes = cdp.spawnDetachedHostRelaunchHelper(
+      { hostPid: 99999, exePath: 'C:\\Antigravity\\Antigravity.exe', cdpPort: 0 },
+      {
+        platformOverride: 'win32',
+        stateDir,
+        inHostJobObject: true,
+        watcherExePath: fakeWatcherExe,
+        spawnFn: (exe, args, opts) => {
+          watcherCalls.push({ exe, args, opts });
+          return { pid: 5151, on: () => {}, unref: () => {} };
+        },
+      }
+    );
+    assert.equal(jobRes.spawned, true);
+    assert.equal(jobRes.method, 'watcher-oneshot-relaunch');
+    assert.equal(jobRes.pid, 5151);
+    assert.equal(watcherCalls.length, 1);
+    assert.equal(watcherCalls[0].exe, fakeWatcherExe);
+    assert.deepEqual(watcherCalls[0].args, ['--once-relaunch', '--task-file', jobRes.taskFile]);
+    try { fs.unlinkSync(jobRes.taskFile); } catch {}
+
+    // Inside Windows Sidecar Job Object without usable watcher.exe must fail-closed with WATCHER_REQUIRED_WIN32_SIDECAR
+    const failClosedCalls = [];
+    const fcRes = cdp.spawnDetachedHostRelaunchHelper(
+      { hostPid: 99999, exePath: 'C:\\Antigravity\\Antigravity.exe', cdpPort: 0 },
+      {
+        platformOverride: 'win32',
+        stateDir,
+        execArgv: ['--import=sidecar_sdk/register_loader.js'],
+        watcherExePath: '',
+        spawnFn: (exe, args, opts) => {
+          failClosedCalls.push({ exe, args, opts });
+          return { pid: 5252, on: () => {}, unref: () => {} };
+        },
+      }
+    );
+    assert.equal(fcRes.spawned, false);
+    assert.equal(fcRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+    assert.equal(fcRes.method, 'watcher-required');
+    assert.equal(fcRes.watcherRequired, true);
+    assert.equal(failClosedCalls.length, 0, 'Must never spawn node-detached-helper inside Windows host Job Object');
+
+    // Outside host Job Object (standalone Node process) still allows node-detached-helper fallback
+    const fallbackCalls = [];
+    const fbRes = cdp.spawnDetachedHostRelaunchHelper(
+      { hostPid: 99999, exePath: 'C:\\Antigravity\\Antigravity.exe', cdpPort: 0 },
+      {
+        platformOverride: 'win32',
+        stateDir,
+        inHostJobObject: false,
+        execArgv: [],
+        watcherExePath: '',
+        spawnFn: (exe, args, opts) => {
+          fallbackCalls.push({ exe, args, opts });
+          return { pid: 5252, on: () => {}, unref: () => {} };
+        },
+      }
+    );
+    assert.equal(fbRes.spawned, true);
+    assert.equal(fbRes.method, 'node-detached-helper');
+    assert.equal(fallbackCalls.length, 1);
+    try { fs.unlinkSync(fbRes.taskFile); } catch {}
   } finally {
     if (dummyHost) {
       try { dummyHost.kill(); } catch {}
@@ -1005,4 +1078,201 @@ test('host-relaunch decodes real GBK CP936 tasklist /V buffer ("暂缺") & filte
   assert.equal(asyncEncoding, 'buffer');
   assert.ok(asyncHost);
   assert.equal(asyncHost.pid, 61004, 'Async host detection must skip GBK sidecar & system windows and select windowed main PID');
+});
+
+test('Non-0 --remote-debugging-port=N extraction, preservation & --remote-debugging-pipe detection', async () => {
+  assert.equal(cdp.extractRemoteDebuggingPort('--remote-debugging-port=9333'), 9333);
+  assert.equal(cdp.extractRemoteDebuggingPort('"/opt/Antigravity/antigravity" --remote-debugging-port "9444"'), 9444);
+  assert.equal(cdp.extractRemoteDebuggingPort('--remote-debugging-port=0'), 0);
+  assert.equal(cdp.extractRemoteDebuggingPort('--foo-bar'), null);
+
+  assert.equal(cdp.hasRemoteDebuggingPipeSwitch('Antigravity.exe --remote-debugging-pipe'), true);
+  assert.equal(cdp.hasRemoteDebuggingPipeSwitch('Antigravity.exe --remote-debugging-port=9333'), false);
+
+  const preserved = cdp.appendCdpFlagToArguments('--user-data-dir="D:\\AGY" --remote-debugging-port=9333');
+  assert.equal(preserved.changed, false, 'Non-0 --remote-debugging-port=9333 must never be overwritten');
+  assert.ok(preserved.args.includes('--remote-debugging-port=9333'));
+
+  const hostPort = await cdp.detectRunningAntigravityHost({
+    probeProcesses: () => [
+      { pid: 41234, imageName: 'Antigravity', startMs: Date.now() - 5000, exePath: '/usr/bin/antigravity', commandLine: '/usr/bin/antigravity --remote-debugging-port=9333' },
+    ],
+  });
+  assert.equal(hostPort?.debugPort, 9333);
+  assert.equal(hostPort?.hasDebugPortSwitch, true);
+  assert.equal(hostPort?.hasDebugPipeSwitch, false);
+
+  const hostPipe = await cdp.detectRunningAntigravityHost({
+    probeProcesses: () => [
+      { pid: 41235, imageName: 'Antigravity', startMs: Date.now() - 5000, exePath: '/usr/bin/antigravity', commandLine: '/usr/bin/antigravity --remote-debugging-pipe' },
+    ],
+  });
+  assert.equal(hostPipe?.debugPort, null);
+  assert.equal(hostPipe?.hasDebugPipeSwitch, true);
+  assert.equal(hostPipe?.commandLineObservable, true);
+});
+
+test('P1 #6: Windows bounded loopback discovery (EasyAntigravity 9333) & commandLineObservable=false marker', async () => {
+  const tmpDir = mkTempDir('prism-bounded-cdp-');
+  const missingPortFile = path.join(tmpDir, 'DevToolsActivePort-missing');
+  const stalePortFile = path.join(tmpDir, 'DevToolsActivePort-stale');
+  fs.writeFileSync(stalePortFile, '49123\n/devtools/browser/stale\n', 'utf8');
+
+  const csvSample = [
+    '"Antigravity.exe","71001","Console","1","310,000 K","Running","PC\\User","0:05:00","Workspace - Antigravity"',
+  ].join('\r\n');
+
+  try {
+    // 1) Synthetic Windows tasklist candidates are marked commandLineObservable: false
+    const syncBare = cdp.detectRunningAntigravityHostSync({
+      platformOverride: 'win32',
+      portFile: missingPortFile,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileSyncFn: () => csvSample,
+      probeLoopbackCdpVersionSync: () => false,
+    });
+    assert.ok(syncBare);
+    assert.equal(syncBare.pid, 71001);
+    assert.equal(syncBare.commandLineObservable, false);
+    assert.equal(syncBare.hasDebugPortSwitch, false);
+    assert.equal(syncBare.debugPort, null);
+
+    // 2) Missing DevToolsActivePort -> bounded probe discovers live EasyAntigravity 9333 (sync & async)
+    const syncProbed = [];
+    const syncFound = cdp.detectRunningAntigravityHostSync({
+      platformOverride: 'win32',
+      portFile: missingPortFile,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileSyncFn: () => csvSample,
+      probeLoopbackCdpVersionSync: (p) => {
+        syncProbed.push(p);
+        return p === 9333;
+      },
+    });
+    assert.deepEqual(syncProbed, [9333]);
+    assert.equal(syncFound?.debugPort, 9333);
+    assert.equal(syncFound?.hasDebugPortSwitch, true);
+    assert.equal(syncFound?.commandLineObservable, false);
+
+    // 3) Stale DevToolsActivePort (49123 dead) -> falls back to bounded probe [49123, 9333, 9222] and discovers 9333
+    const asyncProbed = [];
+    const asyncFound = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      portFile: stalePortFile,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, csvSample, ''),
+      probeLoopbackCdpVersionAsync: async (p) => {
+        asyncProbed.push(p);
+        return p === 9333;
+      },
+    });
+    assert.deepEqual(asyncProbed, [49123, 9333]);
+    assert.equal(asyncFound?.debugPort, 9333);
+    assert.equal(asyncFound?.hasDebugPortSwitch, true);
+    assert.equal(asyncFound?.commandLineObservable, false);
+
+    // 3b) When 9333 is closed and 9222 is open, bounded probe tries [9333, 9222] and discovers 9222
+    const probed9222 = [];
+    const found9222 = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      cdpPort: 0,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, csvSample, ''),
+      probeLoopbackCdpVersionAsync: async (p) => {
+        probed9222.push(p);
+        return p === 9222;
+      },
+    });
+    assert.deepEqual(probed9222, [9333, 9222]);
+    assert.equal(found9222?.debugPort, 9222);
+    assert.equal(found9222?.hasDebugPortSwitch, true);
+    assert.equal(found9222?.commandLineObservable, false);
+
+    // 4) disableBoundedPortScan=true skips 9333/9222 fallback when portFile is missing
+    const disabledProbed = [];
+    const disabledRes = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      portFile: missingPortFile,
+      disableBoundedPortScan: true,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, csvSample, ''),
+      probeLoopbackCdpVersionAsync: async (p) => {
+        disabledProbed.push(p);
+        return true;
+      },
+    });
+    assert.deepEqual(disabledProbed, []);
+    assert.equal(disabledRes?.debugPort, null);
+    assert.equal(disabledRes?.hasDebugPortSwitch, false);
+    assert.equal(disabledRes?.commandLineObservable, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 });
+  }
+});
+
+test('Audit A6: Windows blind fallback probe verifies /json/list targets to reject Chrome on 9333 and pick Antigravity on 9222', async () => {
+  const cdpPortProbe = require(path.join(ROOT_DIR, 'src', 'platform', 'cdp-port-probe.cjs'));
+  const hostRelaunch = require(path.join(ROOT_DIR, 'src', 'platform', 'host-relaunch.cjs'));
+
+  const startMockCdpServer = (targets) => new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const port = srv.address().port;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (req.url === '/json/version') {
+        res.end(JSON.stringify({
+          Browser: 'Chrome/134.0.0.0',
+          'Protocol-Version': '1.3',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/mock`,
+        }));
+        return;
+      }
+      if (req.url === '/json/list') {
+        res.end(JSON.stringify(targets));
+        return;
+      }
+      res.end('[]');
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, port: srv.address().port }));
+  });
+
+  const tmpDir = mkTempDir('prism-a6-blind-');
+  const chromeSrv = await startMockCdpServer([{ type: 'page', title: 'New Tab', url: 'https://example.com', webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/page/C1' }]);
+  const agySrv = await startMockCdpServer([{ type: 'page', title: 'Antigravity', url: 'vscode-file://vscode-app/index.html', webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/page/A1' }]);
+  try {
+    assert.equal(await cdpPortProbe.probeCdpPort(chromeSrv.port, 500, false), true);
+    assert.equal(await cdpPortProbe.probeCdpPort(chromeSrv.port, 500, true), false);
+    assert.equal(await cdpPortProbe.probeCdpPort(agySrv.port, 500, true), true);
+    assert.equal(await hostRelaunch.probeLoopbackCdpVersionAsync(chromeSrv.port, { verifyTargets: true }), false);
+    assert.equal(await hostRelaunch.probeLoopbackCdpVersionAsync(agySrv.port, { verifyTargets: true }), true);
+
+    const fetchedUrls = [];
+    const hostFound = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      cdpPort: 0,
+      portFile: path.join(tmpDir, 'DevToolsActivePort-missing'),
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, '"Antigravity.exe","72001","Console","1","310,000 K","Running","PC\\User","0:05:00","Workspace - Antigravity"\r\n', ''),
+      fetchImpl: async (url) => {
+        fetchedUrls.push(String(url));
+        const u = new URL(String(url));
+        const srvPort = u.port === '9333' ? chromeSrv.port : u.port === '9222' ? agySrv.port : 0;
+        if (!srvPort) throw new Error('ECONNREFUSED');
+        const res = await fetch(`http://127.0.0.1:${srvPort}${u.pathname}`);
+        const text = await res.text();
+        const rewritten = text.replace(new RegExp(`127\\.0\\.0\\.1:${srvPort}`, 'g'), `127.0.0.1:${u.port}`);
+        return new Response(rewritten, { status: res.status, headers: res.headers });
+      },
+    });
+    assert.equal(hostFound?.debugPort, 9222, 'Must skip plain Chrome on 9333 and select verified Antigravity host on 9222');
+    assert.deepEqual(fetchedUrls, [
+      'http://127.0.0.1:9333/json/version',
+      'http://127.0.0.1:9333/json/list',
+      'http://127.0.0.1:9222/json/version',
+      'http://127.0.0.1:9222/json/list',
+    ]);
+  } finally {
+    await new Promise((r) => chromeSrv.srv.close(r));
+    await new Promise((r) => agySrv.srv.close(r));
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 });
+  }
 });

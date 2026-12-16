@@ -1,5 +1,6 @@
 // Obsidian Prism Node compile-cache 启用门禁与延迟异步有界治理（严守四防红线：严格路径边界、防 symlink 逃逸、分批让出事件循环）
 import fs from 'node:fs';
+import module from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -392,3 +393,98 @@ export function scheduleCompileCacheMaintenance({
     },
   };
 }
+
+let _earlyFlushTimer = null;
+let _defaultEarlyHandle = null;
+const _defaultEnableCompileCache = typeof module.enableCompileCache === 'function' ? (d) => module.enableCompileCache(d) : null;
+const _defaultFlushCompileCache = typeof module.flushCompileCache === 'function' ? () => module.flushCompileCache() : null;
+
+export function cancelEarlyCompileCacheFlush() {
+  if (_earlyFlushTimer) {
+    clearTimeout(_earlyFlushTimer);
+    _earlyFlushTimer = null;
+  }
+}
+
+export function isDaemonEntryArgv(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1.trim()) return false;
+  const trimmed = argv1.trim();
+  let resolved;
+  try {
+    resolved = fs.realpathSync(trimmed);
+  } catch {
+    resolved = /^\\\\\?\\/i.test(trimmed) ? trimmed : path.resolve(trimmed);
+  }
+  const norm = resolved
+    .replace(/^\\\\\?\\UNC\\/i, '//')
+    .replace(/^\\\\\?\\/, '')
+    .replace(/\\/g, '/')
+    .toLowerCase();
+  return (
+    norm.endsWith('/sidecars/daemon/boot.mjs') ||
+    norm.endsWith('/daemon/boot.mjs') ||
+    norm.endsWith('/sidecars/daemon/main.mjs') ||
+    norm.endsWith('/daemon/main.mjs')
+  );
+}
+
+/**
+ * 在 ESM 入口图求值 `src/daemon/index.mjs`（及其同步 `require('cdp.js')`）之前尽早启用 V8 compile-cache，
+ * 并在启动后延迟主动 `flushCompileCache()` 一次，避免 Windows JobObject 强杀子进程导致缓存永远 0 文件。
+ */
+export function tryEnableEarlyDaemonCompileCache({
+  argv = process.argv,
+  execArgv = process.execArgv,
+  env = process.env,
+  homeDir = os.homedir(),
+  flushDelayMs = 3000,
+  enableFn = _defaultEnableCompileCache,
+  flushFn = _defaultFlushCompileCache,
+} = {}) {
+  try {
+    const isDefaultCall =
+      argv === process.argv &&
+      execArgv === process.execArgv &&
+      env === process.env &&
+      enableFn === _defaultEnableCompileCache &&
+      flushFn === _defaultFlushCompileCache;
+    if (isDefaultCall && _defaultEarlyHandle) return _defaultEarlyHandle;
+    if (typeof enableFn !== 'function') return null;
+    if (!isDaemonEntryArgv(argv?.[1])) return null;
+    if (!shouldEnableDaemonCompileCache({ argv, execArgv, env, isMain: true })) return null;
+    const dir = resolveDefaultCompileCacheDir(homeDir);
+    if (!dir) return null;
+    const result = enableFn(dir);
+    let timer = null;
+    if (result && typeof flushFn === 'function') {
+      const delay = Math.max(0, Number(flushDelayMs) || 0);
+      timer = setTimeout(() => {
+        if (_earlyFlushTimer === timer) _earlyFlushTimer = null;
+        try { flushFn(); } catch {}
+      }, delay);
+      timer.unref?.();
+      if (argv === process.argv) {
+        cancelEarlyCompileCacheFlush();
+        _earlyFlushTimer = timer;
+      }
+    }
+    const handle = {
+      enabled: true,
+      dir,
+      result,
+      cancelFlush() {
+        if (timer) {
+          clearTimeout(timer);
+          if (_earlyFlushTimer === timer) _earlyFlushTimer = null;
+          timer = null;
+        }
+      },
+    };
+    if (isDefaultCall) _defaultEarlyHandle = handle;
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+tryEnableEarlyDaemonCompileCache();

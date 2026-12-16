@@ -108,8 +108,8 @@
     const ga = (k) => h?.getAttribute?.(k);
     const pal = td ? 'host' : String(opts.palette || 'obsidian'), lp = String(opts.lightPreset || 'crystal'), sId = String(opts.styleId || 'ag-prism-css');
     const okC = td || pal === 'host' || Boolean(doc?.getElementById?.(sId)?.sheet);
-    const lv = ga('data-ag-wp-live'), wpOn = !td && (ga('data-ag-prism-wallpaper') === 'on' || lv === '1' || lv === 'dark') && ga('data-ag-prism-wallpaper-hole') !== '1';
-    const dk = wpOn ? true : (typeof opts.isDark === 'boolean' ? opts.isDark : dDk(doc, win));
+    const lv = ga('data-ag-wp-live'), wpOn = !td && (ga('data-ag-prism-wallpaper') === 'on' || lv === '1' || lv === 'dark' || lv === 'light') && ga('data-ag-prism-wallpaper-hole') !== '1';
+    const dk = typeof opts.isDark === 'boolean' ? opts.isDark : dDk(doc, win);
     if (td) ub();
     else {
       if (bW !== win) {

@@ -431,14 +431,15 @@ test('S109-2 pulse-vial-bridge + telemetry-popover-layout end-to-end routed mode
     bridge.destroy();
   }
 
-  // External bar without pre-existing #context-route-mm: lazily injected on mismatch and removed on destroy()
+  // Prism bar without pre-existing #context-route-mm: lazily injected on mismatch and removed on destroy(), while external #ag-pulse-status-bar stays untouched (#291)
   const extEnv = createMockUiEnv();
   const extConv = extEnv.doc.createElement('div');
   extConv.setAttribute('data-testid', 'conversation-view');
   extConv.setAttribute('data-cascade-id', '11111111-aaaa-4111-8111-111111111111');
   extEnv.doc.body.appendChild(extConv);
   const extHost = extEnv.doc.createElement('div');
-  extHost.setAttribute('id', 'ag-pulse-status-bar');
+  extHost.setAttribute('id', 'ag-prism-pulse-bar');
+  extHost.setAttribute('data-ag-prism-fallback', '1');
   const extSr = extHost.attachShadow({ mode: 'open' });
   const extBar = extEnv.doc.createElement('div');
   extBar.className = 'bar';
@@ -451,6 +452,14 @@ test('S109-2 pulse-vial-bridge + telemetry-popover-layout end-to-end routed mode
   extSr.appendChild(extBar);
   extSr.appendChild(extCard);
   extConv.appendChild(extHost);
+
+  const realExtHost = extEnv.doc.createElement('div');
+  realExtHost.setAttribute('id', 'ag-pulse-status-bar');
+  const realExtSr = realExtHost.attachShadow({ mode: 'open' });
+  const realExtChip = extEnv.doc.createElement('button');
+  realExtChip.setAttribute('data-card', 'context');
+  realExtSr.appendChild(realExtChip);
+  extConv.appendChild(realExtHost);
 
   extEnv.win.agPulseHost = {
     getMetrics: async () => ({
@@ -471,12 +480,13 @@ test('S109-2 pulse-vial-bridge + telemetry-popover-layout end-to-end routed mode
   const extBridge = bridgeMod.mountPulseVialBridge({ win: extEnv.win, doc: extEnv.doc, autoPoll: false, allowMultiple: true });
   await extBridge.sync();
   const injMm = extSr.getElementById('context-route-mm');
-  assert.ok(injMm, 'external bar must lazily inject #context-route-mm on mismatch');
+  assert.ok(injMm, 'Prism bar must lazily inject #context-route-mm on mismatch');
   assert.equal(injMm.hidden, false);
   assert.equal(extChip.getAttribute('data-route-mismatch'), '1');
   assert.equal(extChip.getAttribute('title'), 'Selected: Gemini 4 | Routed: gemini-4-carbon (MODEL_PLACEHOLDER_M530)');
+  assert.equal(realExtSr.getElementById('context-route-mm'), null, 'External #ag-pulse-status-bar ShadowRoot must stay untouched (#291)');
   extBridge.destroy();
-  assert.equal(extSr.getElementById('context-route-mm'), null, 'destroy() must remove lazily injected #context-route-mm on external bar');
+  assert.equal(extSr.getElementById('context-route-mm'), null, 'destroy() must remove lazily injected #context-route-mm on Prism bar');
 });
 
 test('S109-3 clickable Cache KPI toggles latest <-> avg via click & Enter/Space, persists in localStorage, localizes all 9 locales, and blocks bindD drag', async () => {
@@ -492,8 +502,8 @@ test('S109-3 clickable Cache KPI toggles latest <-> avg via click & Enter/Space,
 
   assert.equal(layoutMod.CACHE_MODE_KEY, 'agCs.pulseCacheMode.v1');
   assert.deepEqual(Object.keys(layoutMod.defaultPrefs()).sort(), ['blocks', 'items', 'order'], 'defaultPrefs shape must stay backward compatible');
-  assert.equal(layoutMod.LOCALES_TABLE.lat.length, 9, 'lat must cover all 9 locales');
-  assert.equal(layoutMod.LOCALES_TABLE.avgM.length, 9, 'avgM must cover all 9 locales');
+  assert.equal(layoutMod.LOCALES_TABLE.lat.length, 11, 'lat must cover all 11 locales');
+  assert.equal(layoutMod.LOCALES_TABLE.avgM.length, 11, 'avgM must cover all 11 locales');
 
   const baseCtx = {
     sr, cd, hd, bw, qE, doc, win, storage: localStorage, lang: 'en',
@@ -596,4 +606,40 @@ test('Task B static hygiene: 100% ASCII CSS, 0 innerHTML, 0 :has(), 0 UTF-8 BOM,
   assert.equal(/[^\x00-\x7f]/.test(pvlStyle.textContent), false, 'telemetry-popover-layout CSS must be 100% ASCII');
   assert.equal(/:has\s*\(/i.test(pvlStyle.textContent), false, 'telemetry-popover-layout CSS must have 0 :has()');
   layoutMod.detach(parts.sr);
+});
+
+test('Fix 3 UI regression: choice.value=1427 + MODEL_PLACEHOLDER_M427 hides #context-route-mm while gray -exp reveals it', async () => {
+  const { extractModelEnums, extractModelLabelMap, normalizeRendererUserStatus } = await import('../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs');
+  const { trajectoryMetrics } = await import('../vendor/pulse-dashboard/sidecars/panel/metrics.mjs');
+  const normStatus = normalizeRendererUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-carbon-high', modelOrAlias: { choice: { case: 'model', value: 1427 } } },
+        ],
+      },
+    },
+  });
+  const opts = { knownModelEnums: extractModelEnums(normStatus), knownModelLabels: extractModelLabelMap(normStatus) };
+  const okMetrics = trajectoryMetrics({
+    trajectory: {
+      cascadeId: '11111111-aaaa-4111-8111-111111111111',
+      steps: [{ type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', metadata: { createdAt: '2026-12-12T04:00:00Z' } }],
+      generatorMetadata: [{
+        stepIndices: [0],
+        chatModel: {
+          model: 1427,
+          responseModel: 'gemini-4-carbon',
+          customMetadata: { model_enum: 'MODEL_PLACEHOLDER_M427' },
+          usage: { model: 1427, inputTokens: '1000', outputTokens: '200', cacheReadTokens: '9000', apiProvider: 24, responseId: 'ui-m427' },
+        },
+      }],
+    },
+  }, null, opts);
+  assert.equal(okMetrics.routeMismatch, false);
+
+  const { win, buildFallbackBar } = createMockUiEnv();
+  const { parts } = buildFallbackBar({ openCard: false });
+  skinMod.paintFallbackDom(parts, { groups: [], speed: okMetrics }, 0, { win, str: skinMod.FB_I18N.en, mSet: null, qm: 'compact', isLe: false, cardOpen: false });
+  assert.equal(parts.sr.getElementById('context-route-mm').hidden, true, 'MODEL_PLACEHOLDER_M427 must not show false gray-route lightning badge');
 });

@@ -174,3 +174,99 @@ export function applyRecordMeta(rec, ws, pid, diskMeta) {
   if (diskMeta?.dbMtimeSec > 0) rec.dbMtimeSec = diskMeta.dbMtimeSec;
   if (diskMeta?.dbSize > 0) rec.dbSize = diskMeta.dbSize;
 }
+
+export async function resolveHeavyTrajectoryRollupRecord({
+  id,
+  client,
+  usageCore,
+  diskHit,
+  sanitizeUsageRecord,
+  summaryStub,
+  stepCount,
+  isForkConv,
+  effSubagent,
+  effParentId,
+  workspace,
+  diskMeta,
+}) {
+  const peek = typeof client?.call === 'function'
+    ? await client.call('PeekContextState', { cascadeId: id }).catch(() => null)
+    : null;
+  const metaPack = (typeof client?.call === 'function' || typeof client?._fetchMetadataOnly === 'function')
+    ? await fetchFullGeneratorMetadata(client, id).catch(() => null)
+    : null;
+  const fetchedGms = Array.isArray(metaPack?.trajectory?.generatorMetadata)
+    ? metaPack.trajectory.generatorMetadata
+    : [];
+  const heavySteps = Math.max(
+    stepCount,
+    Number(peek?.stepCount || 0) || 0,
+    Number(metaPack?.numTotalSteps || 0) || 0
+  );
+  const diskSteps = Number(diskHit?.stepCount ?? diskHit?.record?.stepCount ?? 0) || 0;
+  if (fetchedGms.length === 0 && diskHit?.record?.days && diskSteps === heavySteps) {
+    const cleanHeavyRec = sanitizeUsageRecord(id, diskHit.record);
+    applyRecordMeta(cleanHeavyRec, workspace, effParentId, diskMeta);
+    return {
+      id,
+      mode: 'full',
+      heavyCircuitOpen: true,
+      subagent: isForkConv ? false : Boolean(cleanHeavyRec.subagent || effSubagent),
+      ...(effParentId ? { parentId: effParentId } : {}),
+      ...(workspace ? { workspace } : {}),
+      record: cleanHeavyRec,
+    };
+  }
+  const heavyRec = usageCore.analyzeTrajectoryForUsage(
+    {
+      numTotalSteps: heavySteps,
+      numTotalGeneratorMetadata: fetchedGms.length,
+      trajectory: { cascadeId: id, steps: [], generatorMetadata: fetchedGms },
+    },
+    { ...summaryStub, stepCount: heavySteps },
+    id
+  );
+  applyRecordMeta(heavyRec, workspace, effParentId, diskMeta);
+  return {
+    id,
+    mode: 'full',
+    heavyCircuitOpen: true,
+    subagent: isForkConv ? false : effSubagent,
+    ...(effParentId ? { parentId: effParentId } : {}),
+    ...(workspace ? { workspace } : {}),
+    record: heavyRec,
+  };
+}
+
+export async function fetchFullGeneratorMetadata(client, id) {
+  if (typeof client._fetchMetadataOnly === 'function') {
+    return await client._fetchMetadataOnly(id);
+  }
+  const allItems = [];
+  let curOffset = 0;
+  let totalGm = null;
+  let totalSteps = 0;
+  while (true) {
+    const page = await client.call('GetCascadeTrajectoryGeneratorMetadata', {
+      cascadeId: id,
+      generatorMetadataOffset: curOffset,
+      includeMessages: false,
+    });
+    const chunk = page?.generatorMetadata || page?.generatorMetadatas || [];
+    if (page?.numTotalGeneratorMetadata !== undefined && page?.numTotalGeneratorMetadata !== null) {
+      totalGm = Number(page.numTotalGeneratorMetadata);
+    }
+    if (page?.numTotalSteps !== undefined && page?.numTotalSteps !== null) {
+      totalSteps = Math.max(totalSteps, Number(page.numTotalSteps) || 0);
+    }
+    if (!chunk.length) break;
+    allItems.push(...chunk);
+    curOffset += chunk.length;
+    if (totalGm !== null && curOffset >= totalGm) break;
+  }
+  return {
+    numTotalSteps: totalSteps,
+    numTotalGeneratorMetadata: totalGm !== null ? totalGm : allItems.length,
+    trajectory: { cascadeId: id, steps: [], generatorMetadata: allItems },
+  };
+}

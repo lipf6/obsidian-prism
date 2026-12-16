@@ -22,8 +22,8 @@ const require = createRequire(import.meta.url);
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const { copyUpdatedRuntimeFromRepo } = require(path.join(ROOT_DIR, 'src', 'platform', 'repo-sync.cjs'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
 function mkTempDir(prefix) {
@@ -278,10 +278,12 @@ test('1) HTTPS allowlist (anti-SSRF), exact 9-locale Bing/GTX maps & safe Bing b
     fr: 'fr',
     de: 'de',
     tr: 'tr',
+    vi: 'vi',
+    'pt-BR': 'pt',
   };
   for (const [loc, code] of Object.entries(expectedBing)) {
     assert.equal(mapBingTargetLang(loc), code);
-    assert.equal(mapGtxTargetLang(loc), loc);
+    assert.equal(mapGtxTargetLang(loc), loc === 'pt-BR' ? 'pt' : loc);
   }
   assert.equal(mapBingTargetLang('zh-HK'), 'zh-Hant');
   assert.equal(mapBingTargetLang('yue'), 'zh-Hans');
@@ -688,7 +690,7 @@ test('5) diagnose({ mode: "machine" }) reports winning route and clear 429 prefi
 });
 
 test('6) thought-client.js sync(cfg) clears stale failure cooldowns on mode/lang/proxyMode switch & distinguishes 9-locale mt_ratelimit', async () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   let nextStreamResponse = { ok: false, error: 'AI HTTP 429: upstream quota rate limit' };
   const streamModesSeen = [];
 

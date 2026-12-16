@@ -85,6 +85,7 @@
     kpiSessions: "Oturumlar",
     kpiCalls: "Mesajlar",
     kpiTokens: "Toplam token",
+    kpiBillableTokens: "Ücretli token",
     kpiDays: "Etkin günler",
     kpiFavModel: "Favori model",
     noModelUsage: "Henüz model kullanım verisi yok",

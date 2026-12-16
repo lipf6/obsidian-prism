@@ -530,7 +530,8 @@ test('#5 legacy aliases normalize claude->warm & dual->crab, #7b thoughtView omi
 });
 
 test('#7a smoothCaret=false dynamically unbinds all 9 document caret listeners with 0 callbacks and rebinds cleanly on toggle', () => {
-  const CARET_EVENTS = ['keyup', 'mouseup', 'input', 'selectionchange', 'focusin', 'focusout', 'scroll', 'compositionupdate', 'compositionend'];
+  const PURE_CARET_EVENTS = ['keyup', 'mouseup', 'input', 'selectionchange', 'focusin', 'focusout', 'compositionupdate', 'compositionend'];
+  const ALL_CARET_EVENTS = [...PURE_CARET_EVENTS, 'scroll'];
   let caretQueueCalls = 0;
   let caretTeardownCalls = 0;
 
@@ -558,31 +559,36 @@ test('#7a smoothCaret=false dynamically unbinds all 9 document caret listeners w
   assert.equal(ctx.docListeners.get('click')?.size || 0, 0);
   assert.equal(ctx.docListeners.get('mousedown')?.size || 0, 0);
 
-  // Boot with smoothCaret=false -> 0 caret listeners bound
-  for (const ev of CARET_EVENTS) {
+  // Boot with smoothCaret=false -> 0 pure caret listeners bound; scroll has only 1 passive onDocScrollPin listener
+  for (const ev of PURE_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 0, `Event "${ev}" must have 0 listeners when smoothCaret=false at boot`);
+  }
+  assert.equal(ctx.docListeners.get('scroll')?.size || 0, 1, 'Event "scroll" keeps 1 passive onDocScrollPin listener at boot');
+  for (const ev of ALL_CARET_EVENTS) {
     ctx.dispatchDoc(ev, {});
   }
   assert.equal(caretQueueCalls, 0, 'Dispatching all 9 caret events while smoothCaret=false must trigger 0 callbacks');
 
-  // Toggle smoothCaret=true -> all 9 caret listeners bind
+  // Toggle smoothCaret=true -> all 8 pure caret listeners bind (1) and scroll rises to 2 (onDocScrollPin + onDocCaretEvent)
   ctx.api.saveSettingsBatch({ smoothCaret: true });
-  for (const ev of CARET_EVENTS) {
+  for (const ev of PURE_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 1, `Event "${ev}" must bind 1 listener when smoothCaret=true`);
   }
+  assert.equal(ctx.docListeners.get('scroll')?.size || 0, 2, 'Event "scroll" must bind caret listener (1 -> 2) when smoothCaret=true');
 
-  // Toggle smoothCaret=false -> all 9 caret listeners unbind & teardown runs
+  // Toggle smoothCaret=false -> pure caret listeners unbind to 0, scroll returns to 1 & teardown runs
   const tdBefore = caretTeardownCalls;
   ctx.api.saveSettingsBatch({ smoothCaret: false });
-  for (const ev of CARET_EVENTS) {
+  for (const ev of PURE_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 0, `Event "${ev}" must unbind when smoothCaret switches to false`);
   }
+  assert.equal(ctx.docListeners.get('scroll')?.size || 0, 1, 'Event "scroll" must drop caret listener back to 1 when smoothCaret switches to false');
   assert.ok(caretTeardownCalls > tdBefore, 'Disabling smoothCaret must invoke smoothCaretCtl.teardown()');
 
-  // Toggle back on, then destroy -> symmetric cleanup to 0
+  // Toggle back on, then destroy -> symmetric cleanup to 0 for all 9 events including onDocScrollPin
   ctx.api.saveSettingsBatch({ smoothCaret: true });
   ctx.api.destroy();
-  for (const ev of CARET_EVENTS) {
+  for (const ev of ALL_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 0, `Event "${ev}" must be cleaned on destroy()`);
   }
 });
@@ -638,214 +644,76 @@ test('2-2A homeRipple=false decouples from convAura (stays active while ambient>
   ctx.api.destroy();
 });
 
-test('#6 updateChannel sends { version, channel } immediately without 40ms race & #8a dims all 5 parent-child setting pairs', async () => {
-  const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
-  const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
-  const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
-
-  const html = makeMiniNode('html', { 'data-ag-cs-theme': 'dark' });
-  const head = makeMiniNode('head');
-  const body = makeMiniNode('body');
-  const dialog = makeMiniNode('div', { role: 'dialog' });
-  const panel = makeMiniNode('div', { class: 'p-6' });
-  const h2 = makeMiniNode('h2');
-  h2.textContent = 'Appearance';
-  const anchorSec = makeMiniNode('div', { class: 'space-y-2' });
-  panel.appendChild(h2);
-  panel.appendChild(anchorSec);
-  dialog.appendChild(panel);
-  body.appendChild(dialog);
-  html.appendChild(head);
-  html.appendChild(body);
-
-  const prevDoc = globalThis.document;
-  const prevWin = globalThis.window;
-  const prevLs = globalThis.localStorage;
+test('#6 Dock About update-status sends { version, channel } & #8a Dock Workspace/AI/Appearance disable parent-child pairs properly', async () => {
+  const vm = await import('node:vm');
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
+  const { doc } = createSettingsMiniDom();
   const repoCalls = [];
-  const lsMap = new Map([['ag-prism:settings-open', '1']]);
-
-  globalThis.localStorage = {
-    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
-    setItem: (k, v) => lsMap.set(k, String(v)),
-    removeItem: (k) => lsMap.delete(k),
+  const patches = [];
+  const sb = { document: doc, console, setTimeout, clearTimeout };
+  sb.window = sb;
+  sb.globalThis = sb;
+  const vmCtx = vm.createContext(sb);
+  for (const f of [
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
+    'dock-tab-appearance.js', 'dock-tab-workspace.js', 'dock-tab-ai.js', 'dock-tab-system-about.js',
+  ]) {
+    vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
+  }
+  const br = sb.__agPrismDockBridges;
+  const st = {
+    lang: 'zh-CN',
+    version: '1.0.6',
+    config: {
+      palette: 'obsidian', lightPreset: 'crystal', accentTone: 'follow', cornerStyle: 'balanced',
+      ambientIntensity: '100', motionLevel: 'ultra', targetFps: '180', homeLayout: 'studio',
+      homeRipple: true, convRipple: 'off', logoInk: 'accent', language: 'zh-CN', hostLocalization: 'auto',
+      composerRestyle: true, placeholderStyle: 'studio', smoothCaret: true, contextMenu: true,
+      codeFont: 'default', codeLigatures: false, mascot: 'crab', sidebarRestyle: true, sidebarCompact: false,
+      thoughtTranslate: 'off', thoughtTrigger: 'preload', thoughtView: 'immersive', telemetryModule: 'auto',
+      effortSliderModule: 'auto', omniModule: 'on', linkTarget: 'builtin', sidebarStudio: 'off',
+      autoUpdate: 'off', updateChannel: 'beta',
+    },
   };
-  globalThis.document = {
-    documentElement: html,
-    head,
-    body,
-    createElement: (t) => makeMiniNode(t),
-    getElementById: (id) => html.querySelector(`#${id}`),
-    querySelector: (s) => html.querySelector(s),
-    querySelectorAll: (s) => html.querySelectorAll(s),
-  };
-  globalThis.window = {
-    __agPrismRepoBridge: (arg) => {
-      repoCalls.push(arg);
-      return Promise.resolve({
-        ok: true,
-        action: arg.action,
-        channel: arg.channel || 'stable',
-        hasUpdate: arg.channel === 'beta',
-        latestVersion: arg.channel === 'beta' ? '1.0.7-beta.1' : '1.0.6',
-        currentVersion: '1.0.6',
-      });
+  const ctx = {
+    doc, win: sb, lang: 'zh-CN', version: '1.0.6', uiKit: sb.__agPrismDockUiKit, bridges: br,
+    store: sb.__agPrismDockStore, el: br.createEl(doc), t: br.createTranslator(st, { doc, win: sb }),
+    state: st, toast: () => {}, showHumanError: () => {},
+    patchConfig: (p) => { patches.push(p); Object.assign(st.config, p); return Promise.resolve({ ok: true }); },
+    callRepo: async (action, payload) => {
+      repoCalls.push({ action, ...payload });
+      return { ok: true, action, channel: payload?.channel || 'stable', hasUpdate: payload?.channel === 'beta', latestVersion: '1.0.7-beta.1', currentVersion: '1.0.6' };
     },
   };
 
-  const state = {
-    palette: 'obsidian',
-    lightPreset: 'crystal',
-    accentTone: 'follow',
-    cornerStyle: 'balanced',
-    ambientIntensity: '100',
-    motionLevel: 'ultra',
-    targetFps: '180',
-    homeLayout: 'studio',
-    homeRipple: true,
-    convRipple: 'off',
-    logoInk: 'accent',
-    language: 'zh-CN',
-    hostLocalization: 'auto',
-    composerRestyle: true,
-    placeholderStyle: 'studio',
-    smoothCaret: true,
-    contextMenu: true,
-    codeFont: 'default',
-    codeLigatures: false,
-    mascot: 'crab',
-    sidebarRestyle: true,
-    sidebarCompact: false,
-    thoughtTranslate: 'off',
-    thoughtTrigger: 'preload',
-    thoughtView: 'immersive',
-    telemetryModule: 'auto',
-    effortSliderModule: 'auto',
-    omniModule: 'on',
-    linkTarget: 'builtin',
-    sidebarStudio: 'off',
-    autoUpdate: 'off',
-    updateChannel: 'stable',
-  };
+  // #6: Dock System About renders and immediately triggers update-status with { version, channel }
+  const aboutHost = doc.createElement('div');
+  sb.__agPrismDockSystemAbout.renderAbout(aboutHost, ctx);
+  assert.ok(repoCalls.some((c) => c.action === 'update-status' && c.channel === 'beta' && c.version === '1.0.6'));
 
-  const mountOrSync = () => {
-    settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.6',
-      lazyFold: false,
-      getLang: () => state.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => state[k],
-      isSettingButtonMatch: (k, valJson, cur) => JSON.parse(valJson) === cur,
-      saveSetting: (k, v) => { state[k] = v; },
-      saveSettingsBatch: (p) => { Object.assign(state, p); },
-      getThoughtTranslateMode: () => state.thoughtTranslate,
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: null,
-      runGuardedMut: (fn) => fn(),
-    });
-  };
+  // #8a: Dock Workspace disables placeholderStyle/sidebarCompact/linkTarget when parents are off
+  st.config.composerRestyle = false;
+  st.config.sidebarRestyle = false;
+  st.config.omniModule = 'off';
+  const wsHost = doc.createElement('div');
+  sb.__agPrismDockModules.workspace.render(wsHost, ctx);
+  assert.equal(wsHost.querySelector('[data-prism-key="placeholderStyle"]')?.classList.contains('is-disabled'), true);
+  assert.equal(wsHost.querySelector('[data-ws-subparams="sidebarRestyle"]')?.getAttribute('data-collapsed'), '1');
+  assert.equal(wsHost.querySelector('[data-prism-key="sidebarNavFold"]')?.classList.contains('is-disabled'), true);
+  assert.equal(wsHost.querySelector('[data-ws-subparams="omniModule"]')?.getAttribute('data-collapsed'), '1');
 
-  try {
-    mountOrSync();
-    const sec = html.querySelector(`#${settingsPanel.SETTINGS_SEC_ID}`);
-    assert.ok(sec);
-
-    const rowOf = (k) => sec.querySelector(`[data-ag-cs-row="${k}"]`);
-    const btnOf = (k, v) =>
-      sec.querySelectorAll(`button[data-ag-cs-key="${k}"]`).find((b) => b.getAttribute('data-ag-cs-val') === JSON.stringify(v));
-
-    // #6: clicking updateChannel=beta immediately invokes update-status with { version: '1.0.6', channel: 'beta' } (0ms delay!)
-    const callsBefore = repoCalls.length;
-    btnOf('updateChannel', 'beta').click();
-    assert.equal(repoCalls.length, callsBefore + 1, 'updateChannel click must invoke update-status synchronously without 40ms setTimeout');
-    assert.equal(repoCalls[repoCalls.length - 1].action, 'update-status');
-    assert.equal(repoCalls[repoCalls.length - 1].channel, 'beta');
-    assert.equal(repoCalls[repoCalls.length - 1].version, '1.0.6');
-    await Promise.resolve();
-    await Promise.resolve();
-    const badge = sec.querySelector('[data-ag-cs-update-badge]');
-    assert.equal(badge.hidden, false, 'Beta update response must immediately light up update badge');
-
-    // #8a: initial state has thoughtTranslate='off' -> thoughtTrigger & thoughtView already dimmed
-    for (const k of ['thoughtTrigger', 'thoughtView']) {
-      assert.equal(rowOf(k).style.opacity, '0.55', `${k} must dim when thoughtTranslate=off`);
-      assert.equal(rowOf(k).getAttribute('data-ag-cs-dimmed'), '1');
-    }
-    btnOf('thoughtTranslate', 'machine').click();
-    for (const k of ['thoughtTrigger', 'thoughtView']) {
-      assert.equal(rowOf(k).style.opacity, '', `${k} must restore when thoughtTranslate=machine`);
-      assert.equal(rowOf(k).hasAttribute('data-ag-cs-dimmed'), false);
-    }
-
-    // composerRestyle=false -> placeholderStyle dims
-    btnOf('composerRestyle', false).click();
-    assert.equal(rowOf('placeholderStyle').style.opacity, '0.55');
-    assert.equal(rowOf('placeholderStyle').getAttribute('data-ag-cs-dimmed'), '1');
-    btnOf('composerRestyle', true).click();
-    assert.equal(rowOf('placeholderStyle').style.opacity, '');
-    assert.equal(rowOf('placeholderStyle').hasAttribute('data-ag-cs-dimmed'), false);
-
-    // sidebarRestyle=false -> sidebarCompact dims
-    btnOf('sidebarRestyle', false).click();
-    assert.equal(rowOf('sidebarCompact').style.opacity, '0.55');
-    assert.equal(rowOf('sidebarCompact').getAttribute('data-ag-cs-dimmed'), '1');
-    btnOf('sidebarRestyle', true).click();
-    assert.equal(rowOf('sidebarCompact').style.opacity, '');
-    assert.equal(rowOf('sidebarCompact').hasAttribute('data-ag-cs-dimmed'), false);
-
-    // homeLayout=off -> homeRipple dims, while convRipple stays active (not dimmed)
-    btnOf('homeLayout', 'off').click();
-    assert.equal(rowOf('homeRipple').style.opacity, '0.55');
-    assert.equal(rowOf('homeRipple').getAttribute('data-ag-cs-dimmed'), '1');
-    assert.equal(rowOf('convRipple').style.opacity, '');
-    assert.equal(rowOf('convRipple').hasAttribute('data-ag-cs-dimmed'), false);
-    btnOf('homeLayout', 'studio').click();
-    assert.equal(rowOf('homeRipple').style.opacity, '');
-    assert.equal(rowOf('homeRipple').hasAttribute('data-ag-cs-dimmed'), false);
-
-    // motionLevel=off -> both homeRipple and convRipple dim together; restoring motionLevel restores both
-    btnOf('motionLevel', 'off').click();
-    assert.equal(rowOf('homeRipple').style.opacity, '0.55');
-    assert.equal(rowOf('homeRipple').getAttribute('data-ag-cs-dimmed'), '1');
-    assert.equal(rowOf('convRipple').style.opacity, '0.55');
-    assert.equal(rowOf('convRipple').getAttribute('data-ag-cs-dimmed'), '1');
-    btnOf('motionLevel', 'ultra').click();
-    assert.equal(rowOf('homeRipple').style.opacity, '');
-    assert.equal(rowOf('homeRipple').hasAttribute('data-ag-cs-dimmed'), false);
-    assert.equal(rowOf('convRipple').style.opacity, '');
-    assert.equal(rowOf('convRipple').hasAttribute('data-ag-cs-dimmed'), false);
-
-    // convRipple 4-tier segmented control sits adjacent right after homeRipple and updates state.convRipple cleanly
-    const hrRow = rowOf('homeRipple');
-    const crRow = rowOf('convRipple');
-    const sibs = hrRow.parentElement.children;
-    assert.equal(sibs.indexOf(crRow), sibs.indexOf(hrRow) + 1);
-    const crBtns = crRow.querySelectorAll('button[data-ag-cs-key="convRipple"]');
-    assert.deepEqual(
-      crBtns.map((b) => b.getAttribute('data-ag-cs-val')),
-      ['"off"', '"subtle"', '"medium"', '"full"']
-    );
-    assert.equal(crBtns[0].parentElement.hasAttribute('data-ui-kind'), false, '4-tier convRipple must render as segmented group, not switch');
-    for (const tier of ['subtle', 'medium', 'full', 'off']) {
-      btnOf('convRipple', tier).click();
-      assert.equal(state.convRipple, tier);
-      assert.equal(btnOf('convRipple', tier).getAttribute('aria-pressed'), 'true');
-    }
-
-    // omniModule=off -> linkTarget dims
-    btnOf('omniModule', 'off').click();
-    assert.equal(rowOf('linkTarget').style.opacity, '0.55');
-    assert.equal(rowOf('linkTarget').getAttribute('data-ag-cs-dimmed'), '1');
-    btnOf('omniModule', 'on').click();
-    assert.equal(rowOf('linkTarget').style.opacity, '');
-    assert.equal(rowOf('linkTarget').hasAttribute('data-ag-cs-dimmed'), false);
-  } finally {
-    globalThis.document = prevDoc;
-    globalThis.window = prevWin;
-    globalThis.localStorage = prevLs;
-  }
+  // Appearance renders 4-tier convRipple segmented control & override hints when homeLayout=off / motionLevel=off
+  st.config.homeLayout = 'off';
+  st.config.motionLevel = 'off';
+  const appHost = doc.createElement('div');
+  sb.__agPrismDockModules.appearance.render(appHost, ctx);
+  const crRow = appHost.querySelector('[data-prism-control="convRipple"]');
+  assert.ok(crRow);
+  const crBtns = crRow.querySelectorAll('.seg-btn');
+  assert.deepEqual(Array.from(crBtns).map((b) => b.getAttribute('data-value')), ['off', 'subtle', 'medium', 'full']);
+  assert.ok(appHost.querySelector('[data-prism-control="homeRipple"]')?.querySelector('[data-override-hint="1"]'));
 });
 
 test('CSS hygiene, dual-split :not([data-split-overlaid]), dead brand SVG CSS removal, 8-locale setTargetFpsDesc & Channel 1 < 550,000 B', () => {

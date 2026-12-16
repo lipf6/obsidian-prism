@@ -32,6 +32,8 @@ function normalizeLangIdNode(rawLang, fallback = 'en') {
   if (raw === 'fr' || raw.startsWith('fr-') || raw === 'french') return 'fr';
   if (raw === 'de' || raw.startsWith('de-') || raw === 'german') return 'de';
   if (raw === 'tr' || raw.startsWith('tr-') || raw === 'turkish' || raw === 'türkçe' || raw === 'turkce') return 'tr';
+  if (raw === 'vi' || raw.startsWith('vi-') || raw === 'vietnamese' || raw === 'tiếng việt' || raw === 'tieng viet') return 'vi';
+  if (raw === 'pt' || raw.startsWith('pt-') || raw === 'portuguese' || raw === 'português' || raw === 'portugues') return 'pt-BR';
   if (raw === 'yue' || raw.startsWith('yue-') || raw === 'zh-yue' || raw.includes('cantonese')) return 'zh-CN';
   if (raw === 'zh-tw' || raw === 'zh-hk' || raw.startsWith('zh-hk-') || raw === 'zh-mo' || raw === 'zh-hant' || raw.startsWith('zh-hant-') || raw === 'tw' || raw === 'hant') return 'zh-TW';
   if (raw === 'zh' || raw === 'zh-cn' || raw === 'zh-hans' || raw.startsWith('zh-')) return 'zh-CN';
@@ -135,11 +137,14 @@ function createCh1Templates({
     const locPath = path.join(rootDir, 'i18n-locales.js');
     if (!fs.existsSync(locPath)) return null;
     try {
-      const sig = getFileSig(locPath);
+      const packPaths = ['i18n-tr-locale.js', 'i18n-vi-locale.js', 'i18n-pt-br-locale.js'].map((f) => path.join(rootDir, 'src', 'runtime', f));
+      const sig = [locPath, ...packPaths].map((p) => (fs.existsSync(p) ? getFileSig(p) : 'none')).join('|');
       if (_localesFreshCache.sig === sig && _localesFreshCache.mod) {
         return _localesFreshCache.mod;
       }
-      try { delete require.cache[require.resolve(locPath)]; } catch {}
+      for (const p of [locPath, ...packPaths]) {
+        try { delete require.cache[require.resolve(p)]; } catch {}
+      }
       const mod = require(locPath);
       _localesFreshCache = { sig, mod };
       return mod;
@@ -197,7 +202,7 @@ function createCh1Templates({
           const m = e?.hostLocalization, l = e?.language, hi = W.__agPrismHostI18n;
           const navL = String((typeof navigator !== 'undefined' && (navigator.languages?.[0] || navigator.language)) || '').trim();
           if (m === 'off' || m === 'on') hi?.setMode?.(m);
-          else if ((l && l !== 'zh-CN' && l !== 'tr' && l !== 'auto') || ((!l || l === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|tr(?:$|-))/i.test(navL))) hi?.destroy?.();
+          else if ((l && l !== 'zh-CN' && l !== 'zh-TW' && l !== 'tr' && l !== 'vi' && l !== 'pt-BR' && l !== 'auto') || ((!l || l === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg|tw|hk|mo|hant)(?:-|$))|(?:tr|vi|pt)(?:$|-))/i.test(navL))) hi?.destroy?.();
           else hi?.setMode?.('auto');
         });
         if (off(e?.mascot)) {
@@ -265,6 +270,18 @@ function createCh1Templates({
       const T = (x) => { try { return x(); } catch {} }, p = (s) => s.split(','), j = (s, h) => p(s).map(h);
       const g = (i) => D.getElementById?.(i), Q = (s) => D.querySelectorAll?.(s) || [], q = (s) => T(() => D.querySelector(s));
       const V = ${JSON.stringify(pluginVersion)}, I = ${JSON.stringify(STYLE_ID)}, L = ${JSON.stringify(LEGACY_STYLE_ID)}, U = 'Sidecar daemon offline';
+      if (!G.__agStGfm && T(() => W.top == W)) {
+        const k = 'remark-gfm', Z = Object, d = T(() => Z.getOwnPropertyDescriptor(G, k)), w = (v) => {
+          const o = O(v) && f(v.default) && !v.default.__agSt && v.default;
+          if (!o) return v;
+          const n = function (x, ...r) { return o.call(this, x?.singleTilde != null ? x : { ...x, singleTilde: !1 }, ...r); };
+          n.__agSt = 1;
+          return { ...v, __esModule: !0, default: n };
+        };
+        let c = d ? w(d.get ? T(() => d.get.call(G)) : d.value) : void 0;
+        if (!d || d.configurable) T(() => Z.defineProperty(G, k, { configurable: !0, enumerable: !0, get: () => c, set: (v) => { const b = !c && !d; c = w(v); if (b && c?.default?.__agSt) G.__agStGfm = 2; } }));
+        G.__agStGfm = 1;
+      }
       const X = (s) => {
         if (!S(s) || !s.includes(':is(')) return s;
         try {
@@ -386,7 +403,7 @@ function createCh1Templates({
           const k = '__agPrismRepoCall', t = 'status', c = R(k, 8, () => F({ timeout: !0, noRemote: !0, hasRemote: !1 }));
           const n = (v) => {
             const o = S(v) ? { action: v } : O(v) ? { ...v } : { action: t }, a = o.action || t;
-            return f(W[k]) ? c.s((i) => ({ id: i, action: a, input: o }), 16000).then((r) => (r && !r.action ? { ...r, action: a } : r)) : P(F({ offline: !0, action: a, isGitRepo: !1, noRemote: !0, hasRemote: !1, branch: 'local', commit: V, shortHash: V, remoteUrl: '', hasUpdates: !1, upToDate: !0, updated: !1, message: U }));
+            return f(W[k]) ? c.s((i) => ({ id: i, action: a, input: o }), a == 'apply-update' ? 125000 : a == 'check-update' ? 45000 : 16000).then((r) => (r && !r.action ? { ...r, action: a } : r)) : P(F({ offline: !0, action: a, isGitRepo: !1, noRemote: !0, hasRemote: !1, branch: 'local', commit: V, shortHash: V, remoteUrl: '', hasUpdates: !1, upToDate: !0, updated: !1, message: U }));
           };
           const l = () => n({ action: 'pull' });
           Object.assign(n, c.b, { call: n, request: n, status: () => n({ action: t }), pull: l, sync: l });
@@ -435,7 +452,7 @@ function createCh1Templates({
       };
       const m = (e) => {
         T(() => W.__agPrismRippleWorker?.disposeAll?.());
-        j('__agPrismTelemetry,__agPrismEffortSlider,__agPrismThought,__agPrismOmni,__agPrismContextMenu' + (e ? ',' + e : ''), (k) => T(() => W[k]?.destroy?.()));
+        j('__agPrismTelemetry,__agPrismEffortSlider,__agPrismThought,__agPrismOmni,__agPrismContextMenu,__agPrismStGuard' + (e ? ',' + e : ''), (k) => T(() => W[k]?.destroy?.()));
       };
       const s = () => {
         m('__agPrism,__agPrismInlineDiff,__agPrismHostI18n,__agPrismPeriodicStub,__agPrismPeriodicPicker,__agPrismProjectPartitions,__agPrismCssMgr');
@@ -446,8 +463,8 @@ function createCh1Templates({
           Q('[data-testid="prism-thought-ai-config"],[data-testid="prism-thought-general-config"],.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-cs-inline-diff-box,.ag-cs-diff-ctx-menu,.ag-pp-hold-ring,.ag-pp-mini-keycap').forEach((n) => n.remove());
         });
         j('Repo,Thought,Usage,Omni', (x) => T(() => W['__agPrism' + x + 'Bridge']?.dispose?.()));
-        [I, L, ...j('settings-v101,studio-v101,omni,inline-diff,periodic-stub,periodic-picker', (x) => 'ag-prism-' + x + '-css')].map((i) => T(() => g(i)?.remove()));
-        [...j('CssMgr,PeriodicStub,PeriodicStubFactory,Thought,ThoughtSettingsUi,InlineDiff,InlineDiffFactory,InlineDiffResolve,Omni,ContextMenu', (x) => '__agPrism' + x), ...j('PeriodicPendingOpen,PeriodicFullLoaded,PeriodicStubHash,Prism,ClaudeStyle,B91', (x) => '__ag' + x)].map((k) => { delete W[k]; delete G[k]; });
+        [I, L, ...j('st,settings-v101,studio-v101,omni,inline-diff,periodic-stub,periodic-picker', (x) => 'ag-prism-' + x + '-css')].map((i) => T(() => g(i)?.remove()));
+        [...j('CssMgr,StGuard,PeriodicStub,PeriodicStubFactory,Thought,ThoughtSettingsUi,InlineDiff,InlineDiffFactory,InlineDiffResolve,Omni,ContextMenu', (x) => '__agPrism' + x), ...j('PeriodicPendingOpen,PeriodicFullLoaded,PeriodicStubHash,Prism,ClaudeStyle,B91', (x) => '__ag' + x)].map((k) => { delete W[k]; delete G[k]; });
         j(',Factory,Ui,Host', (x) => { const k = '__agPrismProjectPartitions' + x; delete W[k]; delete G[k]; });
       };
       const r = () => String(D.readyState || '');
@@ -492,6 +509,7 @@ function createCh1Templates({
           J(z);
           const c = (f(z?.getState) ? z.getState()?.cfg : null) || b;
           T(() => M()?.sync?.());
+          T(() => G.__agPrismStGuard?.start?.(D));
           const x = W.__agPrismOmni;
           T(() => (c?.omniModule == 'off' ? x?.destroy?.() : x?.sync?.(c, W.__agPrismOmniServerMeta || null)));
           a.hasAttribute('data-ag-prism') || a.setAttribute('data-ag-prism', V);

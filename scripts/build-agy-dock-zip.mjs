@@ -434,43 +434,11 @@ export function createManagedUpdateServiceSource(version = '1.0.8') {
  * 并在前端桥接调用处短路拦截更新与卸载动作，同时保留对话库体检归档、致谢与协议信息。
  */
 export function adaptSettingsPanelForAgyDock(sourceText) {
-  let text = String(sourceText || '');
-
-  // 1. 前端 invokePrismRepoAction 短路拦截托管禁止动作（保留 storage-* / gomemlimit-* 等工具能力）
-  text = text.replace(
-    /const\s+invokePrismRepoAction\s*=\s*\(([^)]*)\)\s*=>\s*\{/,
-    "const invokePrismRepoAction = ($1) => {\n    if (action === 'uninstall' || action === 'check-update' || action === 'apply-update' || action === 'update-status' || action === 'pull' || action === 'sync' || action === 'status') return Promise.resolve({ ok: action === 'update-status' || action === 'status', action, managedBy: 'agy-dock', isGitRepo: false, hasRemote: false, noRemote: true, hasUpdate: false, hasUpdates: false });"
-  );
-
-  // 2. 不向 aboutBox 挂载 Git 同步行、检查更新行、自动更新/通道卡片与一键卸载行
-  text = text.replace(
-    /ap\(aboutBox,\s*ap\(mkEl\('div',\s*'ag-cs-about-repo-row'\),\s*repoInfo,\s*syncBtn\)\);/g,
-    '/* managed by AGY Dock: git sync hidden */'
-  );
-  text = text.replace(
-    /ap\(aboutBox,\s*ap\(updRow,\s*ap\(mkEl\('div',\s*'ag-cs-about-repo-info'\),\s*updChip,\s*updLinkSlot\),\s*ap\(mkEl\('div',\s*'ag-cs-thought-btn-group'\),\s*checkUpdBtn,\s*applyUpdBtn\)\)\);/g,
-    '/* managed by AGY Dock: built-in updater hidden */'
-  );
-  text = text.replace(
-    /ap\(aboutBox,\s*updNote,\s*ap\(mkEl\('div',\s*CARD_CLS\),\s*buildRow\(rowDefs\.autoUpdate\),\s*buildRow\(rowDefs\.updateChannel\)\)\);/g,
-    '/* managed by AGY Dock: autoUpdate & updateChannel hidden */'
-  );
-  text = text.replace(
-    /ap\(aboutBox,\s*ap\(mkEl\('div',\s*'ag-cs-about-repo-row'\),\s*ap\(mkEl\('div',\s*'ag-cs-about-repo-info'\),\s*uChip\),\s*uBtn\)\);/g,
-    '/* managed by AGY Dock: built-in uninstall button hidden */'
-  );
-  text = text.replace(
-    /ap\(\s*aboutBox,\s*ap\(\s*uBox,[\s\S]*?\),\s*(mkEl\('p',\s*'ag-cs-about-disclaimer'[\s\S]*?\))\s*\);/,
-    'ap(aboutBox, $1);'
-  );
-
-  // 3. 静默探测仅保留 storage 体检，不发起 git repo status 探测
-  text = text.replace(
-    /void\s+invokePrismRepoAction\('status',\s*version\)\.then\(\(st\)\s*=>\s*st\s*&&\s*applyRepoStatusView\(st,\s*false\)\);/g,
-    '/* managed by AGY Dock: repo status probe skipped */'
-  );
-
-  return text;
+  const text = String(sourceText || '');
+  if (!text.trim()) return '';
+  // Wave 0b 轻量引导桥已清退内置自更新/卸载与 Git 同步面板，加注 AGY Dock 托管标记透传
+  if (text.includes('managed by agy-dock')) return text;
+  return `/* managed by agy-dock */\n${text}`;
 }
 
 export const AGY_DOCK_MANAGED_HIDE_CSS =

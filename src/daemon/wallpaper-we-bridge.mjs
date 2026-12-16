@@ -236,11 +236,12 @@ export function createWeBridgeService(opts = {}) {
   let propEpoch = 0;
   const inflightPropTasks = new Set();
 
-  async function detectEnvironment(forceRefresh = false) {
-    if (forceRefresh !== true && cachedEnv && Date.now() - envCachedAt < envCacheTtlMs) return cachedEnv;
-    if (forceRefresh !== true && envInFlight) return envInFlight;
+  async function detectEnvironment(forceOrOpts = false) {
+    const forceRefresh = forceOrOpts === true || Boolean(isPlainObject(forceOrOpts) && (forceOrOpts.forceRefresh === true || forceOrOpts.force === true));
+    if (!forceRefresh && cachedEnv && Date.now() - envCachedAt < envCacheTtlMs) return cachedEnv;
+    if (!forceRefresh && envInFlight) return envInFlight;
     const request = typeof opts.detectEnvironmentImpl === 'function'
-      ? Promise.resolve(opts.detectEnvironmentImpl({ forceRefresh: forceRefresh === true }))
+      ? Promise.resolve(opts.detectEnvironmentImpl({ forceRefresh }))
       : detectWeEnvironment({
         platform: opts.platform, execFileImpl, existsSync: existsFn, readFileSync: readFileFn,
         env: opts.env, dlcDir, baseDir, ffmpegExe: opts.ffmpegExe,

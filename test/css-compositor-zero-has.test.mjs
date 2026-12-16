@@ -418,10 +418,21 @@ test('5. style.css .agy-overlay button sizing rule uses zero :has(), skips palet
     rawRuleLine.startsWith('&:not([data-ag-cs-palette="host"]) .agy-overlay:not('),
     '.agy-overlay item sizing rule must gate on &:not([data-ag-cs-palette="host"]) just like the overlay shell rule'
   );
+  const overlayNotMatch = rawRuleLine.match(/\.agy-overlay(?::not\([^)]+\))+/);
+  assert.ok(overlayNotMatch, 'style.css .agy-overlay rule must declare :not(...) exclusions');
+  const overlayNotChain = overlayNotMatch[0];
+  for (const requiredPopupId of [
+    '[data-testid="agy-context-popup"]',
+    '[data-testid="agy-subagent-popover"]',
+    '[data-testid="agy-stats-popup"]',
+    '[data-ag-ext-plugin="1"]',
+  ]) {
+    assert.ok(
+      new RegExp(`:not\\([^)]*${requiredPopupId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(overlayNotChain),
+      `style.css .agy-overlay :not(...) exclusion missing: ${requiredPopupId}`
+    );
+  }
   for (const requiredExcl of [
-    ':not([data-testid="agy-context-popup"])',
-    ':not([data-testid="agy-subagent-popover"])',
-    ':not([data-testid="agy-stats-popup"])',
     ':not([data-testid^="agy-subagent-ctx-"])',
     ':not([data-testid="agy-subagent-open-btn"])',
     ':not([role="switch"]):not([role="checkbox"],[aria-checked],[data-state],.rounded-full)',
@@ -435,8 +446,11 @@ test('5. style.css .agy-overlay button sizing rule uses zero :has(), skips palet
   assert.ok(flatMatch, 'flattened CSS must retain .agy-overlay sizing rule with agy-context-popup exclusion');
   const flatSel = flatMatch[0].slice(0, flatMatch[0].indexOf('{'));
   assert.ok(flatSel.includes('html[data-ag-cs-style]:not([data-ag-cs-palette="host"])'), 'flattened selector must keep :not([data-ag-cs-palette="host"])');
+  const flatOverlayNot = (flatSel.match(/\.agy-overlay(?::not\([^)]+\))+/) || [''])[0];
   assert.ok(
-    flatSel.includes(':not([data-testid="agy-context-popup"]):not([data-testid="agy-subagent-popover"]):not([data-testid="agy-stats-popup"])'),
+    /:not\([^)]*\[data-testid="agy-context-popup"\]/.test(flatOverlayNot) &&
+      /:not\([^)]*\[data-testid="agy-subagent-popover"\]/.test(flatOverlayNot) &&
+      /:not\([^)]*\[data-testid="agy-stats-popup"\]/.test(flatOverlayNot),
     'flattened selector must exempt all 3 agy-powertools popup containers'
   );
   assert.ok(
@@ -644,9 +658,12 @@ test('Wave P3-B: overview-panel frosted-glass GPU layer decoupling & Top expensi
   );
 
   // Prism mirror ::before must exclude overview shell so it never collides with the decoupled frosted-glass ::before layer
-  const mirrorLine = styleCss.split('\n').find((l) => l.includes('[data-ag-cs-prism-mirror="1"]:not([data-ag-cs-prism-cv="1"])')) || '';
+  const mirrorLine =
+    styleCss.split('\n').find((l) => l.includes('[data-ag-cs-prism-mirror="1"]:not([data-ag-cs-prism-cv="1"],')) || '';
   assert.ok(
-    mirrorLine.includes(':not([data-ag-cs-overview-shell="1"]):not(.animate-overview-panel)::before'),
+    mirrorLine.includes(
+      '[data-ag-cs-prism-mirror="1"]:not([data-ag-cs-prism-cv="1"],.agy-overlay,[data-testid="permissions-menu"],[data-ag-cs-overview-shell="1"],.animate-overview-panel)::before'
+    ),
     'prism mirror ::before fallback must exclude overview-shell and .animate-overview-panel'
   );
 
@@ -922,15 +939,15 @@ test('forked conversation scroll stage uses flex-column so .agy-scroll-bottom st
   );
 });
 
-test('Issue #373: conversation-view top 22px fade mask hides under palette="host" or data-astra-engine="on" with 0 :has()', () => {
+test('Issue #373: conversation-view top 22px fade mask hides under palette="host" or data-astra-engine="on" with palette="host" and 0 :has()', () => {
   const maskHideLine = styleCss.split('\n').find((l) => l.includes('[data-astra-engine="on"]')) || '';
   assert.ok(
-    maskHideLine.includes('&:is([data-ag-cs-palette="host"],[data-astra-engine="on"]) [data-testid="conversation-view"]::before{content:none!important;display:none!important}'),
-    'style.css must hide the 22px conversation-view::before gradient mask under palette="host" or data-astra-engine="on"'
+    maskHideLine.includes('&:is([data-ag-cs-palette="host"],[data-astra-engine="on"][data-ag-cs-palette="host"]) [data-testid="conversation-view"]::before{content:none!important;display:none!important}'),
+    'style.css must hide the 22px conversation-view::before gradient mask under palette="host" or data-astra-engine="on"[data-ag-cs-palette="host"]'
   );
   assert.equal(maskHideLine.includes(':has('), false, 'must use 0 :has()');
   assert.ok(
-    flatStyleCss.includes('html[data-ag-cs-style]:is([data-ag-cs-palette="host"],[data-astra-engine="on"]) [data-testid="conversation-view"]::before{content:none!important;display:none!important}'),
-    'flattened style.css must contain the top-mask hide rule for host palette and Ad Astra engine'
+    flatStyleCss.includes('html[data-ag-cs-style]:is([data-ag-cs-palette="host"],[data-astra-engine="on"][data-ag-cs-palette="host"]) [data-testid="conversation-view"]::before{content:none!important;display:none!important}'),
+    'flattened style.css must contain the top-mask hide rule for host palette and gated Ad Astra engine'
   );
 });

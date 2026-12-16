@@ -6,8 +6,7 @@ const DATE_FMT_CACHE = new Map();
 
 export function quotaModelFamily(value) {
   const s = String(value || '');
-  if (/(?:^|[^a-z])argon(?:$|[^a-z])/i.test(s)) return 'gemini-argon';
-  if (/gemini|neon|hydrogen|carbon|orchestrator/i.test(s)) return 'gemini';
+  if (/gemini|neon|hydrogen|carbon|argon|orchestrator|wtu/i.test(s)) return 'gemini';
   if (
     /claude|sonnet|opus|haiku|anthropic|gpt|openai/i.test(s) ||
     /(?:^|[^a-z0-9])o[134](?:$|[^a-z0-9])/i.test(s) ||
@@ -24,10 +23,6 @@ export function classifyQuotaGroupId(groups, model) {
   const kind = quotaModelFamily(model);
   const specific = kind && list.find((g) => quotaModelFamily(`${g.id} ${g.name || ''}`) === kind);
   if (specific) return specific.id;
-  if (kind === 'gemini-argon') {
-    const shared = list.find((g) => g.id === 'gemini' && quotaModelFamily(`${g.id} ${g.name || ''}`) === 'gemini');
-    if (shared) return shared.id;
-  }
   return kind ? null : list[0].id;
 }
 

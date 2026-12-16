@@ -81,15 +81,13 @@ test('2) Prism Dock light-mode tokens, layout & controls lift crystal/alabaster 
     assert.equal(/[^\x00-\x7F]/.test(css), false, `${name} must remain 100% ASCII`);
   }
 
-  // Crystal light porcelain ladder (recessed/rail L >= 0.92, readable sapphire accent L <= 0.48)
+  // Crystal light porcelain ladder bridged to --ag-prism-* tokens with Four Zeros monochrome baseline
   const lightHost = tokensCss.match(/:host\(\[data-theme="light"\]\)\s*\{([^}]*)\}/);
   assert.ok(lightHost, 'dock-tokens.css must define :host([data-theme="light"])');
-  const railL = Number((lightHost[1].match(/--rail-bg:\s*oklch\((0\.\d+)/) || [])[1]);
-  const recL = Number((lightHost[1].match(/--recessed:\s*oklch\((0\.\d+)/) || [])[1]);
-  const accL = Number((lightHost[1].match(/--accent:\s*oklch\((0\.\d+)/) || [])[1]);
-  assert.ok(railL >= 0.92, `light --rail-bg L=${railL} must be airy porcelain >= 0.92`);
-  assert.ok(recL >= 0.92, `light --recessed L=${recL} must be airy porcelain >= 0.92`);
-  assert.ok(accL > 0 && accL <= 0.48, `light --accent L=${accL} must stay readable <= 0.48`);
+  assert.ok(lightHost[1].includes('--dock-bg: var(--ag-prism-bg-elevated, #ffffffeb);'), 'light --dock-bg must bridge to --ag-prism-bg-elevated');
+  assert.ok(lightHost[1].includes('--group-bg: var(--ag-prism-bg-card, #ffffffe8);'), 'light --group-bg must bridge to --ag-prism-bg-card');
+  assert.ok(lightHost[1].includes('--accent: var(--ag-prism-accent, #2563eb);'), 'light --accent must bridge to readable #2563eb');
+  assert.ok(lightHost[1].includes('--sheen-opacity: 0.55;'), 'light top prism spine opacity must stay crisp at 0.55');
 
   // Alabaster warm paper accent parity
   assert.ok(
@@ -97,8 +95,8 @@ test('2) Prism Dock light-mode tokens, layout & controls lift crystal/alabaster 
     'dock-tokens.css must align alabaster follow accent to warm terracotta'
   );
 
-  // Light-only porcelain borders, active rail elevation, search focus ring, and crisp light switch thumb
-  assert.ok(layoutCss.includes(':host([data-theme="light"]) .dock-rail { border-left: 1px solid var(--hairline); }'));
+  // Neutral hairline borders, monochrome active rail, search focus ring, and crisp light switch thumb
+  assert.ok(layoutCss.includes('border-left: 1px solid var(--hairline);'));
   assert.ok(layoutCss.includes(':host([data-theme="light"]) .rail-btn.is-active { background: var(--seg-active-bg);'));
   assert.ok(layoutCss.includes(':host([data-theme="light"]) .dock-search-wrap:focus-within {'));
   assert.ok(layoutCss.includes(':host([data-theme="light"]) .dock-group,'));

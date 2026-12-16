@@ -181,7 +181,7 @@
         agxMix: cl(0.45 + (0.92 - agxKnee) * 1.4, 0.35, 0.88, 0.68),
         exposure: glExposure, actDim: 0, hitlGlow: 0,
         parallaxStrength: hasDepth && !isReducedMotion() && o.vibe !== 'static' ? 0.018 : 0,
-        opacity: 1, fit: o.fit === 'contain' ? 'contain' : 'cover', isLight: false,
+        opacity: 1, fit: o.fit === 'contain' ? 'contain' : 'cover', isLight: Boolean(o.prof && o.prof.isLight),
         reducedMotion: isReducedMotion(), maxDpr: readMaxDpr(),
         scrimRgb: (o.tokens && o.tokens.l0) || (o.prof && o.prof.scrimRgb) || [11, 11, 14],
         accentRgb: o.activeRimRgb || (o.prof && o.prof.accentRgb) || [91, 137, 214],

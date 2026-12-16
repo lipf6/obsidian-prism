@@ -273,7 +273,7 @@ function createDomEnv(initialTime = 1000) {
 
 test('Goal 1: Ch5 ag_prism_short_tr_cache_v1 持久化(<=300条/<=16KB)、命中绕过 deferIo/140ms 同步回填、ComfyUI 与 Spawned', async () => {
   const verbsSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'tool-step-verbs.js'), 'utf8');
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
 
   // 1) LocalStorage pre-seed + bounded <= 300 entries & <= 16KB UTF-8 + ComfyUI + Spawned
   const store = new Map();

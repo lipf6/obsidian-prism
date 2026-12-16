@@ -12,7 +12,8 @@ const CACHE=new Map(),ANIMS=new WeakMap(),ROOTS=new WeakMap(),CDS=new WeakMap(),
 const HOST_SEL='button, a, [role="button"], summary, [data-icon-host]';
 const ICON_HOST_SEL='[data-anim-icon], '+HOST_SEL;
 const THOUGHT_CLS_RE=/\b(ag-prism-thought-raw-toggle|ag-prism-thought-overlay)\b/;
-const BEZ='cubic-bezier(0.22, 1.25, 0.36, 1)',clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),isF=v=>typeof v==='function';
+const M=Math,mn=M.min,mx=M.max,ab=M.abs,O=Object,isA=Array.isArray,AF=Array.from;
+const BEZ='cubic-bezier(0.22, 1.25, 0.36, 1)',clamp=(v,a,b)=>mn(b,mx(a,v)),isF=v=>typeof v==='function';
 const gA=(e,k)=>e&&e.getAttribute?e.getAttribute(k):null,hA=(e,k)=>Boolean(e&&e.hasAttribute&&e.hasAttribute(k));
 const nowMs=()=>typeof performance!=='undefined'&&performance.now?performance.now():Date.now();
 let exclEpoch=1,rmFn=null,rmMql=null,linCssObj=null,linCssVal=true,NO_ICON_NEG=new WeakSet(),negBucket=-1;
@@ -68,31 +69,31 @@ const m=clamp(+((opts&&opts.mass)??(p&&p.mass)??1),.05,20);
 const v0=clamp(+((opts&&opts.velocity)??0),-50,50);
 const rD=clamp(+((opts&&opts.restDelta)??.001),.0001,.05);
 const rS=clamp(+((opts&&opts.restSpeed)??.001),.0001,.05);
-const n=Math.round(clamp(+((opts&&opts.sampleCount)??40),12,96));
+const n=M.round(clamp(+((opts&&opts.sampleCount)??40),12,96));
 const key=`${k}|${c}|${m}|${v0}|${rD}|${rS}|${n}`;
 if(CACHE.has(key))return CACHE.get(key);
 
-const w0=Math.sqrt(k/m),z=c/(2*Math.sqrt(k*m));
+const w0=M.sqrt(k/m),z=c/(2*M.sqrt(k*m));
 let pos,vel;
 if(z<1-1e-5){
-const wd=w0*Math.sqrt(1-z*z),b=(v0-z*w0)/wd;
-pos=t=>t<=0?0:1+Math.exp(-z*w0*t)*(-Math.cos(wd*t)+b*Math.sin(wd*t));
-vel=t=>{if(t<=0)return v0;const cv=Math.cos(wd*t),sv=Math.sin(wd*t);return Math.exp(-z*w0*t)*(-z*w0*(-cv+b*sv)+wd*sv+b*wd*cv);};
+const wd=w0*M.sqrt(1-z*z),b=(v0-z*w0)/wd;
+pos=t=>t<=0?0:1+M.exp(-z*w0*t)*(-M.cos(wd*t)+b*M.sin(wd*t));
+vel=t=>{if(t<=0)return v0;const cv=M.cos(wd*t),sv=M.sin(wd*t);return M.exp(-z*w0*t)*(-z*w0*(-cv+b*sv)+wd*sv+b*wd*cv);};
 }else if(z>1+1e-5){
-const g=w0*Math.sqrt(z*z-1),r1=-z*w0+g,r2=-z*w0-g,c1=(v0+r2)/(2*g),c2=-1-c1;
-pos=t=>t<=0?0:1+c1*Math.exp(r1*t)+c2*Math.exp(r2*t);
-vel=t=>t<=0?v0:c1*r1*Math.exp(r1*t)+c2*r2*Math.exp(r2*t);
+const g=w0*M.sqrt(z*z-1),r1=-z*w0+g,r2=-z*w0-g,c1=(v0+r2)/(2*g),c2=-1-c1;
+pos=t=>t<=0?0:1+c1*M.exp(r1*t)+c2*M.exp(r2*t);
+vel=t=>t<=0?v0:c1*r1*M.exp(r1*t)+c2*r2*M.exp(r2*t);
 }else{
 const b=v0-w0;
-pos=t=>t<=0?0:1+Math.exp(-w0*t)*(-1+b*t);
-vel=t=>t<=0?v0:Math.exp(-w0*t)*(-w0*(-1+b*t)+b);
+pos=t=>t<=0?0:1+M.exp(-w0*t)*(-1+b*t);
+vel=t=>t<=0?v0:M.exp(-w0*t)*(-w0*(-1+b*t)+b);
 }
 
 const dt=1/240;let endT=.08;
-for(let t=dt;t<=3.6;t+=dt)if(Math.abs(1-pos(t))>rD||Math.abs(vel(t))>rS)endT=t;
+for(let t=dt;t<=3.6;t+=dt)if(ab(1-pos(t))>rD||ab(vel(t))>rS)endT=t;
 const sec=clamp(endT+dt,.08,3.6),samples=new Array(n);
 samples[0]=0;for(let i=1;i<n-1;i++)samples[i]=+pos((i/(n-1))*sec).toFixed(4);samples[n-1]=1;
-const res=Object.freeze({easing:`linear(${samples.join(', ')})`,durationMs:Math.round(sec*1000),samples:Object.freeze(samples),solveAt:pos});
+const res=O.freeze({easing:`linear(${samples.join(', ')})`,durationMs:M.round(sec*1000),samples:O.freeze(samples),solveAt:pos});
 if(CACHE.size>=64)CACHE.delete(CACHE.keys().next().value);
 CACHE.set(key,res);return res;
 }
@@ -101,10 +102,10 @@ const noop=(durationMs=0,easing='linear')=>({animation:null,durationMs,easing,fi
 
 function commitFinal(el,kf){
 if(!el||!el.style||!kf)return;
-let last=Array.isArray(kf)?kf[kf.length-1]:null;
-if(!last&&typeof kf==='object'){last={};for(const [p,v] of Object.entries(kf))last[p]=Array.isArray(v)?v[v.length-1]:v;}
+let last=isA(kf)?kf[kf.length-1]:null;
+if(!last&&typeof kf==='object'){last={};for(const [p,v] of O.entries(kf))last[p]=isA(v)?v[v.length-1]:v;}
 if(!last)return;
-for(const [p,v] of Object.entries(last))if(p!=='offset'&&p!=='easing'&&p!=='composite'&&v!=null)try{el.style[p]=String(v);}catch(_){}
+for(const [p,v] of O.entries(last))if(p!=='offset'&&p!=='easing'&&p!=='composite'&&v!=null)try{el.style[p]=String(v);}catch(_){}
 }
 
 function spring(el,kf,opts={}){
@@ -121,15 +122,15 @@ if(opts.commitFinal!==false&&(fill==='forwards'||fill==='both'||opts.applyReduce
 return noop(0,'step-end');
 }
 const sub=tier==='subtle',solved=sub?null:springLinear(opts);
-const durationMs=sub?120:Number.isFinite(opts.durationMs)?Math.max(16,Math.round(opts.durationMs)):solved.durationMs;
+const durationMs=sub?120:Number.isFinite(opts.durationMs)?mx(16,M.round(opts.durationMs)):solved.durationMs;
 const easing=sub?'ease-out':hasLinearCss()?solved.easing:BEZ;
-const useKf=sub&&Array.isArray(kf)&&kf.length>2?[kf[0],kf[kf.length-1]]:kf;
-const delay=Math.max(0,+opts.delay||0);
+const useKf=sub&&isA(kf)&&kf.length>2?[kf[0],kf[kf.length-1]]:kf;
+const delay=mx(0,+opts.delay||0);
 if(!isF(el.animate)){if(fill==='forwards'||fill==='both')commitFinal(el,useKf);return noop(durationMs,easing);}
 let anim=null;
 try{anim=el.animate(useKf,{duration:durationMs,delay,easing,fill});}
 catch(_){
-try{anim=el.animate(useKf,{duration:Math.min(durationMs,360),delay,easing:sub?'ease-out':BEZ,fill});}
+try{anim=el.animate(useKf,{duration:mn(durationMs,360),delay,easing:sub?'ease-out':BEZ,fill});}
 catch(_e){if(fill==='forwards'||fill==='both')commitFinal(el,useKf);return noop(durationMs,easing);}
 }
 slots.set(slot,anim);
@@ -139,20 +140,20 @@ return {animation:anim,durationMs,easing,finished,cancel(){try{if(anim)anim.canc
 }
 
 function groupWrap(hs){
-Object.defineProperty(hs,'finished',{value:Promise.all(hs.map(h=>h.finished)),enumerable:false});
-Object.defineProperty(hs,'cancelAll',{value(){hs.forEach(h=>h.cancel());},enumerable:false});
+O.defineProperty(hs,'finished',{value:Promise.all(hs.map(h=>h.finished)),enumerable:false});
+O.defineProperty(hs,'cancelAll',{value(){hs.forEach(h=>h.cancel());},enumerable:false});
 return hs;
 }
 
 function stagger(els,kf,opts={}){
 let list=[];
-if(typeof els==='string'){const sc=opts.root||(typeof document!=='undefined'?document:null);if(sc&&sc.querySelectorAll)list=Array.from(sc.querySelectorAll(els));}
-else if(els)list=typeof els.length==='number'?Array.from(els).filter(Boolean):[els];
+if(typeof els==='string'){const sc=opts.root||(typeof document!=='undefined'?document:null);if(sc&&sc.querySelectorAll)list=AF(sc.querySelectorAll(els));}
+else if(els)list=typeof els.length==='number'?AF(els).filter(Boolean):[els];
 const tier=resolveTier(opts),rawS=clamp(+(opts.delayStep??opts.stepMs??28),0,400),rawM=clamp(+(opts.maxDelay??320),0,2000);
-const step=tier==='off'?0:tier==='subtle'?Math.min(rawS,16):rawS;
-const init=tier==='off'?0:Math.max(0,+(opts.initialDelay??0));
-const maxD=tier==='off'?0:tier==='subtle'?Math.min(rawM,96):rawM;
-return groupWrap(list.map((el,i)=>spring(el,isF(kf)?kf(el,i,list.length):kf,{stiffness:360,damping:28,...opts,delay:Math.min(maxD,init+i*step),slot:opts.slot||'stagger'})));
+const step=tier==='off'?0:tier==='subtle'?mn(rawS,16):rawS;
+const init=tier==='off'?0:mx(0,+(opts.initialDelay??0));
+const maxD=tier==='off'?0:tier==='subtle'?mn(rawM,96):rawM;
+return groupWrap(list.map((el,i)=>spring(el,isF(kf)?kf(el,i,list.length):kf,{stiffness:360,damping:28,...opts,delay:mn(maxD,init+i*step),slot:opts.slot||'stagger'})));
 }
 
 function toRect(r){
@@ -173,8 +174,8 @@ const from=toRect(fArg),to=next||toRect(tArg||tgt);
 if(!to||to.width<=0||to.height<=0)return noop();
 if(!from||from.width<=0||from.height<=0)return spring(tgt,[{opacity:0,transform:'scale(0.94)'},{opacity:1,transform:'scale(1)'}],{...SPRING_PRESETS.indicator,...ro,slot:'glide'});
 const dx=from.left-to.left,dy=from.top-to.top,sx=from.width/to.width,sy=from.height/to.height;
-const noSc=Math.abs(sx-1)<.025&&Math.abs(sy-1)<.025;
-if(Math.abs(dx)<.5&&Math.abs(dy)<.5&&noSc)return noop();
+const noSc=ab(sx-1)<.025&&ab(sy-1)<.025;
+if(ab(dx)<.5&&ab(dy)<.5&&noSc)return noop();
 const scOn=ro.scaleAxis!==false&&!noSc;
 const tf0=scOn?`translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`:`translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
 return spring(tgt,[{transform:tf0},{transform:'translate3d(0, 0, 0) scale(1, 1)'}],{...SPRING_PRESETS.indicator,...ro,transformOrigin:scOn?'0 0':'50% 50%',slot:'glide'});
@@ -184,13 +185,13 @@ function drawStroke(root,opts={}){
 if(!root)return groupWrap([]);
 const sel=opts.selector||'path, line, polyline, circle, ellipse',nodes=[];
 if(root.matches&&root.matches(sel))nodes.push(root);
-if(root.querySelectorAll)nodes.push(...Array.from(root.querySelectorAll(sel)));
-const tier=resolveTier(opts),rawS=clamp(+(opts.staggerMs??45),0,300),stepMs=tier==='subtle'?Math.min(rawS,20):rawS;
+if(root.querySelectorAll)nodes.push(...AF(root.querySelectorAll(sel)));
+const tier=resolveTier(opts),rawS=clamp(+(opts.staggerMs??45),0,300),stepMs=tier==='subtle'?mn(rawS,20):rawS;
 return groupWrap(nodes.map((node,i)=>{
 let len=28;
 if(isF(node.getTotalLength)){try{const m=node.getTotalLength();if(m>0)len=m;}catch(_){}}
 else if(node.getAttribute&&node.getAttribute('data-path-length'))len=+node.getAttribute('data-path-length')||28;
-const dash=`${Math.ceil(len+1)}`;
+const dash=`${M.ceil(len+1)}`;
 if(node.style){node.style.strokeDasharray=dash;node.style.strokeDashoffset=tier==='off'?'0':dash;if(tier==='off'&&opts.fadeIn!==false)node.style.opacity='1';}
 if(tier==='off')return noop(0,'step-end');
 return spring(node,[{strokeDashoffset:dash,opacity:opts.fadeIn===false?1:.35},{strokeDashoffset:'0',opacity:1}],{
@@ -234,7 +235,7 @@ const steps=(spec&&spec.states&&spec.states[state])||(spec&&state==='trigger'&&s
 [{keyframes:[{transform:'scale(1)'},{transform:'scale(1.12)'},{transform:'scale(1)'}],origin:'12px 12px'}];
 const handles=[];
 for(const s of steps){
-const nodes=s.part?(svgEl.querySelectorAll?Array.from(svgEl.querySelectorAll(s.part)):[]):[svgEl];
+const nodes=s.part?(svgEl.querySelectorAll?AF(svgEl.querySelectorAll(s.part)):[]):[svgEl];
 nodes.forEach((node,i)=>{
 if(s.drawStroke)handles.push(...drawStroke(node,{stiffness:s.stiffness??290,damping:s.damping??26,reducedMotion:opts.reducedMotion,motionTier:opts.motionTier}));
 if(s.keyframes)handles.push(spring(node,s.keyframes,{
@@ -324,5 +325,5 @@ const binding={root:r,trigger:triggerIcon,unbind(){r.removeEventListener('pointe
 ROOTS.set(r,binding);return binding;
 }
 
-return Object.freeze({SPRING_PRESETS,prefersReducedMotion,getMotionTier,springLinear,spring,stagger,glideIndicator,drawStroke,bindMicroInteractions,triggerIcon,isThoughtExcluded,invalidateExclusionCache});
+return O.freeze({SPRING_PRESETS,prefersReducedMotion,getMotionTier,springLinear,spring,stagger,glideIndicator,drawStroke,bindMicroInteractions,triggerIcon,isThoughtExcluded,invalidateExclusionCache});
 });

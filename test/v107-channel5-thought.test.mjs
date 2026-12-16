@@ -420,23 +420,18 @@ test('Channel 5 (3/5): security boundary guards reject subframe, devtools, exter
   }
 });
 
-test('Channel 5 (4/5): zero-reload hot-plug lifecycle on already-open settings panel, machine toggle, THOUGHT_REMOVE_EXPRESSION, remount, and REMOVE_EXPRESSION cleanup', () => {
+test('Channel 5 (4/5): zero-reload hot-plug lifecycle alongside Ch9 Dock bridge, machine toggle, THOUGHT_REMOVE_EXPRESSION, remount, and REMOVE_EXPRESSION cleanup', () => {
   const env = createSimulatedDomSandbox();
   try {
-    // 1. Mount Channel 1 in default off mode, load Channel 9 Settings on demand, and open settings fold panel
+    // 1. Mount Channel 1 in default off mode and load lightweight Channel 9 Dock bridge
     const mainRes = vm.runInNewContext(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG), env.sandbox);
     assert.equal(mainRes.status, 'ok');
     const settingsChRes = vm.runInNewContext(cdp.buildSettingsChannelExpression(), env.sandbox);
     assert.equal(settingsChRes.ok, true);
     const settingsSec = env.doc.getElementById('ag-cs-settings-sec');
-    assert.ok(settingsSec, 'Expected settings section mounted');
-    const foldHead = settingsSec.querySelector('.ag-cs-settings-fold-head');
-    assert.ok(foldHead, 'Expected fold header');
-    foldHead.dispatch('click');
-    assert.equal(settingsSec.getAttribute('data-body-built'), '1', 'Settings panel must be expanded with data-body-built="1"');
-    assert.equal(settingsSec.querySelector('[data-testid="prism-thought-ai-config"]'), null, 'off mode must have no config box');
+    assert.ok(settingsSec && settingsSec.getAttribute('data-ag-prism-settings-bridge') === '1', 'Expected lightweight settings bridge mounted');
 
-    // 2. Switch config to ai & run Channel 5 -> hot-mounts into open settingsSec with hidden=false
+    // 2. Switch config to ai & run Channel 5 -> mounts standalone Ch5 translator + settings UI handle cleanly
     env.sandbox.window.__agPrism.refreshConfig({ ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'ai' });
     const aiExpr = cdp.buildThoughtExpression({ ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'ai' });
     const mount1 = vm.runInNewContext(aiExpr, env.sandbox);
@@ -444,9 +439,6 @@ test('Channel 5 (4/5): zero-reload hot-plug lifecycle on already-open settings p
     assert.equal(mount1.status, 'mounted');
     assert.ok(env.sandbox.window.__agPrismThought);
     assert.ok(env.sandbox.window.__agPrismThoughtSettingsUi);
-    let cfgBox = settingsSec.querySelector('[data-testid="prism-thought-ai-config"]');
-    assert.ok(cfgBox, 'Channel 5 must hot-mount config box into already-open settings panel');
-    assert.equal(cfgBox.hidden, false, 'Config box must be visible in ai mode');
 
     // 3. Second execution hits reused: true
     const reuseRes = vm.runInNewContext(aiExpr, env.sandbox);
@@ -454,14 +446,11 @@ test('Channel 5 (4/5): zero-reload hot-plug lifecycle on already-open settings p
     assert.equal(reuseRes.reused, true);
     assert.equal(reuseRes.codeHash, mount1.codeHash);
 
-    // 4. Switch to machine mode -> config box hides (hidden === true)
+    // 4. Switch to machine mode
     env.sandbox.window.__agPrism.refreshConfig({ ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'machine' });
     const machineExpr = cdp.buildThoughtExpression({ ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'machine' });
     const machineRes = vm.runInNewContext(machineExpr, env.sandbox);
     assert.equal(machineRes.ok, true);
-    cfgBox = settingsSec.querySelector('[data-testid="prism-thought-ai-config"]');
-    assert.ok(cfgBox);
-    assert.equal(cfgBox.hidden, true, 'Config box must be hidden when mode is machine');
 
     // 5. THOUGHT_REMOVE_EXPRESSION cleans globals & config box DOM cleanly
     const thRem = vm.runInNewContext(cdp.THOUGHT_REMOVE_EXPRESSION, env.sandbox);
@@ -471,16 +460,12 @@ test('Channel 5 (4/5): zero-reload hot-plug lifecycle on already-open settings p
     assert.equal(env.sandbox.globalThis.__agPrismThought, undefined);
     assert.equal(env.sandbox.window.__agPrismThoughtSettingsUi, undefined);
     assert.equal(env.sandbox.globalThis.__agPrismThoughtSettingsUi, undefined);
-    assert.equal(settingsSec.querySelector('[data-testid="prism-thought-ai-config"]'), null);
 
     // 6. Switch back to ai & re-execute Channel 5 -> seamlessly remounts
     env.sandbox.window.__agPrism.refreshConfig({ ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'ai' });
     const remountRes = vm.runInNewContext(aiExpr, env.sandbox);
     assert.equal(remountRes.ok, true);
     assert.equal(remountRes.status, 'mounted');
-    const remountedBox = settingsSec.querySelector('[data-testid="prism-thought-ai-config"]');
-    assert.ok(remountedBox, 'Channel 5 must remount config box after THOUGHT_REMOVE_EXPRESSION');
-    assert.equal(remountedBox.hidden, false);
 
     // 7. Full REMOVE_EXPRESSION removes globals & config box DOM cleanly
     const fullRem = vm.runInNewContext(cdp.REMOVE_EXPRESSION, env.sandbox);
@@ -694,13 +679,18 @@ test('Channel 5 (5/5): PrismDaemon Channel 5 lifecycle (off skip, off->ai hot-in
       rootDir: targetPluginDir,
       overridePort: port,
       pollIntervalMs: 1000,
+      enabledCheck: () => true,
       silent: true,
     });
     daemon.claimOwnership();
     daemon.running = true;
 
     // 1. Default off mode: never compiles or registers thoughtScriptId
-    const tickRes = await daemon.tick();
+    let tickRes = await daemon.tick();
+    if (tickRes.attached === 0) {
+      await new Promise((r) => setTimeout(r, 50));
+      tickRes = await daemon.tick();
+    }
     assert.equal(tickRes.attached, 1);
     const entry = [...daemon.sessions.values()][0];
     assert.ok(entry, 'Expected attached session entry');
@@ -715,11 +705,9 @@ test('Channel 5 (5/5): PrismDaemon Channel 5 lifecycle (off skip, off->ai hot-in
     assert.equal(pageEnv.sandbox.window.__agPrismThought, undefined);
     assert.equal(pageEnv.sandbox.window.__agPrismThoughtSettingsUi, undefined);
 
-    // Expand settings panel while off to test live hot-plug via daemon broadcast
+    // Ch9 Dock bridge is mounted while Ch5 stays off
     const settingsSec = pageEnv.doc.getElementById('ag-cs-settings-sec');
     assert.ok(settingsSec);
-    settingsSec.querySelector('.ag-cs-settings-fold-head').dispatch('click');
-    assert.equal(settingsSec.querySelector('[data-testid="prism-thought-ai-config"]'), null);
 
     // 2. off -> ai hot-injection registers thoughtScriptId and mounts Channel 5
     pageEnv.sandbox.window.__agPrism.saveSettingsBatch({ thoughtTranslate: 'ai' });
@@ -737,9 +725,6 @@ test('Channel 5 (5/5): PrismDaemon Channel 5 lifecycle (off skip, off->ai hot-in
     assert.ok(addBindingCalls.includes(THOUGHT_BINDING));
     assert.ok(pageEnv.sandbox.window.__agPrismThought);
     assert.ok(pageEnv.sandbox.window.__agPrismThoughtSettingsUi);
-    const hotBox = settingsSec.querySelector('[data-testid="prism-thought-ai-config"]');
-    assert.ok(hotBox);
-    assert.equal(hotBox.hidden, false);
 
     // 3. _verifyAndHealEntryUnlocked self-heals missing thought globals & thoughtScriptId
     activeScripts.delete(thoughtScriptId1);

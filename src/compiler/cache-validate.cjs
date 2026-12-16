@@ -16,7 +16,7 @@ const BUNDLE_CACHE_MAX_BOOTCFG_BYTES = 64 * 1024;
 const CHANNEL_CACHE_MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const CODE_HASH_RE = /^[0-9a-z]{1,16}$/;
-const BUNDLE_CACHE_ROOT_MEM_TTL_MS = 500;
+const BUNDLE_CACHE_ROOT_MEM_TTL_MS = 2000;
 
 // 通道附属分片槽位（如 Ch8 轻桩与 2D 标准分包），不污染 CHANNEL_CACHE_NAMES 唯一 16 通道清单
 const CHANNEL_SUB_SLOTS = Object.freeze({
@@ -148,19 +148,22 @@ function isValidBundleBaseTemplate(parsed, { skipSha256 = false } = {}) {
   if (!hasOwn('baseSha256') || typeof parsed.baseSha256 !== 'string' || !SHA256_HEX_RE.test(parsed.baseSha256)) {
     return false;
   }
-  const totalBytes = Buffer.byteLength(parsed.basePrefix, 'utf8') + Buffer.byteLength(parsed.baseSuffix, 'utf8');
+  const totalBytes =
+    (parsed.basePrefix.length + parsed.baseSuffix.length) * 3 <= BUNDLE_CACHE_MAX_EXPR_BYTES
+      ? parsed.basePrefix.length + parsed.baseSuffix.length
+      : Buffer.byteLength(parsed.basePrefix, 'utf8') + Buffer.byteLength(parsed.baseSuffix, 'utf8');
   if (totalBytes <= 0 || totalBytes > BUNDLE_CACHE_MAX_EXPR_BYTES) return false;
-  if (!parsed.baseSuffix.includes(JSON.stringify(parsed.codeHash))) return false;
+  if (!parsed.baseSuffix.includes(`"${parsed.codeHash}"`)) return false;
   if (!skipSha256 && sha256Text(`${parsed.basePrefix}\0${parsed.baseSuffix}`) !== parsed.baseSha256) return false;
   return true;
 }
 
-function isValidBundleCacheEntry(entry, baseTemplate) {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
-  if (!baseTemplate) return false;
+function validateAndAssembleBundleEntry(entry, baseTemplate) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  if (!baseTemplate) return null;
   const hasOwn = (k) => Object.prototype.hasOwnProperty.call(entry, k);
   if (!hasOwn('configHash') || typeof entry.configHash !== 'string' || !SHA256_HEX_RE.test(entry.configHash)) {
-    return false;
+    return null;
   }
   if (
     !hasOwn('codeHash') ||
@@ -168,22 +171,32 @@ function isValidBundleCacheEntry(entry, baseTemplate) {
     !CODE_HASH_RE.test(entry.codeHash) ||
     entry.codeHash !== baseTemplate.codeHash
   ) {
-    return false;
+    return null;
   }
   if (!hasOwn('exprSha256') || typeof entry.exprSha256 !== 'string' || !SHA256_HEX_RE.test(entry.exprSha256)) {
-    return false;
+    return null;
   }
   if (!hasOwn('bootCfgJson') || typeof entry.bootCfgJson !== 'string' || entry.bootCfgJson.length === 0) {
-    return false;
+    return null;
   }
-  const cfgBytes = Buffer.byteLength(entry.bootCfgJson, 'utf8');
-  if (cfgBytes <= 0 || cfgBytes > BUNDLE_CACHE_MAX_BOOTCFG_BYTES) return false;
-  if (!entry.bootCfgJson.includes(`"codeHash":${JSON.stringify(entry.codeHash)}`)) return false;
+  const cfgBytes =
+    entry.bootCfgJson.length * 3 <= BUNDLE_CACHE_MAX_BOOTCFG_BYTES
+      ? entry.bootCfgJson.length
+      : Buffer.byteLength(entry.bootCfgJson, 'utf8');
+  if (cfgBytes <= 0 || cfgBytes > BUNDLE_CACHE_MAX_BOOTCFG_BYTES) return null;
+  if (!entry.bootCfgJson.includes(`"codeHash":"${entry.codeHash}"`)) return null;
   const assembled = baseTemplate.basePrefix + entry.bootCfgJson + baseTemplate.baseSuffix;
-  const exprBytes = Buffer.byteLength(assembled, 'utf8');
-  if (exprBytes <= 0 || exprBytes > BUNDLE_CACHE_MAX_EXPR_BYTES) return false;
-  if (sha256Text(assembled) !== entry.exprSha256) return false;
-  return true;
+  const exprBytes =
+    assembled.length * 3 <= BUNDLE_CACHE_MAX_EXPR_BYTES
+      ? assembled.length
+      : Buffer.byteLength(assembled, 'utf8');
+  if (exprBytes <= 0 || exprBytes > BUNDLE_CACHE_MAX_EXPR_BYTES) return null;
+  if (sha256Text(assembled) !== entry.exprSha256) return null;
+  return assembled;
+}
+
+function isValidBundleCacheEntry(entry, baseTemplate) {
+  return validateAndAssembleBundleEntry(entry, baseTemplate) !== null;
 }
 
 function isValidChannelCacheEntry(channelName, entry) {
@@ -271,6 +284,7 @@ module.exports = {
   freezeBundleCacheRoot,
   isValidBundleBaseTemplate,
   isValidBundleCacheEntry,
+  validateAndAssembleBundleEntry,
   isValidChannelCacheEntry,
   extractValidChannelsMap,
 };

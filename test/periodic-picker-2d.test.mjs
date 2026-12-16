@@ -1475,3 +1475,107 @@ test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges a
     stub.destroy();
   }
 });
+
+test('#431 regression: periodic-picker-stub handles nested icon, telemetry 0·1H fallback, onHostTriggerChanged & releasedEarly native click replay', async () => {
+  const stubSrc = fs.readFileSync(path.join(PP_DIR, 'periodic-picker-stub.js'), 'utf8');
+  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096);
+
+  // 1) Nested icon + empty Orchestrator label -> telemetry 0·1H fallback + direct child placement + onHostTriggerChanged
+  const sb = createDomSandbox({ lang: 'zh-CN' });
+  delete sb.win.__agPeriodicFullLoaded;
+  delete sb.win.__agPrismPeriodicPicker;
+  sb.triggerBtn.remove();
+
+  const btn = sb.doc.createElement('button');
+  btn.setAttribute('data-testid', 'model-selector-trigger');
+  const nestedIcon = sb.doc.createElement('span');
+  nestedIcon.setAttribute('data-testid', 'model-selector-icon');
+  const innerSvg = sb.doc.createElement('span');
+  nestedIcon.appendChild(innerSvg);
+  const labelSpan = sb.doc.createElement('span');
+  labelSpan.textContent = '\u7f16\u6392';
+  btn.appendChild(labelSpan);
+  btn.appendChild(nestedIcon);
+  sb.doc.body.appendChild(btn);
+
+  let teleModel = 'Gemini 4 Hydrogen (High)';
+  sb.win.__agPrismTelemetry = {
+    getSnapshotForBar: () => ({ speed: { context: { model: teleModel } } }),
+  };
+  vm.runInNewContext(stubSrc, sb.win, { filename: 'periodic-picker-stub.js' });
+  const stub = sb.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sb.win, doc: sb.doc });
+  try {
+    let badge = btn.querySelector('.ag-pp-mini-keycap');
+    assert.ok(badge, 'Expected badge for telemetry-backed orchestrator');
+    assert.equal(badge.parentNode, btn, 'Badge must attach to trigger button, not inside nested icon');
+    assert.equal(badge.getAttribute('data-symbol'), '0\u00b71H');
+    assert.equal(nestedIcon.nextSibling, badge, 'Badge must stay right after nestedIcon even when nestedIcon was last child');
+
+    teleModel = 'Gemini 4 Neon (High)';
+    stub.onHostTriggerChanged();
+    sb.advance(110);
+    badge = btn.querySelector('.ag-pp-mini-keycap');
+    assert.equal(badge.getAttribute('data-symbol'), '0\u00b7Ne');
+
+    // 2) Short tap during stub saves relEv; mismatched pointerId is ignored; pointercancel NEVER sets releasedEarly
+    btn.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 7 }));
+    sb.advance(40);
+    btn.dispatchEvent(new sb.PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 99 }));
+    assert.equal(Boolean(sb.win.__agPeriodicPendingOpen?.releasedEarly), false, 'Mismatched pointerId on pointerup must be ignored');
+    btn.dispatchEvent(new sb.PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 7 }));
+    assert.equal(sb.win.__agPeriodicPendingOpen, undefined, 'pointercancel must clear pending open instead of marking releasedEarly');
+
+    // Re-run short tap with matching pointerId -> saves relEv and releasedEarly: true
+    btn.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 1 }));
+    sb.advance(40);
+    btn.dispatchEvent(new sb.PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 1 }));
+    const pending = sb.win.__agPeriodicPendingOpen;
+    assert.equal(pending.releasedEarly, true);
+    assert.equal(pending.autoOpen, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(pending.relEv)), { clientX: 88, clientY: 99, pointerId: 1, pointerType: 'mouse' });
+  } finally {
+    stub.destroy();
+  }
+
+  // Verify cancelled stub interaction does NOT replay native click after full 2D picker mounts
+  const sbCancel = createDomSandbox({ lang: 'en' });
+  delete sbCancel.win.__agPeriodicFullLoaded;
+  delete sbCancel.win.__agPrismPeriodicPicker;
+  const cancelReplayed = [];
+  sbCancel.triggerBtn.addEventListener('click', (e) => cancelReplayed.push(e.type));
+  vm.runInNewContext(stubSrc, sbCancel.win, { filename: 'periodic-picker-stub.js' });
+  const stubCancel = sbCancel.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sbCancel.win, doc: sbCancel.doc });
+  sbCancel.triggerBtn.dispatchEvent(new sbCancel.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 60, clientY: 60, pointerId: 3 }));
+  sbCancel.advance(30);
+  sbCancel.triggerBtn.dispatchEvent(new sbCancel.PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 3 }));
+  assert.equal(sbCancel.win.__agPeriodicPendingOpen, undefined);
+  stubCancel.destroy();
+  const cancelCtrl = sbCancel.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sbCancel.win, doc: sbCancel.doc, mode: 'on' });
+  sbCancel.advance(100);
+  await Promise.resolve();
+  assert.equal(cancelReplayed.length, 0, 'pointercancel in stub must NOT trigger delayed native click replay');
+  cancelCtrl.destroy();
+
+  // Hand off saved releasedEarly + relEv to full 2D picker when native menu did not open
+  const sb2 = createDomSandbox({ lang: 'en' });
+  attachMockHost(sb2.win, sb2.triggerBtn);
+  const replayed = [];
+  sb2.triggerBtn.addEventListener('click', (e) => replayed.push({ type: e.type, clientX: e.clientX, clientY: e.clientY }));
+  sb2.win.__agPeriodicPendingOpen = {
+    trigger: sb2.triggerBtn,
+    pointerDownAt: sb2.getNow() - 60,
+    releasedAt: sb2.getNow() - 20,
+    autoOpen: false,
+    releasedEarly: true,
+    relEv: { clientX: 88, clientY: 99, pointerId: 1, pointerType: 'mouse' },
+  };
+  const ctrl = sb2.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sb2.win, doc: sb2.doc, mode: 'on' });
+  try {
+    sb2.advance(100);
+    await Promise.resolve();
+    assert.equal(ctrl.isOpen(), false);
+    assert.ok(replayed.some((ev) => ev.type === 'click'), 'releasedEarly without open native menu must replay native click');
+  } finally {
+    ctrl.destroy();
+  }
+});

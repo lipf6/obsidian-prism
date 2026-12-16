@@ -823,6 +823,8 @@ namespace AgyClaudeStyle.Installer
             if (cmd.Contains("--type=")) return false;
 
             bool matchesExactEntry =
+                MatchesExactCommandPath(cmd, normPlugin + "/sidecars/daemon/boot.mjs") ||
+                MatchesExactCommandPath(cmd, normPlugin + "/daemon/boot.mjs") ||
                 MatchesExactCommandPath(cmd, normPlugin + "/sidecars/daemon/main.mjs") ||
                 MatchesExactCommandPath(cmd, normPlugin + "/daemon/main.mjs") ||
                 MatchesExactCommandPath(cmd, normPlugin + "/watch.js");
@@ -1346,36 +1348,56 @@ namespace AgyClaudeStyle.Installer
             return "\"" + value + "\"";
         }
 
-        public static void CreateStartupShortcut(string installDir, string pluginDir)
+        public static void RemoveLegacyStartupShortcut(string installDir, Action<string> log)
         {
-            string lnkPath = GetStartupShortcutPath();
-            string startupDir = Path.GetDirectoryName(lnkPath);
-            if (!string.IsNullOrEmpty(startupDir) && !Directory.Exists(startupDir))
+            try
             {
-                Directory.CreateDirectory(startupDir);
-            }
-            if (File.Exists(lnkPath) && !IsReparsePoint(lnkPath))
-            {
+                string lnkPath = GetStartupShortcutPath();
+                if (!File.Exists(lnkPath) || IsReparsePoint(lnkPath)) return;
+                bool isDefaultInstall = string.IsNullOrEmpty(installDir) || string.Equals(
+                    NormalizeDirPath(installDir),
+                    NormalizeDirPath(GetDefaultInstallDir()),
+                    StringComparison.OrdinalIgnoreCase
+                );
+                string lnkWork = ReadShortcutWorkingDir(lnkPath);
+                if (!isDefaultInstall && (string.IsNullOrEmpty(lnkWork) ||
+                    !string.Equals(NormalizeDirPath(lnkWork), NormalizeDirPath(installDir), StringComparison.OrdinalIgnoreCase)))
+                {
+                    return;
+                }
                 CdpHelper.ClearReadOnlyAndHiddenAttributes(lnkPath);
+                File.Delete(lnkPath);
+                if (log != null)
+                {
+                    log(InstallerI18n.Tr(
+                        "已清理旧版开机自启快捷方式 Obsidian-Prism.lnk",
+                        "Removed legacy startup shortcut Obsidian-Prism.lnk"
+                    ));
+                }
             }
-            string targetExe = Path.Combine(installDir, WatcherExeName);
-            string shortcutArgs = "--watch";
-            if (!string.IsNullOrEmpty(pluginDir))
+            catch { }
+        }
+
+        public static bool IsWatcherRunningInDir(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+            string pidFile = Path.Combine(dir, ".watch.pid");
+            if (File.Exists(pidFile) && !IsReparsePoint(pidFile))
             {
-                shortcutArgs += " --plugin-dir " + QuotePathArgumentStrict(pluginDir, "--plugin-dir");
+                try
+                {
+                    int pid;
+                    if (int.TryParse(File.ReadAllText(pidFile, Encoding.UTF8).Trim(), out pid) && pid > 0)
+                    {
+                        using (Process p = Process.GetProcessById(pid))
+                        {
+                            if (!p.HasExited && CdpHelper.IsExpectedPrismDaemonProcess(p, dir)) return true;
+                        }
+                    }
+                }
+                catch { }
             }
-            string explicitLang = InstallerI18n.ExplicitLang;
-            if (!string.IsNullOrEmpty(explicitLang))
-            {
-                shortcutArgs += " --lang " + explicitLang;
-            }
-            WindowsLnkCodec.SaveNewShortcut(
-                lnkPath,
-                targetExe,
-                shortcutArgs,
-                NormalizeDirPath(installDir),
-                "Obsidian Prism (obsidian-prism) watcher"
-            );
+            return false;
         }
 
         public static void RegisterUninstallEntry(string installDir, string version)
@@ -1392,7 +1414,7 @@ namespace AgyClaudeStyle.Installer
                     ),
                     RegistryValueKind.String
                 );
-                key.SetValue("DisplayVersion", version ?? "1.0.9", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", version ?? "1.1.0-beta.5", RegistryValueKind.String);
                 key.SetValue("Publisher", "Obsidian Prism Contributors", RegistryValueKind.String);
                 key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", exePath + ",0", RegistryValueKind.String);
@@ -1750,11 +1772,11 @@ namespace AgyClaudeStyle.Installer
                 "  --purge-data          卸载时同时清理配置、思考翻译设置与遥测缓存\r\n" +
                 "  --status              输出当前安装与运行状态 JSON\r\n" +
                 "  --popup               静默模式下执行完成后弹窗提示结果\r\n" +
-                "  --no-autostart        安装时跳过开机自启与卸载注册表项\r\n" +
+                "  --no-autostart        安装时跳过卸载注册表项（已不再创建开机自启快捷方式）\r\n" +
                 "  --no-kill-legacy      安装时不终止旧版 Node 守护进程\r\n" +
                 "  --no-native-daemon    不自动拉起本地守护服务\r\n" +
                 "  --no-relaunch-prompt  不弹出 Antigravity 带参重开提示\r\n" +
-                "  --install-dir <目录>  自定义后台守护安装目录\r\n" +
+                "  --install-dir <目录>  自定义后台辅助工具安装目录\r\n" +
                 "  --plugin-dir <目录>   自定义本地插件目录\r\n" +
                 "  --cdp-port <端口>     指定 Antigravity CDP 调试端口\r\n" +
                 "  --lang <zh|en>        指定界面与日志语言（覆盖 AG_PRISM_LANG 与系统语言）\r\n" +
@@ -1768,11 +1790,11 @@ namespace AgyClaudeStyle.Installer
                 "  --purge-data          Also purge saved configs, thought settings & telemetry cache on uninstall\r\n" +
                 "  --status              Print current installation and runtime status as JSON\r\n" +
                 "  --popup               Show a result dialog after silent execution\r\n" +
-                "  --no-autostart        Skip startup shortcut and Uninstall registry registration\r\n" +
+                "  --no-autostart        Skip Uninstall registry registration (startup shortcut is no longer created)\r\n" +
                 "  --no-kill-legacy      Do not stop legacy Node watcher processes during install\r\n" +
                 "  --no-native-daemon    Do not auto-start the local background daemon\r\n" +
                 "  --no-relaunch-prompt  Disable the Antigravity CDP relaunch prompt\r\n" +
-                "  --install-dir <dir>   Custom directory for background watcher files\r\n" +
+                "  --install-dir <dir>   Custom directory for on-demand helper files\r\n" +
                 "  --plugin-dir <dir>    Custom directory for the local plugin\r\n" +
                 "  --cdp-port <port>     Override the Antigravity CDP debug port\r\n" +
                 "  --lang <zh|en>        Set UI/log language (overrides AG_PRISM_LANG and OS locale)\r\n" +
@@ -2092,25 +2114,12 @@ namespace AgyClaudeStyle.Installer
                 }
 
                 currentStep = "register-autostart";
-                currentStepLabel = InstallerI18n.Tr("配置开机自启与卸载入口", "Configure autostart & uninstall entry");
+                currentStepLabel = InstallerI18n.Tr("清理旧版自启与配置卸载入口", "Clean legacy startup & configure uninstall entry");
                 currentTargetPath = GetStartupShortcutPath();
+                RemoveLegacyStartupShortcut(installDir, (m) => report(72, m));
                 if (!opts.NoAutostart)
                 {
-                    report(72, InstallerI18n.Tr("正在配置 Windows 开机自启与卸载入口...", "Configuring Windows startup shortcut & uninstall entry..."));
-                    try
-                    {
-                        CreateStartupShortcut(installDir, pluginDir);
-                    }
-                    catch (Exception startupEx)
-                    {
-                        string warn = InstallerI18n.TrFormat(
-                            "[!] 创建开机自启快捷方式被拦截（非致命，插件已正常部署）: {0}",
-                            "[!] Startup shortcut creation blocked (non-fatal, plugin deployed): {0}",
-                            startupEx.Message
-                        );
-                        result.Warnings.Add(warn);
-                        report(73, warn);
-                    }
+                    report(73, InstallerI18n.Tr("正在配置 Windows 卸载入口（无开机自启）...", "Configuring Windows uninstall entry (no startup shortcut)..."));
                     try
                     {
                         RegisterUninstallEntry(installDir, manifest.Version);
@@ -2128,7 +2137,7 @@ namespace AgyClaudeStyle.Installer
                 }
                 else
                 {
-                    report(72, InstallerI18n.Tr("已按参数跳过开机自启注册", "Skipped autostart registration per CLI option"));
+                    report(73, InstallerI18n.Tr("已按参数跳过卸载注册表注册", "Skipped uninstall registry registration per CLI option"));
                 }
 
                 currentStep = "start-native-daemon";
@@ -2140,86 +2149,10 @@ namespace AgyClaudeStyle.Installer
                     result.NativeDaemonStarted = CdpHelper.EnsureNativeDaemonRunning(pluginDir, opts.CdpPort, ag.ExePath, (m) => report(80, m));
                 }
 
-                currentStep = "start-watcher";
-                currentStepLabel = InstallerI18n.Tr("启动后台静默守护进程", "Start background watcher");
-                report(82, InstallerI18n.Tr("正在启动后台静默守护进程...", "Starting silent background watcher..."));
-                string watcherExe = Path.Combine(installDir, WatcherExeName);
-                currentTargetPath = watcherExe;
-                string watcherArgs = "--watch --dir " + QuotePathArgumentStrict(installDir, "--dir");
-                if (!string.IsNullOrEmpty(pluginDir))
-                {
-                    watcherArgs += " --plugin-dir " + QuotePathArgumentStrict(pluginDir, "--plugin-dir");
-                }
-                if (opts.NoNativeDaemon)
-                {
-                    watcherArgs += " --no-native-daemon";
-                }
-                if (opts.NoRelaunchPrompt)
-                {
-                    watcherArgs += " --no-relaunch-prompt";
-                }
-                if (opts.CdpPort.HasValue && opts.CdpPort.Value > 0)
-                {
-                    watcherArgs += " --cdp-port " + opts.CdpPort.Value;
-                }
-                string explicitWatcherLang = InstallerI18n.ExplicitLang;
-                if (!string.IsNullOrEmpty(explicitWatcherLang))
-                {
-                    watcherArgs += " --lang " + explicitWatcherLang;
-                }
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = watcherExe;
-                psi.Arguments = watcherArgs;
-                psi.WorkingDirectory = installDir;
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                psi.WindowStyle = ProcessWindowStyle.Hidden;
-
-                Exception watcherStartErr = null;
-                int[] startBackoffs = new int[] { 150, 300, 500 };
-                bool watcherStarted = false;
-                for (int wTry = 0; wTry <= startBackoffs.Length; wTry++)
-                {
-                    try
-                    {
-                        Process.Start(psi);
-                        watcherStarted = true;
-                        break;
-                    }
-                    catch (Exception wEx)
-                    {
-                        watcherStartErr = wEx;
-                        if (wTry < startBackoffs.Length) Thread.Sleep(startBackoffs[wTry]);
-                    }
-                }
-                if (!watcherStarted)
-                {
-                    if (result.NativeDaemonStarted)
-                    {
-                        string warn = InstallerI18n.TrFormat(
-                            "[!] 启动独立守护 obsidian-prism-watcher.exe 受阻（可能被杀毒软件拦截，但本地守护服务已运行）: {0}",
-                            "[!] Standalone watcher obsidian-prism-watcher.exe failed to start (possibly blocked by antivirus, but local background daemon is running): {0}",
-                            watcherStartErr != null ? watcherStartErr.Message : InstallerI18n.Tr("未知原因", "Unknown reason")
-                        );
-                        result.Warnings.Add(warn);
-                        report(84, warn);
-                    }
-                    else if (watcherStartErr != null)
-                    {
-                        throw new InstallerStepException(
-                            "start-watcher",
-                            InstallerI18n.Tr("启动后台守护进程", "Start background watcher"),
-                            watcherExe,
-                            BuildFailureHint(watcherStartErr, "start-watcher"),
-                            InstallerI18n.TrFormat(
-                                "无法启动后台守护进程 obsidian-prism-watcher.exe: {0}",
-                                "Failed to start background watcher obsidian-prism-watcher.exe: {0}",
-                                watcherStartErr.Message
-                            ),
-                            watcherStartErr
-                        );
-                    }
-                }
+                currentStep = "stop-watcher-resident";
+                currentStepLabel = InstallerI18n.Tr("确保无常驻 Watcher", "Ensure zero resident watcher");
+                currentTargetPath = Path.Combine(installDir, WatcherExeName);
+                report(84, InstallerI18n.Tr("已切换为按需一次性 Helper 模式（0 开机自启 / 0 后台常驻）。", "Using on-demand one-shot helper mode (no startup shortcut, no resident watcher)."));
 
                 currentStep = "verify-cdp";
                 currentStepLabel = InstallerI18n.Tr("检测 Antigravity 实时注入状态", "Verify live Antigravity injection");
@@ -2227,29 +2160,19 @@ namespace AgyClaudeStyle.Installer
                 report(90, InstallerI18n.Tr("正在检查 Antigravity Desktop 实时注入状态...", "Checking live Antigravity Desktop injection status..."));
                 int? port = CdpHelper.ReadPort(opts.CdpPort);
                 bool cdpReachable = false;
-                string watchLogPath = Path.Combine(installDir, "watch.log");
                 if (port.HasValue)
                 {
+                    bool checkLoop = result.NativeDaemonStarted || (!string.IsNullOrEmpty(pluginDir) && CdpHelper.IsNativeDaemonAlive(pluginDir));
+                    int maxAttempts = checkLoop ? 15 : 1;
                     List<CdpPageInfo> pages = null;
-                    for (int attempt = 0; attempt < 15; attempt++)
+                    for (int attempt = 0; attempt < maxAttempts; attempt++)
                     {
                         try
                         {
                             pages = CdpHelper.ListPagesAsync(port.Value).GetAwaiter().GetResult();
                             cdpReachable = true;
-                            string logContent = "";
-                            if (File.Exists(watchLogPath))
-                            {
-                                using (FileStream fs = new FileStream(watchLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                                using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
-                                {
-                                    logContent = sr.ReadToEnd();
-                                }
-                            }
-                            bool watcherInjected = logContent.IndexOf("[✓] 已注入 obsidian-prism:", StringComparison.Ordinal) >= 0 ||
-                                                   logContent.IndexOf("[✓] Injected obsidian-prism:", StringComparison.Ordinal) >= 0 ||
-                                                   (!string.IsNullOrEmpty(pluginDir) && CdpHelper.IsNativeDaemonAlive(pluginDir));
-                            if (pages != null && pages.Count > 0 && watcherInjected)
+                            bool daemonAlive = !string.IsNullOrEmpty(pluginDir) && CdpHelper.IsNativeDaemonAlive(pluginDir);
+                            if (pages != null && pages.Count > 0 && daemonAlive)
                             {
                                 bool allReady = true;
                                 List<string> titles = new List<string>();
@@ -2283,7 +2206,7 @@ namespace AgyClaudeStyle.Installer
                                 }
                             }
                         }
-                        Thread.Sleep(350);
+                        if (attempt + 1 < maxAttempts) Thread.Sleep(350);
                     }
                 }
                 result.CdpPort = cdpReachable ? port : null;
@@ -2297,8 +2220,8 @@ namespace AgyClaudeStyle.Installer
                         result.InjectedPages.Count
                     );
                     result.Detail = InstallerI18n.Tr(
-                        "已部署本地插件与后台守护服务，并配置开机自启。后续打开新窗口或更新 Antigravity 后也会自动生效。",
-                        "Local plugin, standby watcher & autostart are configured. New windows and future Antigravity updates will auto-apply."
+                        "已部署本地插件与按需辅助工具（无开机自启、无后台常驻 Watcher），由 Antigravity 本地插件服务自动生效。",
+                        "Local plugin and on-demand helper are deployed with no startup shortcut or resident watcher."
                     );
                     for (int i = 0; i < result.InjectedPages.Count; i++)
                     {
@@ -2312,12 +2235,12 @@ namespace AgyClaudeStyle.Installer
                 else if (cdpReachable && port.HasValue)
                 {
                     result.Headline = InstallerI18n.Tr(
-                        "已安装本地插件并启动守护！等待 Antigravity 窗口就绪",
-                        "Installed & watcher started! Waiting for window"
+                        "已安装本地插件！等待 Antigravity 窗口就绪",
+                        "Installed! Waiting for Antigravity window"
                     );
                     result.Detail = InstallerI18n.TrFormat(
-                        "已部署本地插件并启动后台守护。检测到调试端口 {0}，窗口就绪后将自动完成激活。",
-                        "Local plugin & watcher are running. Detected debug port {0}; activation will complete automatically once a window is ready.",
+                        "已部署本地插件与按需辅助工具（无常驻 Watcher）。检测到调试端口 {0}，窗口就绪后将自动完成激活。",
+                        "Local plugin & on-demand helper deployed (no resident watcher). Detected debug port {0}; activation will complete automatically once a window is ready.",
                         port.Value
                     );
                 }
@@ -2349,22 +2272,22 @@ namespace AgyClaudeStyle.Installer
                     else
                     {
                         result.Headline = InstallerI18n.Tr(
-                            "安装成功！本地插件与后台守护已就绪",
-                            "Installed! Local plugin & watcher are ready"
+                            "安装成功！本地插件与按需辅助工具已就绪",
+                            "Installed! Local plugin & helper are ready"
                         );
                         if (result.PatchedShortcuts == 0 && alreadySetShortcuts == 0 && skippedShortcuts > 0)
                         {
                             result.Detail = InstallerI18n.TrFormat(
-                                "核心插件与守护已就绪；但有 {0} 个系统级快捷方式需要管理员权限才能写入 --remote-debugging-port=0，请以管理员身份运行一次或手动补充启动参数。",
-                                "Core plugin & watcher are ready, but {0} system shortcut(s) need Administrator rights for --remote-debugging-port=0. Run as Administrator or add the flag manually.",
+                                "核心插件已就绪（无开机自启、无常驻 Watcher）；但有 {0} 个系统级快捷方式需要管理员权限才能写入 --remote-debugging-port=0，请以管理员身份运行一次或手动补充启动参数。",
+                                "Core plugin is ready (no startup shortcut or resident watcher), but {0} system shortcut(s) need Administrator rights for --remote-debugging-port=0. Run as Administrator or add the flag manually.",
                                 skippedShortcuts
                             );
                         }
                         else
                         {
                             result.Detail = InstallerI18n.Tr(
-                                "当前未检测到运行中的 Antigravity Desktop；快捷方式与守护进程已就绪，打开 Antigravity Desktop 后会自动立即生效。",
-                                "Antigravity Desktop is not currently running. Shortcuts and background watcher are ready and will take effect as soon as you launch it."
+                                "当前未检测到运行中的 Antigravity Desktop；本地插件与快捷方式已就绪（无开机自启、无常驻 Watcher），打开 Antigravity 后自动生效。",
+                                "Antigravity Desktop is not running. Local plugin & shortcuts are ready (no startup shortcut or resident watcher) and activate on launch."
                             );
                         }
                     }
@@ -2608,12 +2531,13 @@ namespace AgyClaudeStyle.Installer
             try
             {
                 string lnk = GetStartupShortcutPath();
-                if (File.Exists(lnk))
+                if (File.Exists(lnk) && !IsReparsePoint(lnk))
                 {
                     string lnkWork = ReadShortcutWorkingDir(lnk);
                     if (isDefaultInstall || (!string.IsNullOrEmpty(lnkWork) &&
                         string.Equals(NormalizeDirPath(lnkWork), NormalizeDirPath(installDir), StringComparison.OrdinalIgnoreCase)))
                     {
+                        CdpHelper.ClearReadOnlyAndHiddenAttributes(lnk);
                         File.Delete(lnk);
                     }
                 }
@@ -3258,8 +3182,8 @@ namespace AgyClaudeStyle.Installer
                     );
                     _statusHeadline.ForeColor = Color.FromArgb(28, 25, 23);
                     _statusDetail.Text = InstallerI18n.Tr(
-                        "将部署本地插件、后台热备守护与开机自启（不修改 Antigravity 核心程序文件）。请点击「立即安装」开始，或点击「取消」退出。",
-                        "Deploys the local plugin, standby watcher & autostart without modifying Antigravity binaries. Click 'Install Now' to proceed."
+                        "将部署本地插件与按需辅助工具（无开机自启、无后台常驻 Watcher，不修改 Antigravity 核心程序文件）。请点击「立即安装」开始，或点击「取消」退出。",
+                        "Deploys the local plugin & on-demand helper (no startup shortcut or resident watcher) without modifying Antigravity binaries. Click 'Install Now' to proceed."
                     );
                     _installBtn.Text = InstallerI18n.Tr("立即安装", "Install Now");
                 }
@@ -3604,6 +3528,8 @@ namespace AgyClaudeStyle.Installer
                 st["nativePluginInstalled"] = !string.IsNullOrEmpty(pluginDir) && File.Exists(Path.Combine(pluginDir, "plugin.json"));
                 st["nativeDaemonAlive"] = !string.IsNullOrEmpty(pluginDir) && CdpHelper.IsNativeDaemonAlive(pluginDir);
                 st["startupShortcut"] = File.Exists(InstallerCore.GetStartupShortcutPath());
+                st["watcherResident"] = InstallerCore.IsWatcherRunningInDir(dir);
+                st["watcherMode"] = "on-demand";
                 st["antigravityExe"] = ag.ExePath;
                 st["antigravityVersion"] = ag.Version;
                 st["antigravityRunning"] = ag.IsRunning;

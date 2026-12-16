@@ -23,7 +23,10 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const VERSION = '1.0.9';
+  const G = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : {});
+  const _urlPathMod = G.__agPrismOmniUrlPath || (typeof module === 'object' && typeof require === 'function' ? require('./omni-url-path.js') : null);
+  const _auxOverlayMod = G.__agPrismOmniAuxOverlay || (typeof module === 'object' && typeof require === 'function' ? require('./omni-aux-overlay.js') : null);
+  const VERSION = '1.1.0-beta.5';
   const STYLE_EL_ID = 'ag-prism-omni-css';
   const HL_URL_NAME = 'ag-omni-url';
   const HL_PATH_NAME = 'ag-omni-path';
@@ -53,29 +56,29 @@
   }
   const isRemoteWindow = (win, doc) => Boolean(detectRemoteAuthority(win, doc));
 
-  const LANG_INDEX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8 };
+  const LANG_INDEX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10 };
   const FALLBACK_ROWS = {
-    omniOpenBuiltin: ['在右侧面板打开', '在右側面板開啟', 'Open in Side Pane', '右パネルで開く', '오른쪽 패널에서 열기', 'Abrir en panel lateral', 'Ouvrir dans le panneau latéral', 'Im Seitenbereich öffnen', 'Yan panelde aç'],
-    omniOpenPreview: ['在右侧检视台预览', '在右側檢視台預覽', 'Preview in Workbench', 'ワークベンチでプレビュー', '워크벤치에서 미리보기', 'Previsualizar en Workbench', 'Aperçu dans Workbench', 'In Workbench vorschauen', 'Çalışma alanında önizle'],
-    omniOpenExternal: ['使用系统默认程序打开', '使用系統預設程式開啟', 'Open in Default App', '既定のアプリで開く', '기본 앱으로 열기', 'Abrir en app predeterminada', 'Ouvrir avec l’app par défaut', 'In Standard-App öffnen', 'Varsayılan uygulamada aç'],
-    omniOpenBrowser: ['在系统浏览器中打开', '在系統瀏覽器中開啟', 'Open in System Browser', '標準ブラウザで開く', '시스템 브라우저에서 열기', 'Abrir en el navegador', 'Ouvrir dans le navigateur', 'Im Systembrowser öffnen', 'Sistem tarayıcısında aç'],
-    omniRevealFolder: ['在文件夹中显示', '在資料夾中顯示', 'Reveal in Folder', 'フォルダに表示', '폴더에서 보기', 'Mostrar en carpeta', 'Afficher dans le dossier', 'Im Ordner anzeigen', 'Klasörde göster'],
-    omniInsertMention: ['作为 @引用 填入输入框', '作為 @引用 填入輸入框', 'Insert as @Mention', '@参照として入力欄へ挿入', '@멘션으로 입력창에 삽입', 'Insertar como @mención', 'Insérer comme @mention', 'Als @Erwähnung einfügen', '@Bahsetme olarak ekle'],
-    omniCopyLink: ['复制链接地址', '複製連結位址', 'Copy Link URL', 'リンクURLをコピー', '링크 URL 복사', 'Copiar enlace', 'Copier le lien', 'Link-URL kopieren', 'Bağlantı adresini kopyala'],
-    omniCopyAbsPath: ['复制绝对路径', '複製絕對路徑', 'Copy Absolute Path', '絶対パスをコピー', '절대 경로 복사', 'Copiar ruta absoluta', 'Copier le chemin absolu', 'Absoluten Pfad kopieren', 'Mutlak yolu kopyala'],
-    omniCopyRelPath: ['复制相对路径', '複製相對路徑', 'Copy Relative Path', '相対パスをコピー', '상대 경로 복사', 'Copiar ruta relativa', 'Copier le chemin relatif', 'Relativen Pfad kopieren', 'Göreli yolu kopyala'],
-    omniCopyText: ['复制文本', '複製文字', 'Copy Text', 'テキストをコピー', '텍스트 복사', 'Copiar texto', 'Copier le texte', 'Text kopieren', 'Metni kopyala'],
-    omniZoomDiagram: ['放大查看图表', '放大檢視圖表', 'Zoom Diagram', '図を拡大表示', '다이어그램 확대', 'Ampliar diagrama', 'Agrandir le diagramme', 'Diagramm vergrößern', 'Diyagramı yakınlaştır'],
-    omniViewWorkbench: ['检视台视图', '檢視台檢視', 'Workbench View', 'プレビュー表示', '워크벤치 보기', 'Vista Workbench', 'Vue Workbench', 'Workbench-Ansicht', 'Çalışma alanı görünümü'],
-    omniViewRaw: ['原始视图', '原始檢視', 'Raw View', 'ソース表示', '원본 보기', 'Vista sin formato', 'Vue brute', 'Rohansicht', 'Ham görünüm'],
-    omniViewPreview: ['预览', '預覽', 'Preview', 'プレビュー', '미리보기', 'Vista previa', 'Aperçu', 'Vorschau', 'Önizleme'],
-    omniViewSource: ['源码', '原始碼', 'Source', 'ソース', '소스', 'Código fuente', 'Code source', 'Quelltext', 'Kaynak'],
-    omniSandboxIsolated: ['沙盒隔离', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Aislado en sandbox', 'Isolé en sandbox', 'Sandbox-isoliert', 'Yalıtılmış sandbox'],
-    omniCopied: ['已复制', '已複製', 'Copied', 'コピー済', '복사됨', 'Copiado', 'Copié', 'Kopiert', 'Kopyalandı'],
-    omniMermaidDiagram: ['Mermaid 图表', 'Mermaid 圖表', 'Mermaid Diagram', 'Mermaid 図', 'Mermaid 다이어그램', 'Diagrama Mermaid', 'Diagramme Mermaid', 'Mermaid-Diagramm', 'Mermaid Diyagramı'],
-    omniMermaidSvg: ['Mermaid SVG 图表', 'Mermaid SVG 圖表', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG'],
-    omniHintClick: ['单击', '單擊', 'Click', 'クリック', '클릭', 'Clic', 'Clic', 'Klick', 'Tıkla'],
-    omniHintCtrlClick: ['Ctrl+单击', 'Ctrl+單擊', 'Ctrl+Click', 'Ctrl+クリック', 'Ctrl+클릭', 'Ctrl+Clic', 'Ctrl+Clic', 'Strg+Klick', 'Ctrl+Tıkla'],
+    omniOpenBuiltin: ['在右侧面板打开', '在右側面板開啟', 'Open in Side Pane', '右パネルで開く', '오른쪽 패널에서 열기', 'Abrir en panel lateral', 'Ouvrir dans le panneau latéral', 'Im Seitenbereich öffnen', 'Yan panelde aç', 'Mở ở khung bên', 'Abrir no painel lateral'],
+    omniOpenPreview: ['在右侧检视台预览', '在右側檢視台預覽', 'Preview in Workbench', 'ワークベンチでプレビュー', '워크벤치에서 미리보기', 'Previsualizar en Workbench', 'Aperçu dans Workbench', 'In Workbench vorschauen', 'Çalışma alanında önizle', 'Xem trong Workbench', 'Visualizar no Workbench'],
+    omniOpenExternal: ['使用系统默认程序打开', '使用系統預設程式開啟', 'Open in Default App', '既定のアプリで開く', '기본 앱으로 열기', 'Abrir en app predeterminada', 'Ouvrir avec l’app par défaut', 'In Standard-App öffnen', 'Varsayılan uygulamada aç', 'Mở bằng app mặc định', 'Abrir no app padrão'],
+    omniOpenBrowser: ['在系统浏览器中打开', '在系統瀏覽器中開啟', 'Open in System Browser', '標準ブラウザで開く', '시스템 브라우저에서 열기', 'Abrir en el navegador', 'Ouvrir dans le navigateur', 'Im Systembrowser öffnen', 'Sistem tarayıcısında aç', 'Mở bằng trình duyệt', 'Abrir no navegador'],
+    omniRevealFolder: ['在文件夹中显示', '在資料夾中顯示', 'Reveal in Folder', 'フォルダに表示', '폴더에서 보기', 'Mostrar en carpeta', 'Afficher dans le dossier', 'Im Ordner anzeigen', 'Klasörde göster', 'Mở trong thư mục', 'Mostrar na pasta'],
+    omniInsertMention: ['作为 @引用 填入输入框', '作為 @引用 填入輸入框', 'Insert as @Mention', '@参照として入力欄へ挿入', '@멘션으로 입력창에 삽입', 'Insertar como @mención', 'Insérer comme @mention', 'Als @Erwähnung einfügen', '@Bahsetme olarak ekle', 'Chèn dạng @Mention', 'Inserir como @Menção'],
+    omniCopyLink: ['复制链接地址', '複製連結位址', 'Copy Link URL', 'リンクURLをコピー', '링크 URL 복사', 'Copiar enlace', 'Copier le lien', 'Link-URL kopieren', 'Bağlantı adresini kopyala', 'Sao chép URL', 'Copiar link'],
+    omniCopyAbsPath: ['复制绝对路径', '複製絕對路徑', 'Copy Absolute Path', '絶対パスをコピー', '절대 경로 복사', 'Copiar ruta absoluta', 'Copier le chemin absolu', 'Absoluten Pfad kopieren', 'Mutlak yolu kopyala', 'Chép đường dẫn tuyệt đối', 'Copiar caminho absoluto'],
+    omniCopyRelPath: ['复制相对路径', '複製相對路徑', 'Copy Relative Path', '相対パスをコピー', '상대 경로 복사', 'Copiar ruta relativa', 'Copier le chemin relatif', 'Relativen Pfad kopieren', 'Göreli yolu kopyala', 'Chép đường dẫn tương đối', 'Copiar caminho relativo'],
+    omniCopyText: ['复制文本', '複製文字', 'Copy Text', 'テキストをコピー', '텍스트 복사', 'Copiar texto', 'Copier le texte', 'Text kopieren', 'Metni kopyala', 'Sao chép văn bản', 'Copiar texto'],
+    omniZoomDiagram: ['放大查看图表', '放大檢視圖表', 'Zoom Diagram', '図を拡大表示', '다이어그램 확대', 'Ampliar diagrama', 'Agrandir le diagramme', 'Diagramm vergrößern', 'Diyagramı yakınlaştır', 'Phóng to sơ đồ', 'Ampliar diagrama'],
+    omniViewWorkbench: ['检视台视图', '檢視台檢視', 'Workbench View', 'プレビュー表示', '워크벤치 보기', 'Vista Workbench', 'Vue Workbench', 'Workbench-Ansicht', 'Çalışma alanı görünümü', 'Chế độ Workbench', 'Visão Workbench'],
+    omniViewRaw: ['原始视图', '原始檢視', 'Raw View', 'ソース表示', '원본 보기', 'Vista sin formato', 'Vue brute', 'Rohansicht', 'Ham görünüm', 'Xem mã gốc', 'Visão bruta'],
+    omniViewPreview: ['预览', '預覽', 'Preview', 'プレビュー', '미리보기', 'Vista previa', 'Aperçu', 'Vorschau', 'Önizleme', 'Xem trước', 'Prévia'],
+    omniViewSource: ['源码', '原始碼', 'Source', 'ソース', '소스', 'Código fuente', 'Code source', 'Quelltext', 'Kaynak', 'Mã nguồn', 'Código'],
+    omniSandboxIsolated: ['沙盒隔离', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Aislado en sandbox', 'Isolé en sandbox', 'Sandbox-isoliert', 'Yalıtılmış sandbox', 'Cách ly sandbox', 'Sandbox isolado'],
+    omniCopied: ['已复制', '已複製', 'Copied', 'コピー済', '복사됨', 'Copiado', 'Copié', 'Kopiert', 'Kopyalandı', 'Đã chép', 'Copiado'],
+    omniMermaidDiagram: ['Mermaid 图表', 'Mermaid 圖表', 'Mermaid Diagram', 'Mermaid 図', 'Mermaid 다이어그램', 'Diagrama Mermaid', 'Diagramme Mermaid', 'Mermaid-Diagramm', 'Mermaid Diyagramı', 'Sơ đồ Mermaid', 'Diagrama Mermaid'],
+    omniMermaidSvg: ['Mermaid SVG 图表', 'Mermaid SVG 圖表', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG', 'Mermaid SVG'],
+    omniHintClick: ['单击', '單擊', 'Click', 'クリック', '클릭', 'Clic', 'Clic', 'Klick', 'Tıkla', 'Nhấp', 'Clique'],
+    omniHintCtrlClick: ['Ctrl+单击', 'Ctrl+單擊', 'Ctrl+Click', 'Ctrl+クリック', 'Ctrl+클릭', 'Ctrl+Clic', 'Ctrl+Clic', 'Strg+Klick', 'Ctrl+Tıkla', 'Ctrl+Nhấp', 'Ctrl+Clique'],
     omniLargeAutoPreviewSkipped: [
       '文件较大 (>128KB)，已跳过自动预览',
       '檔案較大 (>128KB)，已略過自動預覽',
@@ -86,6 +89,8 @@
       'Fichier volumineux (>128KB), aperçu auto ignoré',
       'Große Datei (>128KB), Auto-Vorschau übersprungen',
       'Büyük dosya (>128KB), otomatik önizleme atlandı',
+      'Tệp lớn (>128KB), đã bỏ qua xem trước tự động',
+      'Arquivo grande (>128KB), prévia automática ignorada',
     ],
   };
 
@@ -96,14 +101,17 @@
     mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', mkv: 'video', ogv: 'video',
     mp3: 'audio', wav: 'audio', ogg: 'audio', flac: 'audio', m4a: 'audio', aac: 'audio', opus: 'audio',
     svg: 'svg', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', avif: 'image', bmp: 'image', ico: 'image',
-    html: 'html', htm: 'html', pdf: 'pdf',
+    html: 'html', htm: 'html', xhtml: 'html', pdf: 'pdf',
     csv: 'table', tsv: 'table', jsonl: 'table', ndjson: 'table',
     ttf: 'font', otf: 'font', woff: 'font', woff2: 'font',
     mmd: 'mermaid', mermaid: 'mermaid',
+    md: 'markdown', mdx: 'markdown',
+    json: 'data', jsonc: 'data', yaml: 'data', yml: 'data',
   };
+  const AUX_PANE_ANCHOR_SEL = '[data-testid="aux-pane-split"], [data-side-panel-body], [data-side-panel-maximized]';
 
   const AUX_SWITCHABLE_EXTS = new Set(Object.keys(PREVIEW_KIND_BY_EXT));
-  const AUTO_PREVIEW_EXTS = new Set(['html', 'htm', 'svg']);
+  const AUTO_PREVIEW_EXTS = new Set(['html', 'htm', 'xhtml', 'svg']);
 
   const KNOWN_FILE_EXTS = new Set([
     ...AUX_SWITCHABLE_EXTS,
@@ -138,7 +146,7 @@
     '.code-block',
     '.ag-prism-thought-overlay',
     '.ag-prism-thought-chunk',
-  '.ag-omni-autolink','.ag-omni-menu','.ag-omni-aux-bar','[data-agy-hans-ui]','#agy-theme-switcher','#agy-theme-menu','#antigravity-quota-widget','#antigravity-translation-audit','#ag-usage-monitor-capsule','#ag-usage-monitor-portal',
+  '.ag-omni-autolink','.ag-omni-menu','.ag-omni-aux-bar','[data-agy-hans-ui]','#agy-theme-switcher','#agy-theme-menu','#antigravity-quota-widget','#antigravity-translation-audit','#ag-usage-monitor-capsule','#ag-usage-monitor-portal','#ag-office-container-v6','#ag-office-container-v5',
   ].join(', ');
   const STREAMING_EXCLUDED_SELECTOR = '[data-ag-cs-spark-streaming="1"], [data-ag-cs-thought-streaming="1"]';
   const EXCLUDED_ANCESTOR_SELECTOR = `${STATIC_EXCLUDED_SELECTOR}, ${STREAMING_EXCLUDED_SELECTOR}`;
@@ -179,151 +187,6 @@
 
   const TRAILING_PUNCT_RE = /[.,;:!?。，；：！？、）】》"'`]+$/;
 
-  function shortStableHash(input) {
-    const str = String(input || '');
-    let h = 0x811c9dc5;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 0x01000193);
-    }
-    return (h >>> 0).toString(36).padStart(7, '0');
-  }
-
-  const LANG_RULES = [
-    [/^(?:zh-(?:tw|hk|mo|hant)|tw|hant)$/, 'zh-TW'],
-    [/^zh\b/, 'zh-CN'],
-    [/^(?:ja|jp)\b|^japanese$/, 'ja'],
-    [/^(?:ko|kr)\b|^korean$/, 'ko'],
-    [/^es\b|^spanish$/, 'es'],
-    [/^fr\b|^french$/, 'fr'],
-    [/^de\b|^german$/, 'de'],
-    [/^tr\b|^turkish$|^türkçe$|^turkce$/, 'tr'],
-    [/^en\b|^english$/, 'en'],
-  ];
-
-  function normalizeLangCode(raw) {
-    const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
-    if (!s || s === 'auto') return '';
-    if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
-    for (let i = 0; i < LANG_RULES.length; i++) {
-      if (LANG_RULES[i][0].test(s)) return LANG_RULES[i][1];
-    }
-    return '';
-  }
-
-  function splitPathAndLineRange(rawInput) {
-    let str = String(rawInput || '').trim();
-    if (!str) return { pathPart: '', lineStart: null, lineEnd: null };
-    let lineStart = null;
-    let lineEnd = null;
-    const hashMatch = /#L(\d+)(?:-L?(\d+))?$/i.exec(str);
-    if (hashMatch) {
-      lineStart = parseInt(hashMatch[1], 10);
-      lineEnd = hashMatch[2] ? parseInt(hashMatch[2], 10) : null;
-      str = str.slice(0, hashMatch.index);
-    } else {
-      const colonMatch = /:(\d+)(?:(?:-(\d+))|(?::\d+))?$/.exec(str);
-      if (colonMatch && colonMatch.index > 2) {
-        lineStart = parseInt(colonMatch[1], 10);
-        lineEnd = colonMatch[2] ? parseInt(colonMatch[2], 10) : null;
-        str = str.slice(0, colonMatch.index);
-      }
-    }
-    return { pathPart: str, lineStart, lineEnd };
-  }
-
-  function parseFileUriToPath(rawUriOrPath) {
-    const input = String(rawUriOrPath || '').trim();
-    if (!input) return { filePath: '', lineStart: null, lineEnd: null };
-    let cleaned = input;
-    if (/^antigravity-ide:\/\/file/i.test(cleaned)) {
-      cleaned = 'file://' + cleaned.replace(/^antigravity-ide:\/\/file/i, '');
-    } else if (/^vscode-file:\/\/vscode-app/i.test(cleaned)) {
-      cleaned = 'file://' + cleaned.replace(/^vscode-file:\/\/vscode-app/i, '');
-    }
-    const { pathPart: preSplit, lineStart: preStart, lineEnd: preEnd } = splitPathAndLineRange(cleaned);
-    let pathStr = preSplit;
-    if (/^file:\/\//i.test(pathStr)) {
-      let rest = pathStr.replace(/^file:\/\//i, '');
-      if (/^localhost\//i.test(rest)) rest = rest.slice('localhost'.length);
-      try { rest = decodeURIComponent(rest); } catch (_) {}
-      if (/^\/[A-Za-z]:[\\/]/.test(rest)) {
-        rest = rest.slice(1).replace(/\//g, '\\');
-      } else if (/^[A-Za-z]:[\\/]/.test(rest)) {
-        rest = rest.replace(/\//g, '\\');
-      }
-      pathStr = rest;
-    } else {
-      try {
-        if (/%[0-9A-Fa-f]{2}/.test(pathStr)) pathStr = decodeURIComponent(pathStr);
-      } catch (_) {}
-    }
-    const post = splitPathAndLineRange(pathStr);
-    return {
-      filePath: post.pathPart || pathStr,
-      lineStart: preStart || post.lineStart || null,
-      lineEnd: preEnd || post.lineEnd || null,
-    };
-  }
-
-  function getFileExt(filePath) {
-    const { pathPart } = splitPathAndLineRange(filePath);
-    const clean = String(pathPart || '').split(/[?#]/)[0];
-    const base = clean.split(/[\\/]/).pop() || '';
-    const dot = base.lastIndexOf('.');
-    if (dot <= 0 || dot === base.length - 1) {
-      return base.toLowerCase() === 'dockerfile' ? 'dockerfile' : '';
-    }
-    return base.slice(dot + 1).toLowerCase();
-  }
-
-  function getBaseName(filePath) {
-    const { pathPart } = splitPathAndLineRange(filePath);
-    const clean = String(pathPart || '').replace(/[\\/]+$/, '');
-    const parts = clean.split(/[\\/]/);
-    return parts[parts.length - 1] || clean;
-  }
-
-  function detectPreviewKind(filePath, explicitKind) {
-    if (explicitKind && explicitKind !== 'auto') return explicitKind;
-    return PREVIEW_KIND_BY_EXT[getFileExt(filePath)] || 'auto';
-  }
-
-  function normalizeSlashes(p) {
-    return String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/');
-  }
-
-  function computeRelativePath(absOrRawPath, workspaceRoot) {
-    const raw = String(absOrRawPath || '').trim();
-    if (!raw) return '';
-    const { pathPart, lineStart, lineEnd } = splitPathAndLineRange(raw);
-    const suffix = lineStart ? (lineEnd ? `#L${lineStart}-L${lineEnd}` : `#L${lineStart}`) : '';
-    const normFile = normalizeSlashes(pathPart);
-    if (!workspaceRoot) return normFile + suffix;
-    const normRoot = normalizeSlashes(parseFileUriToPath(workspaceRoot).filePath).replace(/\/$/, '');
-    if (!normRoot) return normFile + suffix;
-    const isWinPath = /^[A-Za-z]:\//.test(normFile) || /^[A-Za-z]:\//.test(normRoot);
-    const cmpFile = isWinPath ? normFile.toLowerCase() : normFile;
-    const cmpRoot = isWinPath ? normRoot.toLowerCase() : normRoot;
-    if (cmpFile === cmpRoot) return '.' + suffix;
-    if (cmpFile.startsWith(cmpRoot + '/')) return normFile.slice(normRoot.length + 1) + suffix;
-    return normFile + suffix;
-  }
-
-  function isHttpUrl(str) {
-    return /^https?:\/\/[^\s]+$/i.test(String(str || '').trim());
-  }
-
-  function toFileUri(filePath) {
-    const p = String(filePath || '').trim();
-    if (!p) return '';
-    if (/^file:\/\//i.test(p)) return p;
-    const norm = normalizeSlashes(p);
-    if (/^[A-Za-z]:\//.test(norm)) return 'file:///' + encodeURI(norm);
-    if (norm.startsWith('/')) return 'file://' + encodeURI(norm);
-    return '';
-  }
-
   function mayContainBareToken(raw) {
     if (!raw || raw.length < 4 || raw.length > 32000) return false;
     const hasSlash = raw.indexOf('/') >= 0;
@@ -339,332 +202,15 @@
     return false;
   }
 
-  function tokenizeBareText(text) {
-    const raw = String(text || '');
-    if (!mayContainBareToken(raw)) return null;
-
-    BARE_TOKEN_RE.lastIndex = 0;
-    const tokens = [];
-    let lastIdx = 0;
-    let match;
-
-    while ((match = BARE_TOKEN_RE.exec(raw)) !== null) {
-      const fullMatch = match[0];
-      const matchStart = match.index;
-      let candidate = fullMatch;
-      let trailing = '';
-
-      while (candidate.length > 0) {
-        const punct = TRAILING_PUNCT_RE.exec(candidate);
-        if (punct) {
-          trailing = punct[0] + trailing;
-          candidate = candidate.slice(0, -punct[0].length);
-          continue;
-        }
-        if (candidate.endsWith(')')) {
-          const opens = (candidate.match(/\(/g) || []).length;
-          const closes = (candidate.match(/\)/g) || []).length;
-          if (closes > opens) {
-            trailing = ')' + trailing;
-            candidate = candidate.slice(0, -1);
-            continue;
-          }
-        }
-        break;
-      }
-
-      let kind = '';
-      let url = '';
-      let filePath = '';
-      let lineStart = null;
-      let lineEnd = null;
-
-      if (match[1]) {
-        if (isHttpUrl(candidate)) {
-          kind = 'url';
-          url = candidate;
-        }
-      } else if (match[2]) {
-        kind = 'url';
-        url = 'http://' + candidate;
-      } else if (match[3] || match[4]) {
-        const parsed = splitPathAndLineRange(candidate);
-        const ext = getFileExt(parsed.pathPart);
-        if (ext && KNOWN_FILE_EXTS.has(ext) && !/^https?:/i.test(candidate)) {
-          kind = 'file';
-          filePath = parsed.pathPart;
-          lineStart = parsed.lineStart;
-          lineEnd = parsed.lineEnd;
-        }
-      }
-
-      if (!kind) continue;
-
-      if (matchStart > lastIdx) {
-        tokens.push({ type: 'text', value: raw.slice(lastIdx, matchStart), start: lastIdx, end: matchStart });
-      }
-      tokens.push({
-        type: kind,
-        display: candidate,
-        url,
-        filePath,
-        lineStart,
-        lineEnd,
-        start: matchStart,
-        end: matchStart + candidate.length,
-      });
-      lastIdx = matchStart + candidate.length;
-      if (trailing) {
-        tokens.push({ type: 'text', value: trailing, start: lastIdx, end: lastIdx + trailing.length });
-        lastIdx += trailing.length;
-      }
-    }
-
-    if (tokens.length === 0) return null;
-    if (lastIdx < raw.length) {
-      tokens.push({ type: 'text', value: raw.slice(lastIdx), start: lastIdx, end: raw.length });
-    }
-    return tokens;
-  }
-
-  function isPathLike(s) {
-    return typeof s === 'string' && (s.startsWith('file://') || /^[A-Za-z]:[\\/]/.test(s) || s.startsWith('/'));
-  }
-
-  function firstAttr(el, names) {
-    if (!el || typeof el.getAttribute !== 'function') return '';
-    for (let i = 0; i < names.length; i++) {
-      const v = el.getAttribute(names[i]);
-      if (v) return v;
-    }
-    return '';
-  }
-
-  function parseByteSize(val) {
-    if (val === null || val === undefined || val === '') return null;
-    const n = typeof val === 'number' ? val : Number(val);
-    return Number.isFinite(n) && n >= 0 ? n : null;
-  }
-
-  function readFiberFileHint(el, maxDepth = 20) {
-    if (!el || typeof el !== 'object') return '';
-    try {
-      const fk = Object.keys(el).find((k) => k.startsWith('__reactFiber') || k.startsWith('__reactProps'));
-      let cur = fk ? el[fk] : null;
-      for (let depth = 0; depth < maxDepth && cur; depth++, cur = cur.return) {
-        if (isPathLike(cur.key)) return cur.key;
-        const p = cur.memoizedProps || (depth === 0 ? cur : null);
-        if (!p || typeof p !== 'object') continue;
-        const direct =
-          p.fileUri || p.uri || p.filePath || p.absoluteUri || p.href ||
-          p['data-uri'] || p['data-active-file-uri'] || p['data-file-uri'];
-        if (typeof direct === 'string' && (direct.startsWith('file://') || /[\\/]/.test(direct))) return direct;
-        const parsedObj = p.parsedUri || p.resource;
-        const objPath = parsedObj && typeof parsedObj === 'object' ? (parsedObj.fsPath || parsedObj.path || '') : '';
-        if (typeof objPath === 'string' && (objPath.startsWith('file://') || /[\\/]/.test(objPath))) return objPath;
-        if (Array.isArray(p.artifactUris) && typeof p.artifactUris[0] === 'string') return p.artifactUris[0];
-        if (isPathLike(p.title)) return p.title;
-      }
-    } catch (_) {}
-    return '';
-  }
-
-  function readFiberSizeHint(el, maxDepth = 20) {
-    if (!el || typeof el !== 'object') return null;
-    try {
-      const fk = Object.keys(el).find((k) => k.startsWith('__reactFiber') || k.startsWith('__reactProps'));
-      let cur = fk ? el[fk] : null;
-      for (let depth = 0; depth < maxDepth && cur; depth++, cur = cur.return) {
-        const p = cur.memoizedProps || (depth === 0 ? cur : null);
-        if (!p || typeof p !== 'object') continue;
-        const raw = p.size ?? p.fileSize ?? p.byteLength ?? p.file?.size ?? p.stat?.size ?? p.meta?.size;
-        const parsed = parseByteSize(raw);
-        if (parsed !== null) return parsed;
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  function isShallowErrorSkipEl(el) {
-    if (!el || el.nodeType !== 1) return true;
-    if (SHALLOW_SKIP_TAGS.has(el.tagName)) return true;
-    if (el.getAttribute?.('data-testid') === 'commentable-content') return true;
-    if (el.classList?.contains?.('monaco-editor')) return true;
-    if (el.hasAttribute?.('data-ag-prism-omni-owned')) return true;
-    return false;
-  }
-
-  function matchesShallowHostError(root) {
-    if (!root || root.nodeType !== 1 || isShallowErrorSkipEl(root)) return false;
-    if ((root.childElementCount ?? root.children?.length ?? 0) > 12) return false;
-    const queue = [root];
-    let elCount = 0;
-    let totalChars = 0;
-    const parts = [];
-    for (let head = 0; head < queue.length; head++) {
-      const el = queue[head];
-      if (el !== root) {
-        if (isShallowErrorSkipEl(el)) continue;
-        if ((el.childElementCount ?? el.children?.length ?? 0) > 12) return false;
-      }
-      if (++elCount > 12) return false;
-      const kids = el.childNodes;
-      if (!kids) continue;
-      for (let i = 0; i < kids.length; i++) {
-        const ch = kids[i];
-        if (!ch) continue;
-        if (ch.nodeType === 3) {
-          const v = ch.nodeValue;
-          if (!v) continue;
-          if (v.length > 4096) return false;
-          totalChars += v.length;
-          if (totalChars > 4096) return false;
-          parts.push(v);
-        } else if (ch.nodeType === 1 && !isShallowErrorSkipEl(ch)) {
-          if (queue.length >= 12) return false;
-          queue.push(ch);
-        }
-      }
-    }
-    return totalChars > 0 && HOST_AUX_ERROR_RE.test(parts.join(' '));
-  }
-
-  function findClosest(el, selector) {
-    let cur = el && el.nodeType === 1 ? el : el && el.parentElement ? el.parentElement : null;
-    while (cur && cur.nodeType === 1) {
-      if (typeof cur.matches === 'function' && cur.matches(selector)) return cur;
-      cur = cur.parentElement;
-    }
-    return null;
-  }
-
-  const MERMAID_ROLE_RE = /flowchart|sequence|diagram|state|gantt|class|er/;
-  function isMermaidContainer(el) {
-    if (!el || el.nodeType !== 1) return false;
-    const tid = String(el.getAttribute?.('data-testid') || '').toLowerCase();
-    const cls = String(el.className || '').toLowerCase();
-    if (tid.includes('mermaid') || /\bmermaid\b/.test(cls)) return Boolean(el.querySelector?.('svg') || el.tagName === 'SVG');
-    if (el.tagName !== 'SVG') return false;
-    const id = String(el.getAttribute?.('id') || '').toLowerCase();
-    const roleDesc = String(el.getAttribute?.('aria-roledescription') || '').toLowerCase();
-    return id.startsWith('mermaid') || MERMAID_ROLE_RE.test(roleDesc);
-  }
-
-  function findMermaidTarget(startEl) {
-    let cur = startEl && startEl.nodeType === 1 ? startEl : startEl?.parentElement;
-    for (let i = 0; i < 8 && cur && cur.nodeType === 1; i++, cur = cur.parentElement) {
-      if (cur.hasAttribute?.('data-omni-mermaid-box')) return cur;
-      if (isMermaidContainer(cur)) return cur.tagName === 'SVG' && cur.parentElement ? cur.parentElement : cur;
-    }
-    return null;
-  }
-
-  function extractTargetMeta(startNode, defaultMermaidLabel = 'Mermaid Diagram') {
-    const el = startNode && startNode.nodeType === 1 ? startNode : startNode?.parentElement;
-    if (!el || findClosest(el, '.ag-omni-menu')) return null;
-
-    const autoSpan = findClosest(el, '.ag-omni-autolink');
-    if (autoSpan) {
-      const autoUrl = autoSpan.getAttribute('data-omni-url');
-      if (autoUrl) return { kind: 'url', url: autoUrl, text: (autoSpan.textContent || '').trim(), element: autoSpan };
-      const autoPath = autoSpan.getAttribute('data-omni-path');
-      if (autoPath) {
-        const ls = parseInt(autoSpan.getAttribute('data-omni-line-start') || '', 10);
-        const le = parseInt(autoSpan.getAttribute('data-omni-line-end') || '', 10);
-        return {
-          kind: 'file', filePath: autoPath,
-          lineStart: Number.isFinite(ls) ? ls : null, lineEnd: Number.isFinite(le) ? le : null,
-          text: (autoSpan.textContent || '').trim(), element: autoSpan,
-        };
-      }
-    }
-
-    const pillEl = findClosest(el, FILE_PILL_SELECTOR);
-    if (pillEl) {
-      let rawRef = firstAttr(pillEl, ['data-uri', 'data-file-uri', 'data-file-path', 'href']);
-      if (!rawRef || rawRef === '#') {
-        const t = pillEl.getAttribute?.('title') || '';
-        if (isPathLike(t) || /[\\/]/.test(t)) rawRef = t;
-      }
-      if (!rawRef) {
-        const nested = pillEl.querySelector?.('[data-uri], a[href^="file:"], [title]');
-        rawRef = firstAttr(nested, ['data-uri', 'href', 'title']);
-      }
-      if (!rawRef) rawRef = readFiberFileHint(pillEl);
-      if (rawRef && !/^https?:\/\//i.test(rawRef)) {
-        const parsed = parseFileUriToPath(rawRef);
-        let { lineStart, lineEnd } = parsed;
-        const labelText = (pillEl.textContent || '').trim();
-        if (!lineStart && labelText) {
-          const lr = splitPathAndLineRange(labelText);
-          if (lr.lineStart) { lineStart = lr.lineStart; lineEnd = lr.lineEnd; }
-        }
-        if (parsed.filePath) {
-          return {
-            kind: 'file', filePath: parsed.filePath,
-            rawUri: rawRef.startsWith('file://') ? rawRef : toFileUri(parsed.filePath),
-            lineStart, lineEnd, text: labelText || getBaseName(parsed.filePath), element: pillEl,
-          };
-        }
-      }
-    }
-
-    const anchor = findClosest(el, 'a[href]');
-    if (anchor) {
-      const href = String(anchor.getAttribute('href') || '').trim();
-      if (isHttpUrl(href)) {
-        return findClosest(anchor, '.ag-prism-thought-overlay')
-          ? { kind: 'url', url: href, text: (anchor.textContent || '').trim(), element: anchor }
-          : null;
-      }
-      if (/^(?:file|vscode-file|antigravity-ide):/i.test(href)) {
-        const p = parseFileUriToPath(href);
-        if (p.filePath) {
-          return {
-            kind: 'file', filePath: p.filePath, rawUri: href,
-            lineStart: p.lineStart, lineEnd: p.lineEnd,
-            text: (anchor.textContent || '').trim() || getBaseName(p.filePath), element: anchor,
-          };
-        }
-      }
-    }
-
-    const thoughtCode = findClosest(el, 'code.ag-prism-thought-code');
-    if (thoughtCode) {
-      const rawCode = (thoughtCode.textContent || '').trim().replace(/^@/, '');
-      if (isHttpUrl(rawCode)) return { kind: 'url', url: rawCode, text: rawCode, element: thoughtCode };
-      if (/^localhost:\d{2,5}(?:\/[^\s]*)?$/i.test(rawCode)) return { kind: 'url', url: 'http://' + rawCode, text: rawCode, element: thoughtCode };
-      if (!/\s/.test(rawCode)) {
-        const p = parseFileUriToPath(rawCode);
-        const ext = getFileExt(p.filePath);
-        if (ext && KNOWN_FILE_EXTS.has(ext)) {
-          return { kind: 'file', filePath: p.filePath, lineStart: p.lineStart, lineEnd: p.lineEnd, text: rawCode, element: thoughtCode };
-        }
-      }
-    }
-
-    const codeHeader = findClosest(el, '[data-testid*="code-block-header"], [data-testid*="code-header"], .code-block-header, [data-code-file]');
-    if (codeHeader && el.tagName !== 'BUTTON') {
-      const rawCodeFile = firstAttr(codeHeader, ['data-code-file', 'data-file-path']) || (el.textContent || codeHeader.textContent || '').trim();
-      const p = splitPathAndLineRange(rawCodeFile);
-      const ext = getFileExt(p.pathPart);
-      if (ext && KNOWN_FILE_EXTS.has(ext) && !/\s/.test(p.pathPart)) {
-        return { kind: 'file', filePath: p.pathPart, lineStart: p.lineStart, lineEnd: p.lineEnd, text: rawCodeFile, element: codeHeader };
-      }
-    }
-
-    const mermaidBox = findMermaidTarget(el);
-    if (mermaidBox) {
-      const svgEl = mermaidBox.tagName === 'SVG' ? mermaidBox : mermaidBox.querySelector?.('svg');
-      if (svgEl?.outerHTML) {
-        return {
-          kind: 'mermaid', rawContent: svgEl.outerHTML,
-          text: (mermaidBox.getAttribute?.('aria-label') || defaultMermaidLabel).trim(), element: mermaidBox,
-        };
-      }
-    }
-    return null;
-  }
+  const {
+    shortStableHash, normalizeLangCode, splitPathAndLineRange, parseFileUriToPath,
+    getFileExt, getBaseName, detectPreviewKind, normalizeSlashes, computeRelativePath,
+    isHttpUrl, toFileUri, tokenizeBareText, isPathLike, firstAttr, parseByteSize,
+    readFiberFileHint, readFiberSizeHint, matchesShallowHostError, findClosest,
+    isMermaidContainer, findMermaidTarget, extractTargetMeta,
+  } = _urlPathMod.createOmniUrlPathHelpers({
+    SHALLOW_SKIP_TAGS, PREVIEW_KIND_BY_EXT, KNOWN_FILE_EXTS, FILE_PILL_SELECTOR, HOST_AUX_ERROR_RE, BARE_TOKEN_RE, mayContainBareToken, TRAILING_PUNCT_RE,
+  });
 
   const ACC = 'var(--ag-cs-accent,var(--primary,#669DF6))';
   const MONO = 'var(--ag-cs-mono-stack,var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace))';
@@ -692,9 +238,11 @@
     `.ag-omni-mermaid-zoom-btn:hover{opacity:1!important;background:color-mix(in srgb,${ACC} 18%,var(--card,#1e293b))}`,
     '.ag-omni-aux-layer{position:fixed;display:flex;flex-direction:column;pointer-events:none;overflow:hidden;z-index:20}',
     '.ag-omni-aux-layer[data-active-mode="workbench"]{background:var(--ag-cs-tonal-0,var(--background,#0B0B0E))}',
-    '.ag-omni-aux-bar{display:flex;align-items:center;gap:6px;padding:4px 10px;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.16)));background:var(--ag-cs-tonal-2,var(--card,var(--ag-cs-panel-bg,rgba(20,23,30,.94))));font-size:11.5px;flex-shrink:0;pointer-events:auto}',
-    '.ag-omni-aux-notice{font-size:11px;color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}',
-    '.ag-omni-sandbox-badge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.2)));background:var(--ag-cs-tonal-1,rgba(255,255,255,.04));color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));font-size:10.5px;font-weight:500;letter-spacing:.01em;line-height:1;white-space:nowrap;user-select:none;opacity:.86}',
+    '.ag-omni-hdr-toggle{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--secondary-foreground,#c4c4ce);opacity:1;cursor:pointer;flex:none;transition:background-color .11s ease,color .11s ease,transform .11s ease}',
+    '.ag-omni-hdr-toggle:hover{background:var(--secondary,rgba(255,255,255,.08));color:var(--foreground,#fff)}',
+    '.ag-omni-hdr-toggle[data-active="1"]{background:transparent;color:var(--ag-cs-accent,var(--primary,#669DF6))}',
+    '.ag-omni-hdr-toggle:active{transform:scale(.95)}',
+    '.ag-omni-hdr-toggle svg{width:18px;height:18px;display:block;flex:none}',
     '.ag-omni-aux-overlay{width:100%;flex:1 1 0%;min-height:0;border:0;display:block;pointer-events:auto;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));opacity:0;transition:opacity 140ms ease}',
     '.ag-omni-aux-overlay[data-wb-ready="1"]{opacity:1}',
     '.ag-omni-aux-overlay[hidden]{display:none!important;pointer-events:none!important}',
@@ -720,9 +268,6 @@
     const mountedAuxSwitches = new Set();
     const auxSwitchByHost = new WeakMap();
     const auxSwitchByView = new WeakMap();
-    let auxResizeObserver = null;
-    let auxLayoutRaf = null;
-    let auxScrollTimer = null;
 
     const textNodeTokenMap = new WeakMap();
     const excludedElCache = new WeakMap();
@@ -733,6 +278,7 @@
     let hoverTokenActive = false;
     let hoverTokenEl = null;
     let pointerMoveRaf = null, pendingPointerTarget = null, pendingPointerX = 0, pendingPointerY = 0;
+    let pointerMoveBound = false, windowBlurred = false;
     let lastPtrEvalX = -9999, lastPtrEvalY = -9999, lastPtrEvalTarget = null, lastHitCache = null;
     let domObserver = null, rootAttrObserver = null, scanTimer = null, textScanTimer = null, scanSliceTimer = null;
     const pendingScanRoots = new Set(), pendingTextNodes = new Set(), scanWorkQueue = [], scanWorkSet = new Set();
@@ -990,15 +536,46 @@
     }
 
     function openHostSidePanel(reduxStore, hasV2, st, treeId) {
-      reduxStore.dispatch({ type: 'sidePanel/setSidePanelOpen', payload: { treeId, isOpen: true } });
+      reduxStore.dispatch({
+        type: 'sidePanel/setSidePanelOpen',
+        payload: { ...(hasV2 ? { panelScope: treeId } : {}), treeId, isOpen: true },
+      });
       if (hasV2 && treeId?.kind === 'cascadeId' && st.sidePanelV2?.overviewPanelOpen?.[treeId.cascadeId]) {
         reduxStore.dispatch({ type: 'sidePanelV2/setOverviewPanelOpen', payload: { cascadeId: treeId.cascadeId, open: false } });
       }
     }
 
+    function scheduleHostTabActivate(reduxStore, treeId, tabId, wantName) {
+      if (!D?.querySelectorAll || !W?.setTimeout) return;
+      const syncTab = (triesLeft) => {
+        if (destroyed) return;
+        try {
+          const curUrlTab = new URLSearchParams(W.location?.search || '').get('tab') || '';
+          const curSt = reduxStore.getState?.() || {};
+          const curPane = getSidePanelPaneSlice(curSt.sidePanelV2, treeId);
+          if (curUrlTab === tabId && curPane?.activeTabId === tabId) return;
+          const split = D.querySelector('[data-testid="aux-pane-split"]') || D;
+          const byId = Array.from(split.querySelectorAll('button[data-tab-id], [data-tab-id]')).find(
+            (el) => el.getAttribute?.('data-tab-id') === tabId
+          );
+          const tabBtn = byId || (() => {
+            if (!wantName) return null;
+            const leaf = Array.from(split.querySelectorAll('span, div, button')).find(
+              (el) => el.children.length === 0 && String(el.textContent || '').trim() === wantName
+            );
+            return leaf && (findClosest(leaf, '[role="tab"], [draggable="true"], button') || leaf);
+          })();
+          if (tabBtn?.click) { tabBtn.click(); return; }
+        } catch (_) {}
+        if (triesLeft > 0) W.setTimeout(() => syncTab(triesLeft - 1), 60);
+      };
+      W.setTimeout(() => syncTab(6), 40);
+    }
+
     function openInHostNativeBrowserTab(rawUrl, opts = {}) {
       const url = String(rawUrl || '').trim();
       if (!url) return false;
+      try { W?.__agPrismSideStage?.setMainTabActive?.(false); } catch (_) {}
 
       const title = String(opts.title || '').trim();
       const preferredTabId = String(opts.preferredTabId || '').trim();
@@ -1109,6 +686,7 @@
             type: hasV2 ? 'sidePanelV2/setActiveTab' : 'sidePanel/setActiveTab',
             payload: hasV2 ? { panelScope: treeId, treeId, tabId } : { treeId, tabId },
           });
+          if (hasV2) scheduleHostTabActivate(reduxStore, treeId, tabId, title);
           recordNativeTabOpen({ method: 'redux', url, tabId, title, treeId });
           return true;
         } catch (_) {}
@@ -1232,6 +810,8 @@
         ['theme', vs.theme], ['palette', vs.palette], ['lightPreset', vs.lightPreset],
         ['accent', vs.accent], ['corners', vs.corners], ['lang', vs.lang],
       ];
+      if (opts.embed) pairs.push(['embed', String(opts.embed)]);
+      if (W?.location?.origin && W.location.origin !== 'null') pairs.push(['parentOrigin', String(W.location.origin)]);
       if (opts.name) pairs.push(['name', String(opts.name)]);
       if (opts.lineStart) pairs.push(['lineStart', String(opts.lineStart)]);
       if (opts.lineEnd) pairs.push(['lineEnd', String(opts.lineEnd)]);
@@ -1242,12 +822,27 @@
       return `${meta.baseUrl}/viewer?${qs}${hash}`;
     }
 
+    function readHostCssVariables() {
+      const out = {};
+      try {
+        const cs = D?.documentElement && typeof W?.getComputedStyle === 'function' ? W.getComputedStyle(D.documentElement) : null;
+        if (!cs) return out;
+        for (const k of ['--ag-cs-tonal-0', '--ag-cs-tonal-1', '--ag-cs-tonal-2', '--ag-cs-tonal-3', '--font-sans', '--ag-prism-bg-popover', '--ag-prism-border-default', '--ag-prism-text-primary']) {
+          const v = String(cs.getPropertyValue(k) || '').trim();
+          if (v) out[k] = v;
+        }
+      } catch (_) {}
+      return out;
+    }
+
     function buildSyncPayload(sessionOverride) {
       const { theme, palette, lightPreset, accent, corners, lang } = readVisualState();
       return {
         type: 'ag-prism-workbench-sync',
         theme, palette, lightPreset, accent, corners, lang,
+        cssVariables: readHostCssVariables(),
         path: sessionOverride?.filePath || '',
+        ...(typeof sessionOverride?.floatingComposerInset === 'number' ? { floatingComposerInset: sessionOverride.floatingComposerInset } : {}),
         ...(sessionOverride?.lineStart ? { lineStart: sessionOverride.lineStart } : {}),
         ...(sessionOverride?.lineEnd ? { lineEnd: sessionOverride.lineEnd } : {}),
         ...(sessionOverride?.rawContent ? { rawContent: sessionOverride.rawContent } : {}),
@@ -1261,7 +856,16 @@
       } catch (_) {}
     }
 
+    let artifactPolishCtl = null;
+    function syncArtifactPolish(scopeEl) {
+      const mod = W?.__agPrismOmniArtifactPolish || G.__agPrismOmniArtifactPolish;
+      if (!mod?.createArtifactPolishController) return;
+      if (!artifactPolishCtl) artifactPolishCtl = mod.createArtifactPolishController({ win: W, doc: D });
+      try { artifactPolishCtl.sync(scopeEl); } catch (_) {}
+    }
+
     function broadcastThemeAndLocaleSync() {
+      syncArtifactPolish(D);
       const s = getStrings();
       for (const rec of mountedAuxSwitches) {
         if (rec.iframe && rec.iframe.isConnected && rec.iframe.contentWindow) {
@@ -1286,6 +890,44 @@
       return openInHostNativeBrowserTab(url);
     }
 
+    function openLocalFileInHostPanel(absPath, opts = {}) {
+      const clean = String(absPath || '').trim();
+      if (!clean) return false;
+      const fileUri = toFileUri(clean);
+      if (!fileUri) return false;
+      const { reduxStore } = discoverHostBridge();
+      if (reduxStore && typeof reduxStore.dispatch === 'function') {
+        try {
+          const st = reduxStore.getState?.() || {};
+          const hasV2 = Boolean(st.sidePanelV2);
+          const treeId = resolveHostTreeId(reduxStore, null);
+          const cascadeId = treeId?.kind === 'cascadeId' ? treeId.cascadeId : undefined;
+          const baseUri = fileUri.split('#')[0];
+          const tabId = `file__${baseUri}`;
+          openHostSidePanel(reduxStore, hasV2, st, treeId);
+          reduxStore.dispatch({
+            type: hasV2 ? 'sidePanelV2/setContent' : 'sidePanel/setContent',
+            payload: {
+              ...(hasV2 ? { panelScope: treeId } : {}),
+              treeId,
+              tabId,
+              keepOpen: true,
+              background: false,
+              content: { type: 'fileView', fileView: { fileUri: baseUri, ...(cascadeId ? { cascadeId } : {}) } },
+            },
+          });
+          reduxStore.dispatch({
+            type: hasV2 ? 'sidePanelV2/setActiveTab' : 'sidePanel/setActiveTab',
+            payload: hasV2 ? { panelScope: treeId, treeId, tabId } : { treeId, tabId },
+          });
+          if (hasV2) scheduleHostTabActivate(reduxStore, treeId, tabId, opts.title || getBaseName(clean));
+          recordNativeTabOpen({ method: 'fileView', url: baseUri, tabId, title: opts.title || getBaseName(clean), treeId });
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
     async function openFile(rawFilePath, opts = {}) {
       const parsed = parseFileUriToPath(rawFilePath);
       const cleanPath = parsed.filePath;
@@ -1304,15 +946,30 @@
         if (res?.ok && res.absPath) finalPath = res.absPath;
         else if (wsHint) finalPath = normalizeSlashes(wsHint).replace(/\/$/, '') + '/' + finalPath.replace(/^\.\//, '');
       }
+
+      const baseTitle = opts.title || (finalPath ? getBaseName(finalPath) : getStrings().omniZoomDiagram);
+      const resolvedKind = isInlineMermaid ? 'mermaid' : detectPreviewKind(finalPath, opts.kind);
+
+      if (!isInlineMermaid && finalPath) {
+        if (openLocalFileInHostPanel(finalPath, { lineStart, lineEnd, title: baseTitle, kind: resolvedKind })) {
+          try { W?.__agPrismSideStage?.setMainTabActive?.(false); } catch (_) {}
+          return true;
+        }
+        if (typeof env.onNativeTabOpen === 'function') {
+          const fallbackEntry = { method: 'fallback', url: toFileUri(finalPath) || finalPath, tabId: `file__${finalPath}`, title: baseTitle, treeId: null };
+          recordNativeTabOpen(fallbackEntry);
+          try { env.onNativeTabOpen(fallbackEntry); } catch (_) {}
+          return true;
+        }
+        return openExternalTarget(finalPath);
+      }
+
       const meta = await ensureServerMeta();
       if (!meta) return finalPath ? openExternalTarget(finalPath) : false;
-
-      const resolvedKind = isInlineMermaid ? 'mermaid' : detectPreviewKind(finalPath, opts.kind);
-      const baseTitle = opts.title || (finalPath ? getBaseName(finalPath) : getStrings().omniZoomDiagram);
       const rangeSuffix = lineStart ? (lineEnd ? ` #L${lineStart}-L${lineEnd}` : ` #L${lineStart}`) : '';
-      const preferredTabId = isInlineMermaid ? 'prism-omni__mermaid' : `prism-omni__${shortStableHash(normalizeSlashes(finalPath).toLowerCase())}`;
+      const preferredTabId = 'prism-omni__mermaid';
       const viewerUrl = buildViewerUrl(meta, {
-        filePath: finalPath, kind: resolvedKind, name: baseTitle, lineStart, lineEnd, rawContent: isInlineMermaid ? opts.rawContent || '' : '',
+        filePath: finalPath, kind: resolvedKind, name: baseTitle, lineStart, lineEnd, rawContent: opts.rawContent || '',
       });
       return openInHostNativeBrowserTab(viewerUrl, { title: `${baseTitle}${rangeSuffix}`, preferredTabId });
     }
@@ -1333,7 +990,7 @@
 
     const NO_TRANSLATE_ATTRS = [
       ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
-      ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''],
+      ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true'],
     ];
     function markNoTranslate(el) {
       if (!el || typeof el.setAttribute !== 'function') return el;
@@ -1355,7 +1012,23 @@
       return p || b;
     }
 
-    function getAuxPortal() {
+    function getAuxPortal(hostEl) {
+      const focusScope = hostEl && typeof findClosest === 'function' ? findClosest(hostEl, '[data-side-panel-focus-scope="true"]') : null;
+      if (focusScope && D && typeof D.createElement === 'function') {
+        try {
+          if (W?.getComputedStyle?.(focusScope)?.position === 'static' && focusScope.style) focusScope.style.position = 'relative';
+        } catch (_) {}
+        let sp = focusScope.querySelector?.('[data-ag-prism-aux-portal="1"]') || null;
+        if (!sp) {
+          sp = markNoTranslate(D.createElement('div'));
+          sp.setAttribute('data-ag-prism-aux-portal', '1');
+          sp.setAttribute('data-ag-owned', '1');
+          sp.setAttribute('data-ag-prism-omni-owned', '1');
+          if (sp.style) sp.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:5;contain:layout style';
+          focusScope.appendChild(sp);
+        }
+        return sp;
+      }
       const b = D?.body || D?.documentElement;
       if (!b) return null;
       let p = D.getElementById?.('ag-prism-aux-portal') || b.querySelector?.('#ag-prism-aux-portal');
@@ -1371,7 +1044,7 @@
     }
 
     function openContextMenuAt(clientX, clientY, headerLabel, entries) {
-      if (!D) return;
+      if (!D || W?.__agPrismContextMenu?.isActive?.()) return;
       closeContextMenu();
 
       const menu = markNoTranslate(D.createElement('div'));
@@ -1665,20 +1338,238 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
       pendingPointerTarget = null; lastHitCache = null; lastPtrEvalTarget = null; lastPtrEvalX = lastPtrEvalY = -9999;
     }
 
+    function shouldBindPointerMove() {
+      if (!mounted || !enabled || !D || windowBlurred || D.hidden) return false;
+      if (typeof D.hasFocus === 'function' && D.hasFocus() === false) return false;
+      return ((urlHighlight?.size || 0) + (pathHighlight?.size || 0)) > 0;
+    }
+
+    function syncPointerMoveBinding() {
+      const want = shouldBindPointerMove();
+      if (want === pointerMoveBound) return;
+      if (!D) { pointerMoveBound = false; return; }
+      if (want) {
+        D.addEventListener('mousemove', onDocPointerMove, { passive: true });
+        pointerMoveBound = true;
+      } else {
+        D.removeEventListener('mousemove', onDocPointerMove, { passive: true });
+        pointerMoveBound = false;
+        cancelPendingPointerRaf();
+        if (hoverTokenActive) setHoverTokenCursor(false);
+      }
+    }
+
+    function onWindowFocus() {
+      windowBlurred = false;
+      syncPointerMoveBinding();
+    }
+
     function onWindowBlurOrScroll(ev) {
       if (activeMenuEl) { if (ev?.type === 'scroll' && findClosest(ev.target, '.ag-omni-menu')) return; closeContextMenu(); }
       cancelPendingPointerRaf(); if (hoverTokenActive) setHoverTokenCursor(false);
+      if (ev?.type === 'blur') { windowBlurred = true; syncPointerMoveBinding(); }
+      else if (ev?.type === 'visibilitychange') syncPointerMoveBinding();
       if (mountedAuxSwitches.size > 0) {
         if (ev?.type === 'resize') scheduleAuxLayoutSync(false);
         else if (ev?.type === 'scroll') scheduleAuxLayoutSync(true);
       }
     }
+    function findMountedAuxRec(ctx) {
+      for (const rec of mountedAuxSwitches) {
+        if (ctx?.target && rec.iframe === ctx.target) return rec;
+        if (ctx?.filePath && rec.filePath === ctx.filePath) return rec;
+      }
+      return Array.from(mountedAuxSwitches).find((r) => r.activeMode === 'workbench' && r.iframe?.isConnected) || null;
+    }
+
+    function listStripNativeTabs(ctx) {
+      const strip = ctx?.stripEl?.isConnected ? ctx.stripEl : D?.querySelector?.('[data-side-panel-strip]');
+      if (!strip || typeof strip.querySelectorAll !== 'function') return { strip: null, tabs: [], targetTab: null, targetIdx: -1 };
+      const tabs = Array.from(strip.querySelectorAll('[data-tab-id], [role="tab"]')).filter(
+        (el) => el && el.getAttribute?.('data-ag-ss-main-tab-btn') !== '1'
+      );
+      let targetTab = ctx?.tabEl && tabs.includes(ctx.tabEl) ? ctx.tabEl : null;
+      if (!targetTab && ctx?.tabId) targetTab = tabs.find((el) => el.getAttribute?.('data-tab-id') === ctx.tabId) || null;
+      if (!targetTab) {
+        const aid = strip.getAttribute?.('data-active-tab-id');
+        if (aid) targetTab = tabs.find((el) => el.getAttribute?.('data-tab-id') === aid) || null;
+      }
+      return { strip, tabs, targetTab, targetIdx: targetTab ? tabs.indexOf(targetTab) : -1 };
+    }
+
+    function readTabFiberHandlers(tabEl) {
+      if (!tabEl || typeof Object.keys !== 'function') return null;
+      try {
+        const fk = Object.keys(tabEl).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactProps$'));
+        let f = fk ? tabEl[fk] : null;
+        for (let d = 0; f && d < 8; d++, f = f.return) {
+          const p = f.memoizedProps || f.pendingProps;
+          if (p && (typeof p.onClose === 'function' || typeof p.onCloseOtherTabs === 'function')) return p;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function closeSingleStripTab(tabEl) {
+      if (!tabEl) return false;
+      const fp = readTabFiberHandlers(tabEl);
+      if (typeof fp?.onClose === 'function') {
+        try { fp.onClose(); return true; } catch (_) {}
+      }
+      const innerBtn = tabEl.querySelector?.('button[aria-label*="Close" i], button[aria-label*="关闭"], [data-testid*="close"]');
+      if (innerBtn?.click) { innerBtn.click(); return true; }
+      const sibBtns = Array.from(tabEl.parentElement?.querySelectorAll?.('button') || []);
+      const sibClose = sibBtns.find((b) => b !== tabEl && /close|关闭/i.test(String(b.getAttribute?.('aria-label') || b.getAttribute?.('title') || '')));
+      if (sibClose?.click) { sibClose.click(); return true; }
+      return false;
+    }
+
+    function handleAuxAction(action, ctx) {
+      if (action === 'close' || action === 'close-others' || action === 'close-right') {
+        const { tabs, targetTab, targetIdx } = listStripNativeTabs(ctx);
+        if (!targetTab || targetIdx < 0) return false;
+        if (action === 'close') return closeSingleStripTab(targetTab);
+        if (action === 'close-others') {
+          const others = tabs.filter((_, i) => i !== targetIdx);
+          if (!others.length) return false;
+          const fp = readTabFiberHandlers(targetTab);
+          if (typeof fp?.onCloseOtherTabs === 'function') {
+            try { fp.onCloseOtherTabs(); return true; } catch (_) {}
+          }
+          let closed = 0;
+          for (let i = others.length - 1; i >= 0; i--) { if (closeSingleStripTab(others[i])) closed++; }
+          return closed > 0;
+        }
+        const rightTabs = tabs.slice(targetIdx + 1);
+        if (!rightTabs.length) return false;
+        let closed = 0;
+        for (let i = rightTabs.length - 1; i >= 0; i--) { if (closeSingleStripTab(rightTabs[i])) closed++; }
+        return closed > 0;
+      }
+      if (action === 'toggle-fullscreen') {
+        D?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.click?.();
+        return true;
+      }
+      if (action === 'open-link' && ctx?.href) {
+        void openUrl(ctx.href, 'auto');
+        return true;
+      }
+      if (ctx?.isArtifact) {
+        const artApi = W?.__agPrismArtifactPolish || G.__agPrismArtifactPolish;
+        if (action === 'toggle-toc') { artApi?.toggleToc?.(); return true; }
+        if (action === 'toggle-width') { artApi?.toggleWidth?.(); return true; }
+        return false;
+      }
+      const rec = findMountedAuxRec(ctx);
+      if (action === 'open-editor') {
+        if (rec?.switchMode) { void rec.switchMode(false); return true; }
+        const fp = ctx?.filePath || rec?.filePath || '';
+        if (fp) { void openExternalTarget(fp); return true; }
+        return false;
+      }
+      if (action === 'open-external') {
+        const fp = ctx?.filePath || rec?.filePath || '';
+        if (fp) { void openExternalTarget(fp); return true; }
+        return false;
+      }
+      if (action === 'toggle-source' || action === 'toggle-toc' || action === 'toggle-width' || action === 'reload') {
+        if (rec?.iframe?.contentWindow && serverMeta?.baseUrl) {
+          try {
+            rec.iframe.contentWindow.postMessage({ type: 'ag-prism-workbench-command', action }, serverMeta.baseUrl);
+            return true;
+          } catch (_) {}
+        }
+        if (action === 'toggle-source' && rec?.switchMode) {
+          void rec.switchMode(rec.activeMode !== 'workbench');
+          return true;
+        }
+      }
+      return false;
+    }
+
     function onWindowMessage(ev) {
-      if (!enabled || !ev || !ev.data || typeof ev.data !== 'object' || !serverMeta?.baseUrl || ev.origin !== serverMeta.baseUrl || ev.data.type !== 'ag-prism-workbench-ready') return;
+      if (!enabled || !ev || !ev.data || typeof ev.data !== 'object' || !serverMeta?.baseUrl || ev.origin !== serverMeta.baseUrl) return;
+      let matchedRec = null;
       for (const rec of mountedAuxSwitches) {
         if (rec.iframe && rec.iframe.isConnected && ev.source === rec.iframe.contentWindow) {
-          rec.iframe.setAttribute('data-wb-ready', '1'); pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath }); return;
+          matchedRec = rec;
+          break;
         }
+      }
+      if (!matchedRec) return;
+      if (ev.data.type === 'ag-prism-workbench-dismiss') {
+        try { (W?.__agPrismContextMenu || G.__agPrismContextMenu)?.close?.(true); } catch (_) {}
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-ready') {
+        matchedRec.iframe.setAttribute('data-wb-ready', '1');
+        matchedRec.annotatable = Boolean(ev.data.canAnnotate);
+        if (matchedRec.layer) {
+          if (matchedRec.annotatable) matchedRec.layer.setAttribute('data-wb-annotatable', '1');
+          else matchedRec.layer.removeAttribute('data-wb-annotatable');
+        }
+        try { (W?.__agPrismSideStage || G.__agPrismSideStage)?.syncStageNow?.(); } catch (_) {}
+        pushWorkbenchSyncToIframe(matchedRec.iframe, { filePath: matchedRec.filePath, floatingComposerInset: matchedRec.floatingComposerInset || 0 });
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-state') {
+        matchedRec.annotatable = Boolean(ev.data.canAnnotate);
+        if (matchedRec.layer) {
+          if (matchedRec.annotatable) matchedRec.layer.setAttribute('data-wb-annotatable', '1');
+          else matchedRec.layer.removeAttribute('data-wb-annotatable');
+        }
+        try { (W?.__agPrismSideStage || G.__agPrismSideStage)?.syncStageNow?.(); } catch (_) {}
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-start-capture') {
+        (W?.__agPrismSideStage || G.__agPrismSideStage)?.startCapture?.();
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-aux-action') {
+        handleAuxAction(ev.data.action, { filePath: ev.data.path || matchedRec.filePath, target: matchedRec.iframe });
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-contextmenu') {
+        const cm = W?.__agPrismContextMenu || G.__agPrismContextMenu;
+        if (!cm?.openAt) return;
+        const ir = matchedRec.iframe.getBoundingClientRect?.() || { left: 0, top: 0 };
+        const hostX = Math.round((ir.left || 0) + (Number(ev.data.clientX) || 0));
+        const hostY = Math.round((ir.top || 0) + (Number(ev.data.clientY) || 0));
+        const wbKind = String(ev.data.workbenchKind || detectPreviewKind(matchedRec.filePath) || '');
+        const rawHref = String(ev.data.href || '').trim();
+        let safeHref = '';
+        if (/^https?:\/\//i.test(rawHref)) {
+          try { const u = new URL(rawHref); if (u.protocol === 'http:' || u.protocol === 'https:') safeHref = u.href; } catch (_) {}
+        }
+        const kind = ev.data.contextKind === 'code-block'
+          ? 'aux-code'
+          : (ev.data.contextKind === 'link' && safeHref)
+            ? 'aux-link'
+            : (wbKind === 'image' && ev.data.contextKind === 'image')
+              ? 'aux-image'
+              : 'aux-preview';
+        const ctx = {
+          zone: 'aux',
+          kind,
+          workbenchKind: wbKind,
+          isCanvasMode: Boolean(ev.data.isCanvasMode),
+          canAnnotate: Boolean(ev.data.canAnnotate),
+          isWorkbenchMd: wbKind === 'markdown',
+          isWorkspaceFile: Boolean(matchedRec.filePath),
+          filePath: matchedRec.filePath,
+          tabTitle: ev.data.title || getBaseName(matchedRec.filePath),
+          selectedText: String(ev.data.selectedText || ''),
+          codeText: String(ev.data.codeText || ''),
+          codeLang: String(ev.data.codeLang || ''),
+          href: safeHref,
+          markdownText: String(ev.data.markdownText || ''),
+          isSourceMode: Boolean(ev.data.isSourceMode),
+          canToggleWidth: Boolean(ev.data.canToggleWidth),
+          widthMode: ev.data.widthMode || 'centered',
+          target: matchedRec.iframe,
+          bodyEl: matchedRec.hostEl,
+        };
+        cm.openAt(hostX, hostY, { ctx, target: matchedRec.iframe, selectedText: ctx.selectedText });
       }
     }
 
@@ -1747,6 +1638,7 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
       }
       textNodeTokenMap.delete(textNode);
       trackedHighlightNodes.delete(textNode);
+      syncPointerMoveBinding();
     }
 
     let lastPruneAt = 0;
@@ -1868,8 +1760,11 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         }
         textNodeTokenMap.set(textNode, { rawValue: raw, spans, parentEl: curParent, ancestors });
         trackedHighlightNodes.add(textNode);
+        syncPointerMoveBinding();
       } else if (existing) {
         clearHighlightEntryForNode(textNode);
+      } else {
+        syncPointerMoveBinding();
       }
     }
 
@@ -1976,480 +1871,17 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         decoratedMermaidBoxes.add(box);
       }
     }
-
-    function extractAuxFileRef(viewEl) {
-      if (!viewEl) return '';
-      const directAttr = firstAttr(viewEl, ['data-omni-aux-file', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path']);
-      if (directAttr) return directAttr;
-      const subNode = viewEl.querySelector?.('[data-active-file-uri], [data-file-uri], [data-uri]');
-      const subAttr = firstAttr(subNode, ['data-active-file-uri', 'data-file-uri', 'data-uri']);
-      if (subAttr) return subAttr;
-      const fromSelf = readFiberFileHint(viewEl, 20);
-      if (fromSelf) return fromSelf;
-      if (viewEl.firstElementChild) {
-        const fromChild = readFiberFileHint(viewEl.firstElementChild, 10);
-        if (fromChild) return fromChild;
-      }
-      if (viewEl.parentElement && viewEl.parentElement !== D?.body && viewEl.parentElement !== D?.documentElement) {
-        return readFiberFileHint(viewEl.parentElement, 20);
-      }
-      return '';
-    }
-
-    function readSyncFileSizeHint(viewEl, hostEl) {
-      for (const el of [viewEl, hostEl]) {
-        const attrVal = parseByteSize(el?.getAttribute?.('data-omni-file-size'));
-        if (attrVal !== null) return attrVal;
-      }
-      for (const el of [hostEl, viewEl, hostEl?.firstElementChild, viewEl?.firstElementChild, hostEl?.parentElement]) {
-        if (!el || el === D?.body || el === D?.documentElement) continue;
-        const fz = readFiberSizeHint(el, 20);
-        if (fz !== null) return fz;
-      }
-      return null;
-    }
-
-    function isRecStale(rec, opGen) {
-      return !enabled || destroyed || !rec.hostEl?.isConnected || !mountedAuxSwitches.has(rec) || (opGen !== undefined && rec.gen !== opGen);
-    }
-
-    async function resolveAutoPreviewFileSize(rec, opGen) {
-      if (isRemote()) return null;
-      const syncSize = readSyncFileSizeHint(rec.viewEl, rec.hostEl);
-      if (syncSize !== null) return syncSize;
-      const hasRpc = Boolean(W?.__agPrismOmniBridge?.call || typeof W?.__agPrismOmniCall === 'function');
-      if (hasRpc) {
-        const res = await callOmniRpc('resolvePath', { rawPath: rec.filePath }, 1500);
-        if (isRecStale(rec, opGen)) return null;
-        if (res?.ok && res.exists !== false && typeof res.size === 'number' && Number.isFinite(res.size) && res.size >= 0) {
-          return res.size;
-        }
-      }
-      const fetchFn = typeof W?.fetch === 'function' ? W.fetch.bind(W) : (typeof fetch === 'function' ? fetch : null);
-      if (fetchFn && serverMeta?.baseUrl && serverMeta?.token) {
-        try {
-          const url = `${serverMeta.baseUrl}/meta?token=${encodeURIComponent(serverMeta.token)}&path=${encodeURIComponent(rec.filePath)}&headBytes=1`;
-          const resp = await fetchFn(url);
-          if (isRecStale(rec, opGen)) return null;
-          if (resp?.ok) {
-            const data = await resp.json();
-            if (isRecStale(rec, opGen)) return null;
-            if (data && typeof data.size === 'number' && Number.isFinite(data.size) && data.size >= 0) return data.size;
-          }
-        } catch (_) {}
-      }
-      return null;
-    }
-
-    function isValidAuxShell(shell) {
-      if (!shell || shell === D?.body || shell === D?.documentElement) return false;
-      const shellTid = String(shell.getAttribute?.('data-testid') || '');
-      if (shellTid.includes('split') || shellTid === 'overview-panel-host' || shellTid === 'conversation-view') return false;
-      return !findClosest(shell, '[data-testid="conversation-view"], aside, .agy-home, .ag-omni-menu');
-    }
-
-    function resolveAuxMountHost(viewEl) {
-      const tid = String(viewEl.getAttribute?.('data-testid') || '');
-      if (viewEl.classList?.contains?.('relative') && viewEl.classList?.contains?.('h-full') && isValidAuxShell(viewEl)) {
-        return viewEl;
-      }
-      const isChildLeaf =
-        tid === 'binary-file-no-preview' ||
-        tid === 'artifact-pdf-no-preview' ||
-        viewEl.hasAttribute?.('data-omni-aux-error') ||
-        viewEl.hasAttribute?.('data-omni-aux-file') ||
-        matchesShallowHostError(viewEl);
-      if (isChildLeaf && viewEl.parentElement) {
-        const shell = findClosest(viewEl.parentElement, '.relative.h-full.w-full');
-        if (isValidAuxShell(shell)) return shell;
-        const parent = viewEl.parentElement;
-        const ptid = String(parent.getAttribute?.('data-testid') || '');
-        if (parent !== D.body && parent !== D.documentElement && !ptid.includes('split') && ptid !== 'conversation-view' && parent.children?.length === 1) {
-          return parent;
-        }
-      }
-      return viewEl;
-    }
-
-    function isAutoPreviewFilePath(filePath) {
-      const ext = getFileExt(filePath);
-      return Boolean(ext && AUTO_PREVIEW_EXTS.has(ext));
-    }
-
-    function isNodeAncestorOf(ancestor, node) {
-      let cur = node?.parentElement;
-      while (cur) {
-        if (cur === ancestor) return true;
-        cur = cur.parentElement;
-      }
-      return false;
-    }
-
-    function hasMountedAuxAncestor(el) {
-      let cur = el;
-      while (cur && cur.nodeType === 1) {
-        if (auxSwitchByHost.has(cur) || auxSwitchByView.has(cur)) return true;
-        cur = cur.parentElement;
-      }
-      return false;
-    }
-
-    function syncAllAuxLayerRects() {
-      auxLayoutRaf = null;
-      if (!mountedAuxSwitches.size) return;
-      const list = Array.from(mountedAuxSwitches);
-      const rects = new Array(list.length);
-      for (let i = 0; i < list.length; i++) {
-        const h = list[i].hostEl;
-        rects[i] = h && h.isConnected && typeof h.getBoundingClientRect === 'function' ? h.getBoundingClientRect() : null;
-      }
-      for (let i = 0; i < list.length; i++) {
-        const layer = list[i].layer;
-        if (!layer || !layer.style) continue;
-        const r = rects[i];
-        if (!r || !(r.width > 0) || !(r.height > 0)) {
-          layer.style.display = 'none';
-        } else {
-          layer.style.display = 'flex';
-          layer.style.left = `${Math.round(r.left)}px`;
-          layer.style.top = `${Math.round(r.top)}px`;
-          layer.style.width = `${Math.round(r.width)}px`;
-          layer.style.height = `${Math.round(r.height)}px`;
-        }
-      }
-    }
-
-    function cancelAuxLayoutSync() {
-      if (auxScrollTimer) { clearTimeout(auxScrollTimer); auxScrollTimer = null; }
-      if (auxLayoutRaf !== null) { try { W?.cancelAnimationFrame?.(auxLayoutRaf); } catch (_) {} auxLayoutRaf = null; }
-    }
-
-    function scheduleAuxLayoutSync(throttled = false) {
-      if (!mountedAuxSwitches.size) return;
-      if (throttled) {
-        if (auxScrollTimer) return;
-        auxScrollTimer = setTimeout(() => {
-          auxScrollTimer = null;
-          scheduleAuxLayoutSync(false);
-        }, 48);
-        return;
-      }
-      if (auxLayoutRaf !== null) return;
-      if (typeof W?.requestAnimationFrame === 'function') {
-        auxLayoutRaf = W.requestAnimationFrame(syncAllAuxLayerRects);
-      } else {
-        syncAllAuxLayerRects();
-      }
-    }
-
-    function ensureAuxResizeObserver() {
-      if (!auxResizeObserver && typeof W?.ResizeObserver === 'function') {
-        try {
-          auxResizeObserver = new W.ResizeObserver(() => scheduleAuxLayoutSync(false));
-        } catch (_) {}
-      }
-      return auxResizeObserver;
-    }
-
-    function syncAuxBarUi(rec, strings) {
-      if (!rec || !rec.bar) return;
-      const s = strings || getStrings();
-      const isAuto = isAutoPreviewFilePath(rec.filePath);
-      if (rec.btnWb) rec.btnWb.textContent = isAuto ? s.omniViewPreview : s.omniViewWorkbench;
-      if (rec.btnRaw) rec.btnRaw.textContent = isAuto ? s.omniViewSource : s.omniViewRaw;
-      if (rec.sizeBlocked && rec.activeMode === 'raw') {
-        if (!rec.noticeEl && D) {
-          const notice = markNoTranslate(D.createElement('span'));
-          notice.className = 'ag-omni-aux-notice';
-          notice.setAttribute('data-testid', 'ag-omni-large-file-notice');
-          notice.setAttribute('data-ag-prism-omni-owned', '1');
-          rec.noticeEl = notice;
-        }
-        if (rec.noticeEl) {
-          rec.noticeEl.textContent = s.omniLargeAutoPreviewSkipped;
-          rec.noticeEl.title = s.omniLargeAutoPreviewSkipped;
-          if (rec.noticeEl.parentNode !== rec.bar) {
-            if (rec.sandboxBadge && rec.sandboxBadge.parentNode === rec.bar) rec.bar.insertBefore(rec.noticeEl, rec.sandboxBadge);
-            else rec.bar.appendChild(rec.noticeEl);
-          }
-        }
-      } else if (rec.noticeEl) {
-        try { rec.noticeEl.remove?.(); } catch (_) {}
-        rec.noticeEl = null;
-      }
-      if (isAuto) {
-        if (!rec.sandboxBadge && D) {
-          const badge = markNoTranslate(D.createElement('span'));
-          badge.className = 'ag-omni-sandbox-badge';
-          badge.setAttribute('data-testid', 'ag-omni-sandbox-badge');
-          badge.setAttribute('data-ag-prism-omni-owned', '1');
-          rec.sandboxBadge = badge;
-        }
-        if (rec.sandboxBadge) {
-          rec.sandboxBadge.textContent = s.omniSandboxIsolated;
-          rec.sandboxBadge.title = s.omniSandboxIsolated;
-          if (rec.sandboxBadge.parentNode !== rec.bar) rec.bar.appendChild(rec.sandboxBadge);
-        }
-      } else if (rec.sandboxBadge) {
-        try { rec.sandboxBadge.remove?.(); } catch (_) {}
-        rec.sandboxBadge = null;
-      }
-    }
-
-    function isAutoPreviewAuxShell(shell) {
-      if (!isValidAuxShell(shell)) return false;
-      if (!findClosest(shell, '[data-testid="aux-pane-split"]')) return false;
-      if (findClosest(shell, '[data-testid="csv-file-viewer"], video')) return false;
-      if (shell.querySelector?.('[data-testid="conversation-view"], aside, .agy-home, [data-testid="csv-file-viewer"], video')) return false;
-      const rawRef = extractAuxFileRef(shell);
-      if (!rawRef) return false;
-      return isAutoPreviewFilePath(parseFileUriToPath(rawRef).filePath);
-    }
-
-    function unmountSingleAuxSwitch(rec) {
-      if (!rec) return;
-      rec.gen += 1;
-      try { auxResizeObserver?.unobserve?.(rec.hostEl); } catch (_) {}
-      try { rec.layer?.remove?.(); } catch (_) {}
-      auxSwitchByHost.delete(rec.hostEl);
-      auxSwitchByView.delete(rec.viewEl);
-      rec.sandboxBadge = null;
-      rec.noticeEl = null;
-      mountedAuxSwitches.delete(rec);
-      if (!mountedAuxSwitches.size) {
-        cancelAuxLayoutSync();
-        if (auxResizeObserver) { try { auxResizeObserver.disconnect(); } catch (_) {} auxResizeObserver = null; }
-      }
-    }
-
-    function hasHostUnsupportedState(viewEl, hostEl) {
-      const root = hostEl || viewEl;
-      if (!root) return false;
-      const tid = String(viewEl?.getAttribute?.('data-testid') || '');
-      if (
-        viewEl?.isConnected &&
-        (tid === 'binary-file-no-preview' ||
-          tid === 'artifact-pdf-no-preview' ||
-          viewEl.hasAttribute?.('data-omni-aux-error') ||
-          viewEl.hasAttribute?.('data-omni-aux-file'))
-      ) {
-        return true;
-      }
-      if (root.querySelector?.(AUX_FILE_VIEW_SELECTOR)) return true;
-      return matchesShallowHostError(root);
-    }
-
-async function maybeAutoActivateAux(rec) {
-if (isRemote()) return;
-const opGen = rec.gen;
-if (hasHostUnsupportedState(rec.viewEl, rec.hostEl)) {
-if (rec.activeMode === 'workbench' && rec.iframe && serverMeta?.baseUrl && serverMeta?.token) {
-const nextSrc = buildViewerUrl(serverMeta, { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath) });
-if (rec.iframe.src !== nextSrc) { rec.iframe.removeAttribute('data-wb-ready'); rec.iframe.src = nextSrc; }
-pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath });
-} else {
-await rec.switchMode(true, { auto: true, gen: opGen });
-}
-return;
-}
-if (!isAutoPreviewFilePath(rec.filePath)) return;
-let size = readSyncFileSizeHint(rec.viewEl, rec.hostEl);
-if (size === null) {
-size = await resolveAutoPreviewFileSize(rec, opGen);
-if (isRecStale(rec, opGen) || rec.userToggled) return;
-}
-rec.fileSize = size;
-if (size !== null && size > AUTO_PREVIEW_MAX_BYTES) {
-rec.sizeBlocked = true;
-if (rec.activeMode === 'workbench') await rec.switchMode(false, { auto: true, gen: opGen });
-else syncAuxBarUi(rec, getStrings());
-return;
-}
-rec.sizeBlocked = false;
-await rec.switchMode(true, { auto: true, gen: opGen });
-}
-
-function reconcileMountedAuxSwitches() {
-if (!mountedAuxSwitches.size) return;
-for (const rec of Array.from(mountedAuxSwitches)) {
-if (!rec.hostEl || !rec.hostEl.isConnected) {
-unmountSingleAuxSwitch(rec);
-continue;
-}
-const hostUnsupported = hasHostUnsupportedState(rec.viewEl, rec.hostEl);
-if (!hostUnsupported && rec.hostEl.querySelector?.('[data-testid="csv-file-viewer"], video')) {
-unmountSingleAuxSwitch(rec);
-continue;
-}
-const curRaw = extractAuxFileRef(rec.hostEl) || extractAuxFileRef(rec.viewEl);
-if (!curRaw) continue;
-const curPath = parseFileUriToPath(curRaw).filePath;
-if (curPath && curPath !== rec.filePath) {
-const nextExt = getFileExt(curPath);
-const keepUnsupported = Boolean(nextExt && AUX_SWITCHABLE_EXTS.has(nextExt) && hostUnsupported);
-const keepAutoPreview = Boolean(nextExt && AUTO_PREVIEW_EXTS.has(nextExt) && isAutoPreviewAuxShell(rec.hostEl));
-if (keepUnsupported || keepAutoPreview) {
-rec.filePath = curPath;
-rec.userToggled = false;
-rec.sizeBlocked = false;
-rec.fileSize = null;
-rec.gen += 1;
-syncAuxBarUi(rec, getStrings());
-void maybeAutoActivateAux(rec);
-} else {
-unmountSingleAuxSwitch(rec);
-}
-}
-}
-if (mountedAuxSwitches.size) syncAllAuxLayerRects();
-}
-
-function collectAuxCandidateViews(scopeEl) {
-const seen = new Set();
-const candidates = [];
-const pushUnique = (el) => {
-if (el && el.nodeType === 1 && !seen.has(el)) { seen.add(el); candidates.push(el); }
-};
-if (typeof scopeEl.matches === 'function' && scopeEl.matches(AUX_FILE_VIEW_SELECTOR)) pushUnique(scopeEl);
-for (const el of scopeEl.querySelectorAll(AUX_FILE_VIEW_SELECTOR)) pushUnique(el);
-
-const shellPool = new Set();
-if (scopeEl !== D.body && scopeEl !== D.documentElement) {
-const ancShell = findClosest(scopeEl, '.relative.h-full.w-full');
-if (isValidAuxShell(ancShell)) shellPool.add(ancShell);
-}
-for (const sh of scopeEl.querySelectorAll('.relative.h-full.w-full')) {
-if (isValidAuxShell(sh)) shellPool.add(sh);
-}
-
-const autoShells = [];
-for (const sh of shellPool) {
-if (sh.querySelector?.(AUX_FILE_VIEW_SELECTOR)) continue;
-if (matchesShallowHostError(sh)) pushUnique(sh);
-else if (isAutoPreviewAuxShell(sh)) autoShells.push(sh);
-}
-for (const sh of autoShells) {
-if (!autoShells.some((other) => other !== sh && isNodeAncestorOf(sh, other))) pushUnique(sh);
-}
-return candidates;
-}
-
-function decorateAuxUnsupportedViews(scopeEl) {
-if (isRemote()) {
-for (const rec of Array.from(mountedAuxSwitches)) unmountSingleAuxSwitch(rec);
-return;
-}
-if (!D || !scopeEl || typeof scopeEl.querySelectorAll !== 'function') return;
-reconcileMountedAuxSwitches();
-      const candidates = collectAuxCandidateViews(scopeEl);
-      for (const viewEl of candidates) {
-if (hasMountedAuxAncestor(viewEl)) continue;
-const rawAttr = extractAuxFileRef(viewEl);
-if (!rawAttr) continue;
-const { filePath } = parseFileUriToPath(rawAttr);
-const ext = getFileExt(filePath);
-if (!ext || !AUX_SWITCHABLE_EXTS.has(ext)) continue;
-const hostEl = resolveAuxMountHost(viewEl);
-if (auxSwitchByHost.has(hostEl) || hasMountedAuxAncestor(hostEl)) continue;
-const portal = getAuxPortal();
-if (!portal) continue;
-const layer = markNoTranslate(D.createElement('div'));
-layer.className = 'ag-omni-aux-layer';
-layer.setAttribute('data-testid', 'ag-omni-aux-layer');
-layer.setAttribute('data-ag-prism-omni-owned', '1');
-if (layer.style) {
-layer.style.position = 'fixed';
-layer.style.display = 'flex';
-layer.style.flexDirection = 'column';
-layer.style.pointerEvents = 'none';
-layer.style.overflow = 'hidden';
-}
-const bar = markNoTranslate(D.createElement('div'));
-bar.className = 'ag-omni-aux-bar';
-bar.setAttribute('data-testid', 'ag-omni-aux-switcher');
-bar.setAttribute('data-ag-prism-omni-owned', '1');
-if (bar.style) bar.style.pointerEvents = 'auto';
-const btnWb = D.createElement('button');
-btnWb.type = 'button'; btnWb.className = 'ag-omni-btn';
-const btnRaw = D.createElement('button');
-btnRaw.type = 'button'; btnRaw.className = 'ag-omni-btn';
-btnRaw.setAttribute('data-active', '1');
-bar.appendChild(btnWb); bar.appendChild(btnRaw);
-layer.appendChild(bar);
-portal.appendChild(layer);
-const rec = {
-viewEl, hostEl, layer, bar, btnWb, btnRaw,
-sandboxBadge: null, noticeEl: null, iframe: null,
-filePath, activeMode: 'raw', userToggled: false, sizeBlocked: false, fileSize: null, gen: 1,
-};
-syncAuxBarUi(rec, getStrings());
-const switchMode = async (toWorkbench, opts = {}) => {
-const isAuto = Boolean(opts.auto);
-const opGen = opts.gen ?? rec.gen;
-if (!isAuto) rec.userToggled = true;
-if (toWorkbench) {
-const meta = await ensureServerMeta();
-if (isRecStale(rec, opGen)) return;
-if (isAuto && rec.userToggled) return;
-if (!meta) { if (!isAuto) void openFile(rec.filePath, { mode: 'workbench' }); return; }
-btnWb.setAttribute('data-active', '1');
-btnRaw.removeAttribute('data-active');
-rec.activeMode = 'workbench';
-rec.layer.setAttribute('data-active-mode', 'workbench');
-if (!rec.iframe) {
-const ifr = markNoTranslate(D.createElement('iframe'));
-ifr.className = 'ag-omni-aux-overlay';
-ifr.setAttribute('data-testid', 'ag-omni-aux-iframe');
-ifr.setAttribute('data-ag-prism-omni-owned', '1');
-ifr.setAttribute('referrerpolicy', 'no-referrer');
-ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
-if (ifr.style) {
-ifr.style.backgroundColor = 'var(--ag-cs-tonal-0,var(--background,#0B0B0E))';
-ifr.style.opacity = '1';
-ifr.style.pointerEvents = 'auto';
-}
-ifr.addEventListener('load', () => {
-if (!mountedAuxSwitches.has(rec)) return;
-pushWorkbenchSyncToIframe(ifr, { filePath: rec.filePath });
-if (!ifr.hasAttribute('data-wb-ready')) ifr.setAttribute('data-wb-ready', '1');
-});
-rec.iframe = ifr;
-rec.layer.appendChild(ifr);
-}
-const nextSrc = buildViewerUrl(meta, { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath) });
-rec.iframe.hidden = false;
-if (rec.iframe.style) {
-rec.iframe.style.opacity = '1';
-rec.iframe.style.pointerEvents = 'auto';
-rec.iframe.style.backgroundColor = 'var(--ag-cs-tonal-0,var(--background,#0B0B0E))';
-}
-if (rec.iframe.src !== nextSrc) { rec.iframe.removeAttribute('data-wb-ready'); rec.iframe.src = nextSrc; }
-pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath });
-syncAuxBarUi(rec, getStrings());
-syncAllAuxLayerRects();
-} else {
-btnRaw.setAttribute('data-active', '1');
-btnWb.removeAttribute('data-active');
-rec.activeMode = 'raw';
-rec.layer.removeAttribute('data-active-mode');
-if (rec.iframe) {
-rec.iframe.hidden = true;
-if (rec.iframe.style) rec.iframe.style.pointerEvents = 'none';
-}
-syncAuxBarUi(rec, getStrings());
-}
-};
-rec.switchMode = switchMode;
-btnWb.addEventListener('click', () => void switchMode(true));
-btnRaw.addEventListener('click', () => void switchMode(false));
-auxSwitchByHost.set(hostEl, rec);
-auxSwitchByView.set(viewEl, rec);
-mountedAuxSwitches.add(rec);
-try { ensureAuxResizeObserver()?.observe?.(hostEl); } catch (_) {}
-syncAllAuxLayerRects();
-void maybeAutoActivateAux(rec);
-}
-}
+    const {
+      syncAllAuxLayerRects, cancelAuxLayoutSync, scheduleAuxLayoutSync,
+      syncAuxBarUi, unmountSingleAuxSwitch, decorateAuxUnsupportedViews, disconnectAuxObserver,
+    } = _auxOverlayMod.createOmniAuxOverlay({
+      W, D, isEnabled: () => enabled, isDestroyed: () => destroyed, getServerMeta: () => serverMeta,
+      isRemote, getStrings, markNoTranslate, getAuxPortal, ensureServerMeta, openFile, buildViewerUrl,
+      detectPreviewKind, pushWorkbenchSyncToIframe, mountedAuxSwitches, auxSwitchByHost, auxSwitchByView,
+      callOmniRpc, firstAttr, parseByteSize, readFiberFileHint, readFiberSizeHint, findClosest,
+      matchesShallowHostError, parseFileUriToPath, getFileExt,
+      AUTO_PREVIEW_MAX_BYTES, AUX_SWITCHABLE_EXTS, AUTO_PREVIEW_EXTS, AUX_FILE_VIEW_SELECTOR,
+    });
 function runScanNow(targetRoot) {
 if (!enabled || !D) return;
 const root = targetRoot || D.body || D.documentElement;
@@ -2473,7 +1905,7 @@ const scanAttr = cur.getAttribute?.('data-omni-scan');
 if (scanAttr !== null && scanAttr !== undefined && scanAttr !== 'false' && scanAttr !== '0') sawExplicitScan = true;
 if (!sawExplicitScan && cur.hasAttribute?.('data-ag-owned')) return finish(true);
 const id = cur.id;
-if (id === 'ag-prism-pulse-bar' || id === 'ag-pulse-status-bar' || id === 'ag-cs-settings-sec' || id === 'agy-theme-switcher' || id === 'agy-theme-menu' || id === 'antigravity-quota-widget' || id === 'antigravity-translation-audit' || id === 'ag-usage-monitor-capsule' || id === 'ag-usage-monitor-portal') return finish(true);
+if (id === 'ag-prism-pulse-bar' || id === 'ag-pulse-status-bar' || id === 'ag-cs-settings-sec' || id === 'agy-theme-switcher' || id === 'agy-theme-menu' || id === 'antigravity-quota-widget' || id === 'antigravity-translation-audit' || id === 'ag-usage-monitor-capsule' || id === 'ag-usage-monitor-portal' || id === 'ag-office-container-v6' || id === 'ag-office-container-v5') return finish(true);
 if (cur.hasAttribute?.('data-agy-hans-ui')) return finish(true);
 if (!sawExplicitScan && cur.getAttribute?.('role') === 'dialog') return finish(true);
 if (cur.hasAttribute?.('data-hover-card-popup') || cur.tagName === 'ASIDE') return finish(true);
@@ -2539,9 +1971,10 @@ if (findClosest(r, SCAN_CONTAINER_SELECTOR)) scanContainerForBareTokens(r);
 else if (typeof r.querySelectorAll === 'function') for (const c of r.querySelectorAll(SCAN_CONTAINER_SELECTOR)) scanContainerForBareTokens(c);
 decorateMermaidContainers(r);
 if (!findClosest(r, '[data-testid="conversation-view"]')) {
-const auxRoot = !scannedAuxSplit && (findClosest(r, '[data-testid="aux-pane-split"]') || r.querySelector?.('[data-testid="aux-pane-split"]'));
-if (auxRoot) { scannedAuxSplit = true; decorateAuxUnsupportedViews(auxRoot); }
+const auxRoot = !scannedAuxSplit && (findClosest(r, AUX_PANE_ANCHOR_SEL) || r.querySelector?.(AUX_PANE_ANCHOR_SEL));
+if (auxRoot) { scannedAuxSplit = true; decorateAuxUnsupportedViews(auxRoot); syncArtifactPolish(auxRoot); }
 else if ((typeof r.matches === 'function' && r.matches(AUX_FILE_VIEW_SELECTOR)) || r.querySelector?.(AUX_FILE_VIEW_SELECTOR)) decorateAuxUnsupportedViews(r);
+else if ((typeof r.matches === 'function' && r.matches('[data-testid="artifact-view"]')) || r.querySelector?.('[data-testid="artifact-view"]')) syncArtifactPolish(r);
 }
 processed += 1;
 if (scanWorkHead < scanWorkQueue.length && nowFn() - t0 >= 6) {
@@ -2589,6 +2022,7 @@ for (const tn of Array.from(trackedHighlightNodes)) clearHighlightEntryForNode(t
 trackedHighlightNodes.clear();
 if (urlHighlight) { try { urlHighlight.clear(); } catch (_) {} urlHighlight = null; }
 if (pathHighlight) { try { pathHighlight.clear(); } catch (_) {} pathHighlight = null; }
+syncPointerMoveBinding();
 try { W?.CSS?.highlights?.delete?.(HL_URL_NAME); W?.CSS?.highlights?.delete?.(HL_PATH_NAME); } catch (_) {}
 setHoverTokenCursor(false);
 const parentsToNormalize = new Set();
@@ -2607,6 +2041,7 @@ box.removeAttribute?.('data-omni-orig-pos'); box.removeAttribute?.('data-omni-me
 decoratedMermaidBoxes.clear();
 for (const rec of Array.from(mountedAuxSwitches)) unmountSingleAuxSwitch(rec);
 mountedAuxSwitches.clear();
+if (artifactPolishCtl) { try { artifactPolishCtl.destroy(); } catch (_) {} artifactPolishCtl = null; }
 }
 function getDomBus() { return (W && (W.__agDomBus || W.__agPrismDomBus)) || null; }
 function ensureRootAttrObserver() {
@@ -2638,19 +2073,19 @@ rootAttrObserver.observe(D.documentElement, { attributes: true, attributeFilter:
 }
 function attachRuntime() {
 if (mounted || !D || !W) return;
-mounted = true; installRpcResolver(); ensureStyleInjected(); ensureRootAttrObserver();
+mounted = true; windowBlurred = false; installRpcResolver(); ensureStyleInjected(); ensureRootAttrObserver();
 D.addEventListener('click', onDocClickCapture, true); D.addEventListener('contextmenu', onDocContextMenu, true);
-D.addEventListener('keydown', onDocKeyDown, true); D.addEventListener('mousemove', onDocPointerMove, { passive: true });
+D.addEventListener('keydown', onDocKeyDown, true);
 D.addEventListener('visibilitychange', onWindowBlurOrScroll); D.addEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
-W.addEventListener?.('blur', onWindowBlurOrScroll); W.addEventListener?.('resize', onWindowBlurOrScroll); W.addEventListener?.('message', onWindowMessage);
-const domAttrFilter = ['data-ag-cs-spark-streaming', 'data-ag-cs-thought-streaming', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path'];
+W.addEventListener?.('blur', onWindowBlurOrScroll); W.addEventListener?.('focus', onWindowFocus); W.addEventListener?.('resize', onWindowBlurOrScroll); W.addEventListener?.('message', onWindowMessage);
+const domAttrFilter = ['data-ag-cs-spark-streaming', 'data-ag-cs-thought-streaming', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path', 'data-split-transition', 'data-side-panel-maximized'];
 const onDomMutations = (mutations) => {
 const batchIgnored = typeof WeakMap === 'function' ? new WeakMap() : null;
 const auxCache = mountedAuxSwitches.size > 0 ? new Map() : null;
 const inAuxSplit = (el) => {
 if (!el) return false;
 if (auxCache) { const h = auxCache.get(el); if (h !== undefined) return h; }
-const v = Boolean(findClosest(el, '[data-testid="aux-pane-split"]'));
+const v = Boolean(findClosest(el, AUX_PANE_ANCHOR_SEL));
 if (auxCache) auxCache.set(el, v);
 return v;
 };
@@ -2675,7 +2110,8 @@ if (mountedAuxSwitches.size > 0 && inAuxSplit(m.target)) scheduleIncrementalScan
 } else scheduleIncrementalScan(m.target);
 } else if (m.type === 'attributes') {
 const a = m.attributeName;
-if ((a === 'data-ag-cs-spark-streaming' || a === 'data-ag-cs-thought-streaming') && m.target && !m.target.hasAttribute?.(a)) scheduleIncrementalScan(m.target);
+if (a === 'data-split-transition' || a === 'data-side-panel-maximized') { if (mountedAuxSwitches.size > 0) scheduleAuxLayoutSync(false, a === 'data-split-transition'); }
+else if ((a === 'data-ag-cs-spark-streaming' || a === 'data-ag-cs-thought-streaming') && m.target && !m.target.hasAttribute?.(a)) scheduleIncrementalScan(m.target);
 else if ((a === 'data-active-file-uri' || a === 'data-file-uri' || a === 'data-uri' || a === 'data-file-path') && m.target && inAuxSplit(m.target)) scheduleIncrementalScan(m.target);
 }
 }
@@ -2689,32 +2125,34 @@ const obsRoot = D.body || D.documentElement;
 if (obsRoot) domObserver.observe(obsRoot, { childList: true, subtree: true, attributes: true, attributeFilter: domAttrFilter });
 }
 runScanNow(D.body || D.documentElement);
+syncPointerMoveBinding();
 }
 function detachRuntime(removeRootAttrs = false) {
 if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
 if (scanSliceTimer) { clearTimeout(scanSliceTimer); scanSliceTimer = null; }
 if (textScanTimer) { clearTimeout(textScanTimer); textScanTimer = null; }
-cancelPendingPointerRaf(); cancelAuxLayoutSync();
-if (auxResizeObserver) { try { auxResizeObserver.disconnect(); } catch (_) {} auxResizeObserver = null; }
+cancelPendingPointerRaf(); cancelAuxLayoutSync(); disconnectAuxObserver();
 pendingScanRoots.clear(); scanWorkQueue.length = 0; scanWorkSet.clear(); scanWorkHead = 0; pendingTextNodes.clear();
 if (domObserver) { try { domObserver.disconnect(); } catch (_) {} domObserver = null; }
 if (removeRootAttrs && rootAttrObserver) { try { rootAttrObserver.disconnect(); } catch (_) {} rootAttrObserver = null; }
 closeContextMenu(); purgeLegacyOmniDock(); unwrapAllModifications();
 if (D) {
 D.removeEventListener('click', onDocClickCapture, true); D.removeEventListener('contextmenu', onDocContextMenu, true);
-D.removeEventListener('keydown', onDocKeyDown, true); D.removeEventListener('mousemove', onDocPointerMove, { passive: true });
+D.removeEventListener('keydown', onDocKeyDown, true);
+if (pointerMoveBound) { D.removeEventListener('mousemove', onDocPointerMove, { passive: true }); pointerMoveBound = false; }
 D.removeEventListener('visibilitychange', onWindowBlurOrScroll); D.removeEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
 try { D.getElementById?.(STYLE_EL_ID)?.remove?.(); } catch (_) {}
-const ap = D.getElementById?.('ag-prism-aux-portal') || D.body?.querySelector?.('#ag-prism-aux-portal');
-if (ap && !ap.children?.length) try { ap.remove(); } catch (_) {}
+for (const ap of Array.from(D.querySelectorAll?.('#ag-prism-aux-portal, [data-ag-prism-aux-portal="1"]') || [])) {
+  if (!ap.children?.length) try { ap.remove(); } catch (_) {}
+}
 if (removeRootAttrs) { const pr = D.getElementById?.('ag-prism-overlay-portal'); if (pr && !pr.children?.length) try { pr.remove(); } catch (_) {} }
 if (D.documentElement) {
 D.documentElement.removeAttribute?.('data-ag-omni-hover-token');
 if (removeRootAttrs) { D.documentElement.removeAttribute?.('data-ag-prism-omni'); D.documentElement.removeAttribute?.('data-ag-prism-link-target'); }
 }
 }
-if (W) { W.removeEventListener?.('blur', onWindowBlurOrScroll); W.removeEventListener?.('resize', onWindowBlurOrScroll); W.removeEventListener?.('message', onWindowMessage); }
-mounted = false;
+if (W) { W.removeEventListener?.('blur', onWindowBlurOrScroll); W.removeEventListener?.('focus', onWindowFocus); W.removeEventListener?.('resize', onWindowBlurOrScroll); W.removeEventListener?.('message', onWindowMessage); }
+windowBlurred = false; mounted = false;
 }
 function sync(cfg = null, incomingServerMeta = null) {
 purgeLegacyOmniDock();
@@ -2784,10 +2222,25 @@ broadcastThemeAndLocaleSync();
         linkTarget,
         hasServerMeta: Boolean(serverMeta?.baseUrl && serverMeta?.token),
         serverMeta: serverMeta ? { ...serverMeta } : null,
+        workspaceRoot: cachedWorkspaceRoot || discoverWorkspaceRoot() || '',
         dockOpen: false,
         lastOpenedTab: lastOpenedTab ? { ...lastOpenedTab } : null,
         openedTabsCount: openedNativeTabs.length,
         menuOpen: Boolean(activeMenuEl && activeMenuEl.isConnected),
+      };
+    }
+
+    function hitTestAtPoint(x, y) {
+      if (!enabled) return null;
+      const hit = hitTestHighlightedToken(x, y);
+      if (!hit) return null;
+      return {
+        kind: hit.kind === 'url' ? 'url' : 'file',
+        filePath: hit.filePath || '',
+        lineStart: hit.lineStart || null,
+        lineEnd: hit.lineEnd || null,
+        url: hit.url || '',
+        rawText: hit.text || '',
       };
     }
 
@@ -2796,7 +2249,15 @@ broadcastThemeAndLocaleSync();
       sync,
       openUrl,
       openFile,
+      hitTestAtPoint,
       openInHostNativeBrowserTab,
+      openInBuiltinBrowser: openInHostNativeBrowserTab,
+      openExternal: openExternalTarget,
+      revealInFolder: revealFileInFolder,
+      insertFileMention: insertFileMentionIntoComposer,
+      toRelativePath: (p) => computeRelativePath(splitPathAndLineRange(p).pathPart, discoverWorkspaceRoot()),
+      resolvePath: (raw) => callOmniRpc('resolvePath', { rawPath: raw, workspaceHint: discoverWorkspaceRoot() }),
+      handleAuxAction,
       destroy,
       getState,
       _getOpenedTabs: () => openedNativeTabs.map((x) => ({ ...x })),

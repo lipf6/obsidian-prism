@@ -8603,79 +8603,73 @@ test('Phase 2 tri-state config compatibility, Ch8 conditional 2D/3D bundling, ho
   }
   const settingsPanelMod = require(path.join(ROOT_DIR, 'settings-panel.js'));
   const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
-  const { doc: sDoc } = createSettingsMiniDom({ headingText: 'General' });
+  const { doc: sDoc } = createSettingsMiniDom({ headingText: 'Appearance' });
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const dockOpenCalls = [];
   globalThis.document = sDoc;
   globalThis.window = {
     document: sDoc,
-    __agPrismI18nExtBeta4: i18nExt,
     __agPrismDock: {
       getState: () => ({}),
       open: (opts) => dockOpenCalls.push(opts),
     },
   };
-  globalThis.__agPrismI18nExtBeta4 = i18nExt;
-  const savedSettings = [];
-  let liveMode = 'standard';
   try {
     settingsPanelMod.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
       getLang: () => 'zh-CN',
-      uiText: (l) => require(path.join(ROOT_DIR, 'i18n-locales.js')).getUiStrings(l),
-      isZh: () => true,
-      i18nCore: require(path.join(ROOT_DIR, 'i18n-core.js')),
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => (k === 'periodicModelPicker' ? liveMode : undefined),
-      isSettingButtonMatch: (k, valJson, cur) => JSON.stringify(cur) === valJson,
-      saveSetting: (k, v) => { savedSettings.push([k, v]); if (k === 'periodicModelPicker') liveMode = v; },
-      saveSettingsBatch: () => {},
-      getConfig: () => ({ ...cdp.DEFAULT_CONFIG, periodicModelPicker: liveMode }),
-      getThoughtTranslateMode: () => 'off',
+      document: sDoc,
       runGuardedMut: (fn) => fn(),
     });
     const sec = sDoc.getElementById('ag-cs-settings-sec');
-    assert.ok(sec, 'Settings section must mount in mini-dom');
-    const foldBtn = sec.querySelector('[data-ag-cs-fold-btn]');
-    if (foldBtn) foldBtn.click();
-    const ppRow = sec.querySelector('[data-ag-cs-row="periodicModelPicker"]');
-    assert.ok(ppRow, 'periodicModelPicker row must render in settings panel');
-    const ppBtns = Array.from(ppRow.querySelectorAll('button[data-ag-cs-key="periodicModelPicker"]'));
-    assert.deepEqual(
-      ppBtns.map((b) => JSON.parse(b.getAttribute('data-ag-cs-val'))),
-      ['off', 'standard', 'keyboard3d'],
-      'periodicModelPicker settings row must render 3-state segmented control: off | standard | keyboard3d'
-    );
-    assert.equal(ppBtns[1].getAttribute('aria-pressed'), 'true', 'standard must be pressed by default');
-    assert.ok(
-      ppBtns[1].textContent.includes('标准') &&
-        !ppBtns[1].textContent.includes('低功耗') &&
-        ppBtns[2].textContent.includes('3D') &&
-        ppBtns[2].textContent.includes('高占用'),
-      `periodicModelPicker labels must use clean standard default & high-load 3D wording (got: "${ppBtns[1].textContent}" / "${ppBtns[2].textContent}")`
-    );
-    ppBtns[2].click();
-    assert.equal(
-      savedSettings.some(([k, v]) => k === 'periodicModelPicker' && v === 'keyboard3d'),
-      false,
-      'clicking keyboard3d without 3D DLC must not save keyboard3d'
-    );
-    assert.equal(ppBtns[1].getAttribute('aria-pressed'), 'true', 'standard must remain aria-pressed="true" when 3D DLC is missing');
-    assert.deepEqual(
-      dockOpenCalls,
-      [{ tab: 'workspace', subtab: 'models', highlightSection: 'periodicModelPicker' }],
-      'clicking keyboard3d without 3D DLC must open Prism Dock workspace/models'
-    );
-
-    sDoc.documentElement.setAttribute('data-ag-pp-3d', '1');
-    ppBtns[2].click();
-    assert.deepEqual(savedSettings.at(-1), ['periodicModelPicker', 'keyboard3d']);
+    assert.ok(sec && sec.getAttribute('data-ag-prism-settings-bridge') === '1', 'Ch9 bridge must mount in mini-dom');
+    sec.querySelector('[data-ag-prism-open-dock-btn="1"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    settingsPanelMod.openSettings('workspace');
+    assert.deepEqual(dockOpenCalls, [{ tab: 'appearance' }, { tab: 'workspace' }]);
   } finally {
     if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
     if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
-    delete globalThis.__agPrismI18nExtBeta4;
   }
+
+  // Verify Ch20 Dock Workspace renders 3-state periodicModelPicker & gates keyboard3d without 3D DLC
+  const { doc: wDoc } = createSettingsMiniDom();
+  const dockDir = path.join(ROOT_DIR, 'vendor', 'prism-dock');
+  const wSb = { document: wDoc, console, setTimeout, clearTimeout };
+  wSb.window = wSb;
+  wSb.globalThis = wSb;
+  const wVm = vm.createContext(wSb);
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-workspace.js']) {
+    vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), wVm);
+  }
+  const savedSettings = [];
+  const wsToastCalls = [];
+  const wsState = {
+    lang: 'zh-CN',
+    activeSubtab: 'models',
+    config: { ...cdp.DEFAULT_CONFIG, language: 'zh-CN', periodicModelPicker: 'standard', showDownloadableContent: true },
+    dlcState: { packs: [{ id: 'periodic-keyboard-3d', installed: false }], installed: [] },
+  };
+  const wsHost = wDoc.createElement('div');
+  const wsBridges = wSb.__agPrismDockBridges;
+  wSb.__agPrismDockModules.workspace.render(wsHost, {
+    doc: wDoc, win: wSb, lang: 'zh-CN', uiKit: wSb.__agPrismDockUiKit, bridges: wsBridges,
+    store: wSb.__agPrismDockStore, el: wsBridges.createEl(wDoc), t: wsBridges.createTranslator(wsState, { doc: wDoc, win: wSb }),
+    state: wsState,
+    toast: (m, kind) => wsToastCalls.push({ m, kind }),
+    showHumanError: () => {},
+    patchConfig: (p) => { Object.entries(p).forEach(([k, v]) => savedSettings.push([k, v])); Object.assign(wsState.config, p); return Promise.resolve({ ok: true }); },
+    callDock: async () => ({ ok: true, packs: wsState.dlcState.packs, installed: wsState.dlcState.installed }),
+  });
+  const ppSeg = wsHost.querySelector('[data-prism-key="periodicModelPicker"]');
+  assert.ok(ppSeg, 'Dock Workspace must render periodicModelPicker segmented control');
+  const ppBtns = Array.from(ppSeg.querySelectorAll('.prism-seg-btn'));
+  assert.deepEqual(ppBtns.map((b) => b.getAttribute('data-value')), ['standard', 'keyboard3d', 'off']);
+  assert.equal(ppBtns[0].getAttribute('aria-pressed'), 'true');
+  ppBtns[1].click();
+  assert.equal(savedSettings.some(([k, v]) => k === 'periodicModelPicker' && v === 'keyboard3d'), false);
+  assert.ok(wsToastCalls.length >= 1, 'Clicking locked 3D picker without DLC must notify user');
 });
 
 test('Wave F: 2D periodic-2d-style & 3D bento-ui wallpaper adaptive prism CSS (0 :has(, 100% ASCII, budget safe)', () => {

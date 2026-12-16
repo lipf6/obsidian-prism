@@ -274,7 +274,7 @@ export function createWgcRunner(opts = {}) {
         const projectJsonPath = trimStr(params.projectJsonPath);
         if (!sameWorkshop) {
           if (!projectJsonPath || CONTROL_CHAR_RE.test(projectJsonPath)) return failS('invalid_project_json_path', 'projectJsonPath is required');
-          if (!nextWeExe || CONTROL_CHAR_RE.test(nextWeExe)) return failS('we_not_found', 'Wallpaper Engine executable is missing');
+          if (!nextWeExe || CONTROL_CHAR_RE.test(nextWeExe)) return failS('we_not_found', 'Wallpaper Engine executable is missing', { missingDependency: 'we' });
         }
 
         const rollbackSwitchMeta = () => {
@@ -340,8 +340,8 @@ export function createWgcRunner(opts = {}) {
       const ffmpegExe = trimStr(params.ffmpegExe);
       const preferredEncoder = trimStr(params.preferredEncoder, 'libx264');
       if (!projectJsonPath || CONTROL_CHAR_RE.test(projectJsonPath)) return { ok: false, code: 'invalid_project_json_path', error: 'projectJsonPath is required' };
-      if (!weExe || CONTROL_CHAR_RE.test(weExe)) return { ok: false, code: 'we_not_found', error: 'Wallpaper Engine executable is missing' };
-      if (!ffmpegExe || CONTROL_CHAR_RE.test(ffmpegExe)) return { ok: false, code: 'ffmpeg_not_found', error: 'ffmpeg executable is missing' };
+      if (!weExe || CONTROL_CHAR_RE.test(weExe)) return { ok: false, code: 'we_not_found', missingDependency: 'we', error: 'Wallpaper Engine executable is missing' };
+      if (!ffmpegExe || CONTROL_CHAR_RE.test(ffmpegExe)) return { ok: false, code: 'ffmpeg_not_found', missingDependency: 'ffmpeg', error: 'ffmpeg executable is missing' };
       recordSceneWindow(safeTitle, { workshopId: id, weExe, pid: process.pid }, sceneLedgerOptions);
 
       const startOp = {

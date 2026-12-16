@@ -112,6 +112,14 @@
     }
   }
 
+  function clearDeIgnore(de) {
+    if (!de) return;
+    try {
+      if (typeof de.removeAttribute === 'function') de.removeAttribute(IGNORE_ATTR);
+      if (de.dataset && 'agCsIgnoreRm' in de.dataset) delete de.dataset.agCsIgnoreRm;
+    } catch {}
+  }
+
   function applyIgnoreReducedMotion(flag, docOverride, winOverride) {
     const enabled = flag === true || flag === 'on' || flag === '1' || flag === 1;
     const doc = resolveDoc(docOverride, winOverride);
@@ -129,10 +137,7 @@
           changed = true;
         }
       } else if (prev) {
-        try {
-          if (typeof de.removeAttribute === 'function') de.removeAttribute(IGNORE_ATTR);
-          if (de.dataset && 'agCsIgnoreRm' in de.dataset) delete de.dataset.agCsIgnoreRm;
-        } catch {}
+        clearDeIgnore(de);
         changed = true;
       }
     }
@@ -150,13 +155,7 @@
 
   function dispose(docOverride, winOverride) {
     const doc = resolveDoc(docOverride, winOverride);
-    const de = doc && doc.documentElement;
-    if (de) {
-      try {
-        if (typeof de.removeAttribute === 'function') de.removeAttribute(IGNORE_ATTR);
-        if (de.dataset && 'agCsIgnoreRm' in de.dataset) delete de.dataset.agCsIgnoreRm;
-      } catch {}
-    }
+    clearDeIgnore(doc && doc.documentElement);
   }
 
   return {

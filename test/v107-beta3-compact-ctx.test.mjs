@@ -831,7 +831,7 @@ test('Issue #36 E2E: PeekContextState invalidates settled proxy cache after /com
     docRoot.appendChild(body);
     const wrap = mkEl('div', { 'data-cascade-id': CID });
     body.appendChild(wrap);
-    const barHost = mkEl('div', { id: 'ag-pulse-status-bar' });
+    const barHost = mkEl('div', { id: 'ag-prism-pulse-bar', 'data-ag-prism-pulse-bar': 'true' });
     const sr = barHost.attachShadow({ mode: 'open' });
     const bar = mkEl('div', { class: 'bar' });
     const ctxChip = mkEl('button', { class: 'chip', 'data-card': 'context' });

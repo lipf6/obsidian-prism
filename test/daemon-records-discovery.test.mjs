@@ -113,21 +113,10 @@ test('discoverServers feeds daemon JSON ports into process port probing cleanly'
   assert.equal(res.matched[0].port, 50002);
 });
 
-test('AntigravityClient direct daemon/*.json discovery, 401 cooldown-guarded single rescan, and 0ms renderer-proxy fallback', async (t) => {
-  let activeToken = 'tok-1';
-  let force401Once = false;
-  let blockAllDirect = false;
-  let httpHits = 0;
-
-  const srv = http.createServer((req, res) => {
-    httpHits += 1;
-    if (blockAllDirect || force401Once || req.headers['x-codeium-csrf-token'] !== activeToken) {
-      res.writeHead(blockAllDirect ? 403 : 401, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'unauthorized' }));
-      return;
-    }
+test('AntigravityClient enforces strict renderer-proxy isolation (0 direct daemon/*.json HTTP, 0 RetrieveUserQuotaSummary) while preserving metadata helpers', async (t) => {
+  const srv = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ userStatus: { email: 'direct@example.com', cascadeModelConfigData: { clientModelConfigs: [] } } }));
+    res.end(JSON.stringify({ userStatus: { email: 'direct@example.com' } }));
   });
   await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
   const addr = srv.address();
@@ -143,11 +132,10 @@ test('AntigravityClient direct daemon/*.json discovery, 401 cooldown-guarded sin
     readLog: async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); },
     readDaemonRecords: async () => {
       daemonScans += 1;
-      return [{ file: 'ls.json', pid: 4242, httpPort: addr.port, httpsPort: addr.port + 1, port: addr.port, csrfToken: activeToken, mtimeMs: fakeNow }];
+      return [{ file: 'ls.json', pid: 4242, httpPort: addr.port, httpsPort: addr.port + 1, port: addr.port, csrfToken: 'tok-1', mtimeMs: fakeNow }];
     },
-    processes: async ({ expectedPorts }) => {
+    processes: async () => {
       processScans += 1;
-      assert.equal(expectedPorts.includes(addr.port), true, 'daemon JSON port must be fed to process discovery');
       return [{ ProcessId: 4242, Name: 'language_server.exe', CommandLine: 'language_server.exe --standalone', Ports: [addr.port] }];
     },
     rendererRpc: async (method) => {
@@ -159,34 +147,22 @@ test('AntigravityClient direct daemon/*.json discovery, 401 cooldown-guarded sin
   });
   t.after(() => client.dispose());
 
-  // 1) Connects directly via daemon/*.json with zero log files and zero CLI --csrf_token
+  // 1) Connects exclusively via renderer-proxy (0 direct HTTP to daemon/*.json, 0 OS/daemon scans)
   const first = await client.call('GetUserStatus');
-  assert.equal(first.userStatus.email, 'direct@example.com');
-  assert.equal(client.server.mode, 'daemon-json');
-  assert.equal(client.server.csrfSource, 'daemon-json');
-  assert.equal(proxyCalls, 0);
-  const scansAfterInitial = processScans;
-
-  // 2) HTTP 401 triggers single cooldown-guarded rescan + rotated token recovery
-  force401Once = true;
-  activeToken = 'tok-2';
-  force401Once = false; // token mismatch with client's cached 'tok-1' triggers 401 first
-  const rotated = await client.call('GetUserStatus');
-  assert.equal(rotated.userStatus.email, 'direct@example.com');
-  assert.equal(processScans, scansAfterInitial + 1, '401 must trigger exactly one fresh rescan');
-  assert.equal(client.server.csrf, 'tok-2');
-
-  // 3) Repeated 403 within 3000ms cooldown MUST NOT trigger extra OS process/daemon scans, and falls back 0ms to renderer-proxy
-  blockAllDirect = true;
-  fakeNow += 500; // still inside 3000ms cooldown after rescan at t=10000
-  const scansBeforeCooldownHit = processScans;
-  const daemonBeforeCooldownHit = daemonScans;
-  const fallbackRes = await client.call('GetUserStatus');
-  assert.equal(processScans, scansBeforeCooldownHit, 'cooldown <3000ms must block extra process scans');
-  assert.equal(daemonScans, daemonBeforeCooldownHit, 'cooldown <3000ms must block extra daemon/*.json scans');
-  assert.equal(fallbackRes.userStatus.email, 'proxy@example.com');
+  assert.equal(first.userStatus.email, 'proxy@example.com');
   assert.equal(client.server.mode, 'renderer-proxy');
+  assert.equal(processScans, 0);
+  assert.equal(daemonScans, 0);
   assert.ok(proxyCalls >= 2);
+
+  // 2) RetrieveUserQuotaSummary is physically blocked (nonTransport: true) without scanning OS or daemon/*.json
+  await assert.rejects(
+    () => client.call('RetrieveUserQuotaSummary', { forceRefresh: true }),
+    (err) => err?.nonTransport === true && /RetrieveUserQuotaSummary/.test(err.message)
+  );
+  assert.equal(processScans, 0);
+  assert.equal(daemonScans, 0);
+
   assert.equal(isEndpointLossError({ status: 401 }), true);
   assert.equal(isEndpointLossError({ status: 403 }), true);
   assert.equal(isEndpointLossError({ code: 'ETIMEDOUT' }), true);

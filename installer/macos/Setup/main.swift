@@ -95,8 +95,9 @@ enum InstallerCore {
         }
         let appBundleDir = ((resourcesDir as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
         let repoParent = (appBundleDir as NSString).deletingLastPathComponent
-        if fm.fileExists(atPath: (repoParent as NSString).appendingPathComponent("plugin.json")) &&
-           fm.fileExists(atPath: (repoParent as NSString).appendingPathComponent("sidecars/daemon/main.mjs")) {
+        let rp = repoParent as NSString
+        if fm.fileExists(atPath: rp.appendingPathComponent("plugin.json")) &&
+           ["sidecars/daemon/boot.mjs", "sidecars/daemon/main.mjs"].contains(where: { fm.fileExists(atPath: rp.appendingPathComponent($0)) }) {
             return repoParent
         }
         return nil
@@ -201,20 +202,10 @@ enum InstallerCore {
             dirCandidates.append(sysNormLower)
         }
         if !dirCandidates.isEmpty {
-            var exactEntries: [String] = []
-            for base in dirCandidates {
-                exactEntries.append(base + "/sidecars/daemon/main.mjs")
-                exactEntries.append(base + "/daemon/main.mjs")
-                exactEntries.append(base + "/watch.js")
+            let exactEntries = dirCandidates.flatMap { base in
+                [base + "/sidecars/daemon/boot.mjs", base + "/daemon/boot.mjs", base + "/sidecars/daemon/main.mjs", base + "/daemon/main.mjs", base + "/watch.js"]
             }
-            let allowedBasenames: Set<String> = [
-                "node",
-                "antigravity",
-                "antigravity helper",
-                "antigravity helper (plugin)",
-                "electron",
-                "agy",
-            ]
+            let allowedBasenames: Set<String> = ["node", "antigravity", "antigravity helper", "antigravity helper (plugin)", "electron", "agy"]
             let ps = runProcessSync(executable: "/bin/ps", arguments: ["-ax", "-o", "pid=,command="])
             for rawLine in ps.stdout.components(separatedBy: CharacterSet.newlines) {
                 let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -930,9 +921,9 @@ enum InstallerCore {
     }
 
     static func generateLauncherInfoPlist(version: String) -> String {
-        let safeShort = xmlEscape(version.isEmpty ? "1.0.9" : version)
-        let numericParts = version.split(separator: "-").first.map(String.init) ?? "1.0.9"
-        let safeBundleVer = xmlEscape(numericParts.isEmpty ? "1.0.9" : numericParts)
+        let safeShort = xmlEscape(version.isEmpty ? "1.1.0-beta.5" : version)
+        let numericParts = version.split(separator: "-").first.map(String.init) ?? "1.1.0"
+        let safeBundleVer = xmlEscape(numericParts.isEmpty ? "1.1.0" : numericParts)
         return """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1028,7 +1019,7 @@ enum InstallerCore {
             "      cmd = $0",
             "      sub(/^[[:space:]]*[0-9]+[[:space:]]+/, \"\", cmd)",
             "      low = tolower(cmd)",
-            "      if (index(low, \"--type=\") > 0 || index(low, \"sidecar_sdk\") > 0 || index(low, \"main.mjs\") > 0 || index(low, \"watch.js\") > 0) next",
+            "      if (index(low, \"--type=\") > 0 || index(low, \"sidecar_sdk\") > 0 || index(low, \"boot.mjs\") > 0 || index(low, \"main.mjs\") > 0 || index(low, \"watch.js\") > 0) next",
             "      pos = index(low, main_pfx)",
             "      if (pos == 0) next",
             "      after = substr(low, pos + length(main_pfx), 1)",
@@ -1059,7 +1050,7 @@ enum InstallerCore {
             "      cmd = $0",
             "      sub(/^[[:space:]]*[0-9]+[[:space:]]+/, \"\", cmd)",
             "      low = tolower(cmd)",
-            "      if (index(low, \"sidecars/daemon/main.mjs\") > 0 || index(low, \"/daemon/main.mjs\") > 0 || index(low, \"sidecar_sdk\") > 0 || index(low, \"obsidian-prism\") > 0 || index(low, \"antigravity-prism\") > 0 || index(low, \"agy-claude-style\") > 0 || index(low, \"/watch.js\") > 0) next",
+            "      if (index(low, \"/daemon/boot.mjs\") > 0 || index(low, \"sidecars/daemon/main.mjs\") > 0 || index(low, \"/daemon/main.mjs\") > 0 || index(low, \"sidecar_sdk\") > 0 || index(low, \"obsidian-prism\") > 0 || index(low, \"antigravity-prism\") > 0 || index(low, \"agy-claude-style\") > 0 || index(low, \"/watch.js\") > 0) next",
             "      if (index(low, macos_pfx) > 0 || index(low, fw_pfx) > 0) print pid",
             "    }",
             "  '",

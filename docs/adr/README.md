@@ -14,6 +14,8 @@
 | [ADR-007](./ADR-007-dlc-module-paradigm.md) | 隔离 DLC 存储、强完整性契约与可验证卸载生命周期 | DLC install / verify / uninstall |
 | [ADR-008](./ADR-008-budget-headroom-and-anti-obfuscation.md) | 合理通道预算余量（`Ch1 < 450 KB` 等）与禁止反可读性单字母压缩红线 | 铁律 ② ④ · [`bundle-budget.test.mjs`](../../test/gates/bundle-budget.test.mjs) |
 | [ADR-009](./ADR-009-ch25-ch26-gate-admission.md) | `Ch25 composerDrafts` 与 `Ch26 hostPerf` 正式纳管预算门禁与关态 0 B 强断言 | 铁律 ③ ④ · [`bundle-budget.test.mjs`](../../test/gates/bundle-budget.test.mjs) |
+| [ADR-010](./ADR-010-11-locales-gate-admission.md) | 全仓标准语种扩展至 11 语（`+vi` / `+pt-BR`）纳管门禁，既有体积与安全红线保持零放宽 | 铁律 ③ ④ ⑨ · [`i18n-and-version-sync.test.mjs`](../../test/gates/i18n-and-version-sync.test.mjs) |
+| [ADR-011](./ADR-011-v110-codex-ux-channels-and-budgets.md) | `Ch27 codexFlow`、`Ch28 sideStage` 立项（`Ch29 nativeSkin` 暂缓退出）及 `Ch2/6/12/16/17/25` 预算扩容 | 铁律 ② ③ ④ · [`bundle-budget.test.mjs`](../../test/gates/bundle-budget.test.mjs) |
 
 ## 新增 ADR 流程
 

@@ -18,6 +18,7 @@ import { readSafeInlineDiff } from '../sidecars/daemon/main.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
 const hostBridge = require(path.join(ROOT, 'vendor', 'periodic-picker', 'host-bridge.js'));
+require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-i18n.js'));
 const inlineDiffClientMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'));
 const stubMod = require(path.join(ROOT, 'vendor', 'periodic-picker', 'periodic-picker-stub.js'));
 const { tokenizeJs } = require(path.join(ROOT, 'src', 'compiler', 'js-tokenizer.cjs'));
@@ -220,16 +221,14 @@ test('P0 Bug B (Client UI): inline-diff-client renders explicit 8-locale privacy
   const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), 'utf8');
   assert.equal(clientSrc.includes('innerHTML'), false, 'inline-diff-client.js must contain 0 innerHTML');
 
-  // Verify 8-locale completeness & 0 CJK in non-CJK locales for inlineDiffSensitive
-  const m = /inlineDiffSensitive\s*:\s*\{([\s\S]*?)\},/.exec(clientSrc);
-  assert.ok(m, 'inlineDiffSensitive must be declared in DIFF_FALLBACK');
-  const block = m[1];
+  // Verify 11-locale completeness & 0 CJK in non-CJK locales for sensitive key in vendor/inline-diff/inline-diff-i18n.js
+  const i18nMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-i18n.js'));
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
-    const lm = new RegExp(`['"]?${loc}['"]?\\s*:\\s*'([^']+)'`).exec(block);
-    assert.ok(lm && lm[1].length > 8, `inlineDiffSensitive[${loc}] missing or empty`);
-    if (['en', 'ko', 'es', 'fr', 'de'].includes(loc)) {
-      assert.equal(CJK_RE.test(lm[1]), false, `inlineDiffSensitive[${loc}] must contain 0 CJK chars: ${lm[1]}`);
+  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+    const val = i18nMod.DICT?.[loc]?.sensitive;
+    assert.ok(typeof val === 'string' && val.length > 8, `inlineDiffI18n.sensitive[${loc}] missing or empty`);
+    if (['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(loc)) {
+      assert.equal(CJK_RE.test(val), false, `inlineDiffI18n.sensitive[${loc}] must contain 0 CJK chars: ${val}`);
     }
   }
 
@@ -321,7 +320,7 @@ test('P0 Bug B (Client UI): inline-diff-client renders explicit 8-locale privacy
   assert.ok(emptyMsg, 'Expected .ag-cs-inline-diff-empty notice');
   assert.equal(
     emptyMsg.textContent,
-    '该文件受隐私安全规则保护，已跳过行内预览（可右键在侧栏查看）',
+    '该文件已跳过行内预览',
     'blocked_sensitive must render explicit privacy-protection message'
   );
   client.destroy();

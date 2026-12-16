@@ -906,3 +906,64 @@ test('Tab-mode side-question-tab-content/composer, hidden old-tab isolation, Red
     ctrl.destroy();
   }
 });
+
+test('Maximized side-panel floating composer resolves main cascadeId (exempt from isSidePanelNode) and preserves main telemetry while /btw stays isolated across inline-fallback & pulse-vial-bridge', async () => {
+  const env = createBtwMockDom({ href: 'vscode-file://vscode-app/workbench.html' });
+  env.mainView.className = 'hidden';
+  env.mainView.hidden = true;
+  env.sideWrap.setAttribute('data-side-panel-maximized', 'true');
+  env.sqPanel.setAttribute('data-cascade-id', BTW_CID_1);
+
+  const floatPill = env.doc.createElement('div');
+  floatPill.setAttribute('data-testid', 'aux-pane-floating-composer');
+  floatPill.className = 'agy-floating-composer-pill';
+  const floatFooter = env.doc.createElement('div');
+  floatFooter.className = 'agy-composer-footer';
+  floatPill.appendChild(floatFooter);
+  env.sideWrap.appendChild(floatPill);
+
+  assert.equal(sqCidMod.isFloatingMainComposer(floatFooter), true);
+  assert.equal(sqCidMod.isSidePanelNode(floatFooter), false, 'Floating main composer outside [data-side-panel-body] must be exempt from isSidePanelNode');
+  assert.equal(sqCidMod.isSidePanelNode(env.sqFooter), true, '/btw footer inside [data-side-panel-body] must stay isolated as side panel');
+  assert.equal(sqCidMod.resolveMainCascadeId(floatFooter, env.win, env.doc), MAIN_CID, 'resolveMainCascadeId must resolve active main conversation even when mainView is hidden under maximized sidebar');
+
+  const mainSnap = makeSnapshot(MAIN_CID, { hitRate: 0.92, tps: 84.5, ttft: 0.42, usedFraction: 0.44, usedTokens: 88000 });
+  const btwSnap = makeSnapshot(BTW_CID_1, { hitRate: 0.5, tps: 19.0, ttft: 1.1, usedFraction: 0.12, usedTokens: 24000 });
+  env.win.__agPrismMetricsCall = (payloadStr) => {
+    const req = JSON.parse(payloadStr);
+    const cid = req?.input?.conversationId ?? null;
+    const snap = cid === BTW_CID_1 ? btwSnap : mainSnap;
+    queueMicrotask(() => env.win.__agPrismMetricsResolve?.(req.id, snap));
+  };
+
+  const ctrl = inlineMod.createTelemetryController({ window: env.win, document: env.doc });
+  let bridge = null;
+  try {
+    ctrl.sync({ telemetryModule: 'on', telemetryMetrics: 'auto,speed,cache,context' });
+    await ctrl.refresh({ immediate: true });
+
+    const floatBar = ctrl.getBarForView(floatFooter);
+    const btwBar = ctrl.getBarForView(env.sqFooter);
+    assert.ok(floatBar, 'inline-fallback must mount bar inside maximized floating composer');
+    assert.ok(btwBar, 'inline-fallback must also keep /btw bar mounted');
+    assert.notEqual(floatBar, btwBar);
+    assert.equal(ctrl.getSnapshotForBar(floatBar)?.speed?.conversationId, MAIN_CID);
+    assert.match(floatBar.shadowRoot.getElementById('cache-rate')?.textContent || '', /92\.0%/);
+    assert.equal(ctrl.getSnapshotForBar(btwBar)?.speed?.conversationId, BTW_CID_1);
+    assert.match(btwBar.shadowRoot.getElementById('cache-rate')?.textContent || '', /50\.0%/);
+
+    bridge = bridgeMod.mountPulseVialBridge({ win: env.win, doc: env.doc, autoPoll: false });
+    env.doc.dispatchDocEvent({ type: 'focusin', target: floatFooter });
+    const floatBridgeState = await bridge.sync();
+    assert.equal(bridge.getActiveHost(), floatBar, 'pulse-vial-bridge must attach to maximized floating composer bar');
+    assert.equal(floatBridgeState.usedFraction, 0.44);
+
+    env.doc.dispatchDocEvent({ type: 'focusin', target: env.sqFooter });
+    const btwBridgeState = await bridge.sync();
+    assert.equal(bridge.getActiveHost(), btwBar, 'pulse-vial-bridge must switch cleanly to /btw bar without bleed');
+    assert.equal(btwBridgeState.usedFraction, 0.12);
+  } finally {
+    bridge?.destroy();
+    ctrl.destroy();
+  }
+});

@@ -445,7 +445,28 @@ test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans or
   clock.flushRafs(16);
   assert.ok(panel.querySelector('[data-testid="orchestrator-effort-bar"]'));
   assert.equal(mountCount, 2);
+
+  // 1f) #432 regression: normal panel close detaches pooled canvas with 0 dispose/loseContext, and reopen reuses same canvas & instance
+  const firstCanvas = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.ok(firstCanvas, 'Expected crystal canvas inside effort bar');
+  panel.remove();
+  ctl.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(disposeCount, 1, 'Normal panel close must NOT call crystal dispose() / loseContext()');
+  assert.equal(clock.rafs.size, 0, 'Closed panel must pause crystal rAF loop at 0fps');
+  assert.equal(ctl.getLifecycleState?.(), 'parked');
+
+  body.appendChild(panel);
+  ctl.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  clock.flushRafs(16);
+  const reopenedCanvas = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.equal(mountCount, 2, 'Reopening panel must NOT recompile WebGL2 program / mount new crystal instance');
+  assert.equal(disposeCount, 1, 'Reopening panel must keep 0 extra disposes');
+  assert.equal(reopenedCanvas, firstCanvas, 'Reopened panel must reuse pooled crystal canvas node');
+  assert.equal(ctl.getLifecycleState?.(), 'mounted');
+
   ctl.teardownCrystalMount();
+  assert.equal(disposeCount, 2, 'Explicit teardownCrystalMount() without { park: true } must dispose pooled instance');
+  assert.equal(ctl.getLifecycleState?.(), 'disposed');
 });
 
 // ── 2. vendor/effort-slider/slider-coexist.js: #2b 'on' vs 'auto' + 'off' hide CSS ──
@@ -998,4 +1019,151 @@ test('omni-client (#7c): sync({ omniModule: "off" }) disconnects rootAttrObserve
 
   client.destroy();
   assert.equal(activeObservers.size, 0);
+});
+
+test('A8 / #432 regression: controller replacement & slider off dispose window geom listener + real crystal-prism-core isContextLost triggers pool disposal', () => {
+  const coreSrc = fs.readFileSync(path.join(ROOT, 'crystal-prism-core.js'), 'utf8');
+  const ocpSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'orch-crystal-panel.js'), 'utf8');
+  const mgcSrc = fs.readFileSync(path.join(ROOT, 'model-glyph-crystal.js'), 'utf8');
+  const clock = makeFakeClock(2000);
+  const { doc, html, body, makeEl } = createMiniDom();
+
+  let glLost = false;
+  let glCreates = 0;
+  let glDisposes = 0;
+  const geomListeners = new Set();
+  const canvasListeners = new WeakMap();
+
+  const mockGl = {
+    VERTEX_SHADER: 0x8b31, FRAGMENT_SHADER: 0x8b30, COMPILE_STATUS: 0x8b81, LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88e4, FLOAT: 0x1406, COLOR_BUFFER_BIT: 0x4000, TRIANGLE_STRIP: 0x0005,
+    createShader: (type) => ({ type }), shaderSource: () => {}, compileShader: () => {},
+    getShaderParameter: () => true, getShaderInfoLog: () => '', deleteShader: () => {},
+    createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {},
+    getProgramParameter: () => true, getProgramInfoLog: () => '', deleteProgram: () => { glDisposes += 1; },
+    createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {}, deleteBuffer: () => {},
+    enableVertexAttribArray: () => {}, vertexAttribPointer: () => {}, getUniformLocation: () => ({}),
+    viewport: () => {}, clearColor: () => {}, clear: () => {}, useProgram: () => {},
+    uniform1f: () => {}, uniform2f: () => {}, uniform4f: () => {}, drawArrays: () => {},
+    isContextLost: () => glLost,
+    getExtension: () => ({ loseContext() {} }),
+  };
+
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = (tag) => {
+    const el = origCreate(tag);
+    el.getBoundingClientRect = () => ({ left: 100, top: 200, width: 248, height: 28, right: 348, bottom: 228 });
+    if (String(tag).toLowerCase() === 'canvas') {
+      const evMap = new Map();
+      canvasListeners.set(el, evMap);
+      el.addEventListener = (type, fn) => {
+        if (!evMap.has(type)) evMap.set(type, new Set());
+        evMap.get(type).add(fn);
+      };
+      el.removeEventListener = (type, fn) => {
+        evMap.get(type)?.delete(fn);
+      };
+      el.dispatchCanvasEvent = (type) => {
+        for (const fn of [...(evMap.get(type) || [])]) fn({ preventDefault() {} });
+      };
+      el.getContext = (kind) => {
+        if (kind !== 'webgl2') return null;
+        glCreates += 1;
+        return mockGl;
+      };
+    }
+    return el;
+  };
+
+  const panel = makeEl('div');
+  panel.setAttribute('data-testid', 'model-selector-panel');
+  const orchRow = makeEl('button');
+  orchRow.setAttribute('role', 'menuitem');
+  orchRow.setAttribute('data-selected', 'true');
+  orchRow.textContent = 'Orchestrator';
+  panel.appendChild(orchRow);
+  body.appendChild(panel);
+  html.setAttribute('data-ag-cs-effort-slider', 'auto');
+
+  const sb = {
+    document: doc,
+    devicePixelRatio: 1,
+    performance: clock.performance,
+    requestAnimationFrame: clock.requestAnimationFrame,
+    cancelAnimationFrame: clock.cancelAnimationFrame,
+    addEventListener(type, fn) { if (type === 'ag-prism-composer-geom-dirty') geomListeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'ag-prism-composer-geom-dirty') geomListeners.delete(fn); },
+    Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, RegExp,
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(coreSrc, sb);
+  vm.runInNewContext(ocpSrc, sb);
+  vm.runInNewContext(mgcSrc, sb);
+
+  const deps = {
+    animatedIcons: null,
+    crystalPrismCore: sb.__agCrystalPrismCore,
+    isDestroyed: () => false,
+    isComposerRestyleEnabled: () => true,
+    isZh: () => false,
+    isDarkTheme: () => true,
+    motionReduced: () => false,
+    getMinFrameGapMs: () => 0,
+    canMountRealCanvas: () => true,
+    getLastPointerPos: () => ({ x: 180, y: 214 }),
+    setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
+    getCfg: () => ({ effortSliderModule: 'auto' }),
+  };
+
+  // (a) Mount real WebGL2 bar -> 1 geom listener on window, 1 GL program
+  const ctl1 = sb.__agPrismModelGlyphCrystal.createModelGlyphCrystalController(deps);
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  clock.flushRafs(16);
+  assert.equal(glCreates, 1);
+  assert.equal(glDisposes, 0);
+  assert.equal(geomListeners.size, 1, 'Mounted crystal core must attach 1 window geometry listener');
+  const pooledCv = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.ok(pooledCv);
+
+  // (b) Park on panel close -> keeps 1 GL instance, then slider OFF while already parked MUST dispose pool & remove window listener
+  panel.remove();
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(glDisposes, 0, 'Park on panel close must preserve pooled GL instance');
+  assert.equal(geomListeners.size, 1);
+  html.setAttribute('data-ag-cs-effort-slider', 'off');
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(glDisposes, 1, 'Turning slider off while parked must explicitly dispose pool');
+  assert.equal(geomListeners.size, 0, 'Pool disposal must remove window geometry listener');
+
+  // Re-enable & mount via ctl1, then simulate panel-controller replacement inside ensurePanelCtl() (model-glyph-crystal.js:148)
+  html.setAttribute('data-ag-cs-effort-slider', 'auto');
+  body.appendChild(panel);
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  clock.flushRafs(16);
+  assert.equal(glCreates, 2);
+  assert.equal(geomListeners.size, 1);
+
+  const origOcp = sb.__agOrchCrystalPanel;
+  sb.__agOrchCrystalPanel = { createOrchCrystalPanelController: (o) => origOcp.createOrchCrystalPanelController(o) };
+  ctl1.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(glDisposes, 2, 'Controller replacement in ensurePanelCtl must dispose old WebGL pool');
+  clock.flushRafs(16);
+  assert.equal(glCreates, 3, 'New controller must mount a fresh WebGL pool after old pool disposal');
+  assert.equal(geomListeners.size, 1, 'Controller replacement must leave only 1 active window geometry listener (0 leaks from old controller)');
+
+  // (c) Direct isContextLost() test + step/sync triggering pool disposal on real webglcontextlost
+  const cv2 = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  const directInst = sb.__agCrystalPrismCore.mountCrystalPrismBar(doc.createElement('canvas'), { reduceMotion: false, getState: () => ({}) });
+  assert.equal(directInst.isContextLost(), false);
+  glLost = true;
+  assert.equal(directInst.isContextLost(), true, 'isContextLost() must reflect gl.isContextLost() === true');
+  glLost = false;
+  directInst.dispose();
+
+  // Trigger webglcontextlost event on pooled canvas -> next stepCrystalLoop disposes pool & removes window listener
+  cv2.dispatchCanvasEvent('webglcontextlost');
+  clock.flushRafs(16);
+  assert.equal(geomListeners.size, 0, 'Lost WebGL context in stepCrystalLoop must trigger pool disposal & remove window listener');
+  ctl1.teardownCrystalMount();
 });

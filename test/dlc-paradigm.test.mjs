@@ -1221,3 +1221,159 @@ test('scanThemeCssUrls blocks external/file/escape targets in image(), image-set
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('DLC dual-layer trust roots, Ed25519 signature verification, offline ZIP import, verifyInstalledPackDir & wgc-transport', async () => {
+  const {
+    DLC_OFFICIAL_ED25519_PUBKEYS,
+    WGC_TRUSTED_EXE_SHA256,
+    buildDlcIntegritySignPayload,
+  } = require('../src/config/dlc-trust-roots.cjs');
+  const {
+    verifyManifestEd25519Signature,
+    verifyTrustedEngineFiles,
+    verifyTrustedUiAddonFiles,
+  } = await import('../src/dlc/dlc-paradigm.mjs');
+  const { verifyInstalledPackDir } = await import('../src/dlc/dlc-integrity.mjs');
+  const { verifyTrustedBridgeExeTransport } = await import('../src/daemon/wgc-transport.mjs');
+
+  assert.ok(WGC_TRUSTED_EXE_SHA256.includes('ba0478d57f006d7b952922b9a8028631559fe77f0d2964351c320a611484f4f1'), 'must include v1.0.9 WGC hash');
+  assert.ok(WGC_TRUSTED_EXE_SHA256.includes('c8a521524ca133e594a8a18229afb2fb0ad3b86ad54fc16ecace802b9bc5ab65'), 'must include v1.1.0-beta.1 WGC hash');
+  assert.deepEqual([...DLC_OFFICIAL_ED25519_PUBKEYS], ['x2uDORYuzN7hb7bS//VtS+WtpKSlcTgEPGPeaOZAojE=']);
+  assert.equal(Buffer.from(DLC_OFFICIAL_ED25519_PUBKEYS[0], 'base64').length, 32);
+
+  // buildDlcIntegritySignPayload validation and deterministic sorting
+  assert.equal(buildDlcIntegritySignPayload(null), '');
+  assert.equal(buildDlcIntegritySignPayload({ id: '', version: '1.0.0', integrity: { files: { a: '1' } } }), '');
+  assert.equal(buildDlcIntegritySignPayload({ id: 'a', version: '1.0.0', integrity: { files: {} } }), '');
+  assert.equal(
+    buildDlcIntegritySignPayload({ id: 'test-pack', version: '1.2.3', integrity: { files: { 'z/b.txt': 'ABCD', 'a.txt': 'DEAD' } } }),
+    'obsidian-prism-dlc-v1\ntest-pack\n1.2.3\na.txt:dead\nz/b.txt:abcd'
+  );
+
+  // Manifest schema validation for integrity.sigAlg & integrity.signature
+  const shaA = crypto.createHash('sha256').update('payload').digest('hex');
+  const baseSchema = { id: 'sig-theme', kind: 'theme', name: 'Sig', version: '1.0.0', minPrismVersion: '1.0.9', license: 'GPL-3.0-only' };
+  assert.equal(validateDlcPackManifest({ ...baseSchema, integrity: { algorithm: 'sha256', sigAlg: 'rsa', files: { 'a.css': shaA } } }).code, 'dlc_integrity_failed');
+  assert.equal(validateDlcPackManifest({ ...baseSchema, integrity: { algorithm: 'sha256', signature: '', files: { 'a.css': shaA } } }).code, 'dlc_integrity_failed');
+  assert.equal(validateDlcPackManifest({ ...baseSchema, integrity: { algorithm: 'sha256', signature: 'bad!sig', files: { 'a.css': shaA } } }).code, 'dlc_integrity_failed');
+  assert.equal(validateDlcPackManifest({ ...baseSchema, integrity: { algorithm: 'sha256', signature: 'A'.repeat(260), files: { 'a.css': shaA } } }).code, 'dlc_integrity_failed');
+
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spkiDer = publicKey.export({ format: 'der', type: 'spki' });
+  const rawPub32 = spkiDer.subarray(spkiDer.length - 32);
+  const pubB64 = rawPub32.toString('base64');
+  const pubHex = rawPub32.toString('hex');
+  const pubPem = publicKey.export({ format: 'pem', type: 'spki' });
+
+  const root = tmp('ed25519-verify');
+  try {
+    const id = 'wallpaper-scene-engine';
+    const bridgeRel = 'bin/obsidian-prism-wgc-bridge.exe';
+    const unregisteredExe = Buffer.from('MZ-UNREGISTERED-ED25519-SIGNED-V120');
+    const exeHash = crypto.createHash('sha256').update(unregisteredExe).digest('hex');
+    assert.equal(WGC_TRUSTED_EXE_SHA256.includes(exeHash), false);
+
+    const manifest = {
+      id, kind: 'engine-dlc', parentModule: 'wallpaper', name: 'Wallpaper Scene Engine',
+      version: '1.2.0', protocolVersion: 2, capabilities: { controlToken: true, bakeDir: true },
+      compat: { minPrismVersion: '1.0.9', platforms: ['win32'], arch: ['x64'] },
+      license: 'GPL-3.0-only',
+      integrity: { algorithm: 'sha256', files: { [bridgeRel]: exeHash } },
+    };
+    const signPayload = buildDlcIntegritySignPayload(manifest);
+    const sigB64 = crypto.sign(null, Buffer.from(signPayload, 'utf8'), privateKey).toString('base64');
+    manifest.integrity.sigAlg = 'ed25519';
+    manifest.integrity.signature = sigB64;
+
+    const validated = validateDlcPackManifest(manifest, { currentPrismVersion: '1.0.9', platform: 'win32', arch: 'x64' });
+    assert.equal(validated.ok, true);
+    assert.equal(validated.manifest.integrity.sigAlg, 'ed25519');
+    assert.equal(validated.manifest.integrity.signature, sigB64);
+
+    // Pubkey formats: base64 raw 32B, 64-hex, PEM, and KeyObject
+    assert.equal(verifyManifestEd25519Signature(validated.manifest, [pubB64]), true);
+    assert.equal(verifyManifestEd25519Signature(validated.manifest, [pubHex]), true);
+    assert.equal(verifyManifestEd25519Signature(validated.manifest, [pubPem]), true);
+    assert.equal(verifyManifestEd25519Signature(validated.manifest, [publicKey]), true);
+    assert.equal(verifyManifestEd25519Signature(validated.manifest), false, 'untrusted key must not verify against official pubkeys');
+
+    // Tampered manifest fields must fail signature verification
+    assert.equal(verifyManifestEd25519Signature({ ...validated.manifest, version: '1.2.1' }, [pubB64]), false);
+    const badSigBuf = Buffer.from(sigB64, 'base64');
+    badSigBuf[0] ^= 0xff;
+    assert.equal(verifyManifestEd25519Signature({
+      ...validated.manifest,
+      integrity: { ...validated.manifest.integrity, signature: badSigBuf.toString('base64') },
+    }, [pubB64]), false);
+
+    // Offline ZIP import & verifyInstalledPackDir & verifyTrustedBridgeExeTransport succeed with unregistered exe SHA-256
+    const dlcDir = path.join(root, 'dlc');
+    const zipPath = writePackageZip(root, manifest, { [bridgeRel]: unregisteredExe });
+    const deniedNoPubkey = importOfflineZip(zipPath, { dlcDir, platform: 'win32', arch: 'x64' });
+    assert.equal(deniedNoPubkey.ok, false);
+    assert.equal(deniedNoPubkey.code, 'dlc_untrusted_engine_binary');
+
+    const okImport = importOfflineZip(zipPath, { dlcDir, platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] });
+    assert.equal(okImport.ok, true, okImport.error);
+    const dirRes = verifyInstalledPackDir(id, path.join(dlcDir, id), { platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] });
+    assert.equal(dirRes.ok, true, dirRes.error);
+    assert.equal(dirRes.manifest.integrity.sigAlg, 'ed25519');
+
+    const exePath = path.join(dlcDir, id, bridgeRel);
+    const transportOk = verifyTrustedBridgeExeTransport(exePath, {
+      shouldVerifyBinary: true,
+      resolvedDlcDir: dlcDir,
+      opts: { platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] },
+    });
+    assert.equal(transportOk.ok, true);
+    assert.equal(transportOk.supportsControlToken, true);
+
+    // Also direct prepareDlcZipInstall works without allowOfficialBinaryOfflineImport when signed
+    const prepOk = prepareDlcZipInstall(fs.readFileSync(zipPath), {
+      platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64],
+    }, {
+      parseSafeZipBuffer, validateDlcPackManifest, validateZipEntryPath,
+      sha256Hex: (buf) => crypto.createHash('sha256').update(buf).digest('hex').toLowerCase(),
+    });
+    assert.equal(prepOk.ok, true);
+
+    // Tampered exe bytes on disk must fail verifyInstalledPackDir and verifyTrustedBridgeExeTransport
+    fs.writeFileSync(exePath, Buffer.from('MZ-TAMPERED-BYTES'));
+    assert.equal(verifyInstalledPackDir(id, path.join(dlcDir, id), { platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] }).ok, false);
+    assert.equal(verifyTrustedBridgeExeTransport(exePath, {
+      shouldVerifyBinary: true, resolvedDlcDir: dlcDir, opts: { platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] },
+    }).ok, false);
+
+    // Tampered signature on disk must fail verifyTrustedEngineFiles and verifyTrustedBridgeExeTransport
+    fs.writeFileSync(exePath, unregisteredExe);
+    const diskManifestPath = path.join(dlcDir, id, 'dlc.manifest.json');
+    const diskManifest = JSON.parse(fs.readFileSync(diskManifestPath, 'utf8'));
+    diskManifest.integrity.signature = badSigBuf.toString('base64');
+    fs.writeFileSync(diskManifestPath, JSON.stringify(diskManifest));
+    assert.equal(verifyTrustedEngineFiles(id, new Map([[bridgeRel, unregisteredExe]]), { manifest: diskManifest, trustedEd25519Pubkeys: [pubB64] }).ok, false);
+    assert.equal(verifyTrustedBridgeExeTransport(exePath, {
+      shouldVerifyBinary: true, resolvedDlcDir: dlcDir, opts: { platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] },
+    }).ok, false);
+
+    // Signed ui-addon (periodic-keyboard-3d v1.1.1 with updated file bytes) passes verifyTrustedUiAddonFiles
+    const uiId = 'periodic-keyboard-3d';
+    const uiFilesMap = new Map([
+      'pbr-grain-assets.js', 'audio-fx.js', 'oled-cyber-screen.js',
+      'keyboard-3d-gl.js', 'bento-ui.js', 'periodic-picker.js',
+    ].map((name) => [name, Buffer.from(`// signed ${name}`)]));
+    const uiManifest = {
+      id: uiId, kind: 'ui-addon', parentModule: 'periodicModelPicker', name: '3D Periodic Keyboard',
+      version: '1.1.1', compat: { minPrismVersion: '1.0.9' }, license: 'GPL-3.0-only',
+      integrity: {
+        algorithm: 'sha256',
+        files: Object.fromEntries([...uiFilesMap].map(([n, b]) => [n, crypto.createHash('sha256').update(b).digest('hex')])),
+      },
+    };
+    uiManifest.integrity.sigAlg = 'ed25519';
+    uiManifest.integrity.signature = crypto.sign(null, Buffer.from(buildDlcIntegritySignPayload(uiManifest), 'utf8'), privateKey).toString('base64');
+    assert.equal(verifyTrustedUiAddonFiles(uiId, uiFilesMap, { manifest: uiManifest, packVersion: '1.1.1', trustedEd25519Pubkeys: [pubB64] }).ok, true);
+    assert.equal(verifyTrustedUiAddonFiles(uiId, uiFilesMap, { manifest: uiManifest, packVersion: '1.1.1' }).ok, false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

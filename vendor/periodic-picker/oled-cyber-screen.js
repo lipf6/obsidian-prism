@@ -124,7 +124,7 @@
       18: {
         sculptKey: '18',
         watermark: 'Ar',
-        familyPrefix: 'GEMINI 4 · 18 ARGON',
+        familyPrefix: 'NOBLE GAS · 18 ARGON',
         accent: '#7C5CFF',
         secondary: '#4F7CFF',
         lightAccent: '#6D28D9',
@@ -329,6 +329,8 @@
       fr: { nonPlanner: 'NON-PLANNER · VERROUILLÉ ORCH', standbyAux: 'STANDBY · EMPLACEMENT RÉSERVÉ', synced: 'SYNCHRONISÉ' },
       de:{nonPlanner:'NON-PLANNER · IN ORCH GESPERRT',standbyAux:'STANDBY · RESERVIERTER SLOT',synced:'SYNCHRONISIERT'},
       tr:{nonPlanner:'NON-PLANNER · ORCH KİLİTLİ',standbyAux:'STANDBY · AYRILMIŞ YUVA',synced:'EŞİTLENDİ'},
+      vi:{nonPlanner:'NGOÀI KẾ HOẠCH · KHÓA ORCH',standbyAux:'CHỜ · KHE MACRO DỰ PHÒNG',synced:'ĐÃ ĐỒNG BỘ'},
+      'pt-BR':{nonPlanner:'NÃO PLANEJADOR · BLOQUEADO ORCH',standbyAux:'ESPERA · SLOT RESERVADO',synced:'SINCRONIZADO'},
     };
     function normalizeOledLang(raw) {
       var s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
@@ -342,6 +344,8 @@
       if (/^fr(?:$|-)/.test(s) || s === 'french') return 'fr';
       if (/^de(?:$|-)/.test(s) || s === 'german') return 'de';
       if (/^tr(?:$|-)/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
+      if (/^vi(?:$|-)/.test(s) || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+      if (/^pt(?:$|-)|^portugu/.test(s)) return 'pt-BR';
       if (/^en(?:$|-)/.test(s) || s === 'english') return 'en';
       return '';
     }

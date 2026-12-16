@@ -315,9 +315,9 @@
       if (convAura) {
         const a = convAura;
         if (a.seatParent !== seatParent || a.convView !== convView || !a.host.isConnected || !a.canvas.isConnected) {
-          const nowRe = readNowMs(), [runRe, phaseRe] = readPhase();
+          const nowRe = readNowMs(), _pRe = readPhase(), runRe = _pRe[0], phaseRe = _pRe[1];
           const canDeferRelayout = !a.backingReleased && !!(a.ro) && a.width > 0 && a.height > 0 && isF(G.requestAnimationFrame) && !docRef.hidden;
-          const [reW, reH] = canDeferRelayout ? [0, 0] : readSize();
+          const _sRe = canDeferRelayout ? [0, 0] : readSize(), reW = _sRe[0], reH = _sRe[1];
           T(() => a.ro?.disconnect());
           a.seatParent = seatParent; a.convView = convView; a.parked = false;
           seatParent.insertBefore(a.host, seatParent.firstChild);
@@ -343,8 +343,8 @@
       }
 
       const initNow = readNowMs();
-      const [initW, initH] = readSize();
-      const [initRunning, initPhase] = readPhase();
+      const _sIn = readSize(), initW = _sIn[0], initH = _sIn[1];
+      const _pIn = readPhase(), initRunning = _pIn[0], initPhase = _pIn[1];
       popErr(convView);
 
       const host = docRef.createElement('div');
@@ -403,12 +403,12 @@
       }
 
       const okBuf = () => hasSize() && hasCvBuf();
+      const clrGlow = () => { if (hasCvBuf()) T(() => state.glow?.clear?.()); };
       const cDpr = (pm = getPerfMode()) => {
         if (!isF(rippleCore?.resolveHorizonDpr)) return isPerf(pm) ? CONV_PERF_GLOW_SCALE : pm === 'quality' ? 1 : .75;
-        const raw = (typeof window !== 'undefined' && +window.devicePixelRatio) || 1;
-        if (isPerf(pm)) return mx(.5, +(rippleCore.resolveHorizonDpr(raw, .72, getD()) * CONV_PERF_GLOW_SCALE).toFixed(3));
-        if (pm === 'quality') return rippleCore.resolveHorizonDpr(raw, .9, getD());
-        return mx(.75, rippleCore.resolveHorizonDpr(raw, .75, getD()));
+        const raw = (typeof window !== 'undefined' && +window.devicePixelRatio) || 1, pf = isPerf(pm);
+        const res = rippleCore.resolveHorizonDpr(raw, pf ? .72 : pm === 'quality' ? .9 : .75, getD());
+        return pf ? mx(.5, +(res * CONV_PERF_GLOW_SCALE).toFixed(3)) : pm === 'quality' ? res : mx(.75, res);
       };
       const resyncGlow = () => { if (hasSize()) { resizeGlow(state.width, state.height, state.dpr || cDpr()); wake(true); } };
 
@@ -603,7 +603,7 @@
 
         const ambient = resolveAmbient(), w = wpA();
         if (ambient <= 0 || w.o) {
-          if (hasCvBuf()) T(() => state.glow?.clear?.());
+          clrGlow();
           state.lastOptics = fillOptics(OPTICS_BUF, 0, 0.08, 0, 0, 0, 'none', 0);
           relB(w.o ? 'wp-off' : 'ambient-zero');
           return;
@@ -658,7 +658,7 @@
         const paint = (o, st) => { if (!hasBuf) return; if (st) state.glow?.invalidate?.(); drawG(state.glow, now, dark, st, o, effAmb, effSp, w); state.drawCount += 1; drawnOnce = true; };
         const wakeSt = () => { state.sleeping = false; state.sleepReason = ''; if (host.hasAttribute(SL_A)) host.removeAttribute(SL_A); };
         if (stErr) {
-          state.pendingErrorClear = false; if (hasCvBuf()) T(() => state.glow?.clear?.());
+          state.pendingErrorClear = false; clrGlow();
           setPh(state, 'idle', now - IDLE_MS); opt.strength = opt.surge = opt.speed = 0; state.lastOptics = opt;
           return slp('error-cleared');
         }

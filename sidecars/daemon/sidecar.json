@@ -1,7 +1,7 @@
 {
   "command": "node",
   "args": [
-    "main.mjs"
+    "../daemon/main.mjs"
   ],
   "restart_policy": "always",
   "display_name": "Obsidian Prism Daemon",

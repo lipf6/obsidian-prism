@@ -28,8 +28,15 @@ function pump(){
 }
 function unobs(rt){
   if(!rt)return;
-  const kl=(el)=>{const t=el?._pt;if(t){t.x=true;P.qs.delete(t);const i=P.q.indexOf(t);if(i>=0)P.q.splice(i,1);try{P.obs?.unobserve?.(el);}catch{}}};
+  const act=[];
+  const kl=(el)=>{
+    const t=el?._pt;if(!t)return;
+    t.x=true;P.qs.delete(t);const i=P.q.indexOf(t);if(i>=0)P.q.splice(i,1);
+    try{P.obs?.unobserve?.(el);}catch{}
+    if(t.s)act.push(t);
+  };
   kl(rt);const ls=rt.querySelectorAll?.('[data-wp-id]');if(ls)for(let i=0;i<ls.length;i+=1)kl(ls[i]);
+  for(let i=0;i<act.length;i+=1){const t=act[i];try{t.im?.removeAttribute?.('src');}catch{}doneT(t);}
 }
 function rstPl(){
   P.gen+=1;try{P.obs?.disconnect?.();}catch{}P.obs=null;P.obsRoot=null;

@@ -213,6 +213,7 @@ test('Issue #82: resolveHomeModelColours assigns 100% distinct, family-intuitive
 });
 
 test('Issue #82: Models tab renders matching unique segment & legend swatch colors for 12+ models with light/dark CSS support', () => {
+  const chartSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-models-chart.js'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
   const usageCore = require(path.join(ROOT, 'usage-core.js'));
 
@@ -269,7 +270,7 @@ test('Issue #82: Models tab renders matching unique segment & legend swatch colo
   };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(src, sb);
+  vm.runInNewContext(chartSrc + '\n' + src, sb);
 
   const modelList = [
     'Gemini 4 Carbon',
@@ -372,6 +373,7 @@ test('Issue #143: Home Studio decouples non-scrolling .ag-cs-home-panel shell fr
   assert.ok(scrollbarLine.includes('.ag-cs-home-panel-body,'), 'custom scrollbar selector must target .ag-cs-home-panel-body');
   assert.equal(scrollbarLine.includes('.ag-cs-home-panel,'), false, 'custom scrollbar selector must not target outer .ag-cs-home-panel shell');
 
+  const chartSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-models-chart.js'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
   const usageCore = require(path.join(ROOT, 'usage-core.js'));
   const html = makeRichDomNode('html');
@@ -418,7 +420,7 @@ test('Issue #143: Home Studio decouples non-scrolling .ag-cs-home-panel shell fr
   };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(src, sb);
+  vm.runInNewContext(chartSrc + '\n' + src, sb);
 
   const ctl = sb.__agPrismHomeStudioPanel.createHomeStudioPanelController({
     usageCore,

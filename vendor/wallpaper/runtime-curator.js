@@ -15,6 +15,8 @@
     G.__agPrismWpOpticsDna ||
     (typeof window !== 'undefined' && window.__agPrismWpOpticsDna) ||
     (req ? req('./optics-dna.js') : null);
+  const livingMod = G.__agPrismWpLivingStage || (typeof window !== 'undefined' && window.__agPrismWpLivingStage) || (req ? (() => { try { return req('./living-stage.js'); } catch { return null; } })() : null);
+  const isIgnoreReducedMotion = (d, w) => Boolean(d?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm') === '1' || w?.__agPrism?.getState?.()?.cfg?.ignoreReducedMotion === true || w?.__agPrismDock?.getState?.()?.config?.ignoreReducedMotion === true);
 
   const { DEFAULT_THEME_PROFILES, clampNum, rgbToHex } = colorMod;
   const { computeMediaKey, buildFallbackPalette, buildFallbackDna, analyzeArtworkDna, getCachedDna, setCachedDna, clearDnaCache } = dnaMod;
@@ -115,6 +117,9 @@
 
   function createCuratorHelpers(ctx) {
     const { win, doc, bridge, rt, notify, getProceduralMod, isBrowserHoleActive, refreshLayout, styleId } = ctx;
+    const isMotionOff = (d, w) => { const a = d?.documentElement?.getAttribute?.('data-ag-cs-motion'); if (a === 'off') return true; if (a && a !== 'off') return false; return Boolean(w?.__agPrism?.getState?.()?.cfg?.motionLevel === 'off' || w?.__agPrismDock?.getState?.()?.config?.motionLevel === 'off'); };
+    const isSystemRm = (d, w) => { if (isIgnoreReducedMotion(d, w)) return false; const g = w?.__agPrismReducedMotionGuard || G.__agPrismReducedMotionGuard, f = w?.__agPrismReducedMotion || G.__agPrismReducedMotion; if (g && f === g.isReducedMotion && typeof g.querySystemReducedMotion === 'function') { try { return Boolean(g.querySystemReducedMotion(w)); } catch {} } if (typeof f === 'function' && (!g || f !== g.isReducedMotion)) { try { return Boolean(f(d, w)); } catch {} } try { return Boolean(w?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches); } catch {} return false; };
+    const isRmActive = (d, w) => Boolean(isMotionOff(d, w) || (typeof ctx.isReducedMotionActive === 'function' ? ctx.isReducedMotionActive(d, w) : (typeof livingMod?.isReducedMotionActive === 'function' ? livingMod.isReducedMotionActive(d, w) : isSystemRm(d, w))));
 
     function detectHostThemeMeta() {
       const html = doc.documentElement;
@@ -680,6 +685,7 @@
         lastError: rt.lastError,
         holeHidden: isBrowserHoleActive(),
         videoPaused: rt.videoPausedByRule,
+        pausedByReducedMotion: Boolean(rt.state.enabled && !rt.destroyed && isRmActive(doc, win)), pausedByMotionOff: Boolean(rt.state.enabled && !rt.destroyed && isMotionOff(doc, win)), pausedBySystemReducedMotion: Boolean(rt.state.enabled && !rt.destroyed && isSystemRm(doc, win)), ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
         hasObjectUrl: Boolean(rt.activeObjectUrl),
         bridgeOnline: bridge.isOnline(),
         peekActive: rt.peekActive,
@@ -741,6 +747,7 @@
         hasPulseLine: stg.hasPulseLine,
         holeHidden: isBrowserHoleActive(),
         videoPaused: rt.videoPausedByRule,
+        pausedByReducedMotion: Boolean(rt.state.enabled && !rt.destroyed && isRmActive(doc, win)), pausedByMotionOff: Boolean(rt.state.enabled && !rt.destroyed && isMotionOff(doc, win)), pausedBySystemReducedMotion: Boolean(rt.state.enabled && !rt.destroyed && isSystemRm(doc, win)), ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
         hasObjectUrl: Boolean(rt.activeObjectUrl),
         activeObjectUrl: rt.activeObjectUrl,
         listenersBound: rt.listenersBound,
@@ -782,7 +789,7 @@
   const exported = {
     FORBIDDEN_RECIPE_KEYS, MAX_CLIENT_RECIPES, decodeBase64ToBytes, releaseVideoElement,
     parseHotkeySpec, sanitizeRecipeEntry, sanitizeMediaRecipesMap, getCachedDna, setCachedDna,
-    clearDnaCache, createCuratorHelpers,
+    clearDnaCache, createCuratorHelpers, isIgnoreReducedMotion,
   };
 
   G.__agPrismWpRuntimeCurator = exported;

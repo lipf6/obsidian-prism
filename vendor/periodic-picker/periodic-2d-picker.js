@@ -580,7 +580,20 @@
       if (!po || typeof po !== 'object') return;
       try { delete rt.__agPeriodicPendingOpen; } catch (e) { rt.__agPeriodicPendingOpen = null; }
       var dAt = Number(po.pointerDownAt) || 0, age = Date.now() - dAt;
-      if (!po.autoOpen || po.releasedEarly || !Number.isFinite(age) || age < 0 || age >= 2500) return;
+      if (!Number.isFinite(age) || age < 0 || age >= 2500) return;
+      if (po.releasedEarly) {
+        if (po.trigger && sy.isConn(doc, po.trigger) && !isLock(po.trigger) && !sy.isNativeMenuOpen(doc, po.trigger, null)) {
+          var re = po.relEv || {};
+          if (pendVerifyTm) clrT(pendVerifyTm);
+          pendVerifyTm = setT(function () {
+            pendVerifyTm = 0;
+            if (dead || view || !sy.isConn(doc, po.trigger) || isLock(po.trigger) || sy.isNativeMenuOpen(doc, po.trigger, null)) return;
+            replayNativeClick(po.trigger, { clientX: Number(re.clientX) || 0, clientY: Number(re.clientY) || 0, pointerId: re.pointerId !== undefined ? re.pointerId : 1, pointerType: re.pointerType || 'mouse', wasNativeMenuOpen: false });
+          }, 85);
+        }
+        return;
+      }
+      if (!po.autoOpen) return;
       if (po.releasedAt) { if (Number(po.releasedAt) - dAt >= 260) try { open(po.trigger || null); } catch (e) {} return; }
       if (!po.trigger || age >= 260 || !doc || !doc.addEventListener) { try { open(po.trigger || null); } catch (e) {} return; }
       var trig = po.trigger, wasOpenAtMount = sy.isNativeMenuOpen(doc, trig, null), done = false, tm = 0;

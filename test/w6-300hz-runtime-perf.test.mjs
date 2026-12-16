@@ -584,7 +584,9 @@ test('w6-3: thought-client batches all probeViewportBand reads before translatio
   };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8'), sb);
+  for (const f of ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js']) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8'), sb);
+  }
 
   const api = sb.window.__agPrismThought;
   try {

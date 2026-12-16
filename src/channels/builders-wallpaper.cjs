@@ -17,8 +17,6 @@ const { reconcileConfigAliases } = require('../config/schema.cjs');
 
 const WALLPAPER_L0_FILES = Object.freeze([
   'vendor/wallpaper/wallpaper-client.js',
-  'vendor/wallpaper/settings-ui-i18n.js',
-  'vendor/wallpaper/wallpaper-settings-ui.js',
 ]);
 
 const WALLPAPER_L1_RUNTIME_FILES = Object.freeze([
@@ -102,60 +100,72 @@ function createWallpaperChannelBuilders({ rootDir, readConfig, bundleCache }) {
   let _l2HudCache = { sig: '', minBundle: '', codeHash: '' };
 
   function readCompiledWallpaperAssets(opts = null) {
+    const includeLegacyUi = Boolean(opts && opts.legacySettingsUi === true);
     const clientPath = path.join(rootDir, 'vendor', 'wallpaper', 'wallpaper-client.js');
     const i18nPath = path.join(rootDir, 'vendor', 'wallpaper', 'settings-ui-i18n.js');
     const settingsUiPath = path.join(rootDir, 'vendor', 'wallpaper', 'wallpaper-settings-ui.js');
-    if (!fs.existsSync(clientPath) || !fs.existsSync(settingsUiPath)) {
+    if (!fs.existsSync(clientPath) || (includeLegacyUi && !fs.existsSync(settingsUiPath))) {
       return { sig: '', minClient: '', minSettingsUi: '', codeHash: '' };
     }
-    const hasI18n = fs.existsSync(i18nPath);
-    const sig = `${getFileSig(clientPath)}|${hasI18n ? getFileSig(i18nPath) : 'no-i18n'}|${getFileSig(settingsUiPath)}`;
+    const hasI18n = includeLegacyUi && fs.existsSync(i18nPath);
+    const sig = includeLegacyUi
+      ? `legacy|${getFileSig(clientPath)}|${hasI18n ? getFileSig(i18nPath) : 'no-i18n'}|${getFileSig(settingsUiPath)}`
+      : `slim|${getFileSig(clientPath)}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('wallpaper');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
       return curMem;
     }
-    const fileEntries = hasI18n
-      ? [
-          { rel: 'vendor/wallpaper/wallpaper-client.js', fullPath: clientPath },
-          { rel: 'vendor/wallpaper/settings-ui-i18n.js', fullPath: i18nPath },
-          { rel: 'vendor/wallpaper/wallpaper-settings-ui.js', fullPath: settingsUiPath },
-        ]
-      : [
-          { rel: 'vendor/wallpaper/wallpaper-client.js', fullPath: clientPath },
-          { rel: 'vendor/wallpaper/wallpaper-settings-ui.js', fullPath: settingsUiPath },
-        ];
+    const fileEntries = includeLegacyUi
+      ? (hasI18n
+        ? [
+            { rel: 'vendor/wallpaper/wallpaper-client.js', fullPath: clientPath },
+            { rel: 'vendor/wallpaper/settings-ui-i18n.js', fullPath: i18nPath },
+            { rel: 'vendor/wallpaper/wallpaper-settings-ui.js', fullPath: settingsUiPath },
+          ]
+        : [
+            { rel: 'vendor/wallpaper/wallpaper-client.js', fullPath: clientPath },
+            { rel: 'vendor/wallpaper/wallpaper-settings-ui.js', fullPath: settingsUiPath },
+          ])
+      : [{ rel: 'vendor/wallpaper/wallpaper-client.js', fullPath: clientPath }];
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'wallpaper',
       sig,
       fileEntries,
-      extraTag: hasI18n ? 'l0-v4-i18n-9loc' : 'l0-v1',
+      extraTag: includeLegacyUi ? (hasI18n ? 'l0-v4-i18n-9loc' : 'l0-v1') : 'l0-v5-slim',
       opts,
       compileFn: () => {
         const minClient = minifySingleSource(fs.readFileSync(clientPath, 'utf8'));
-        const minI18n = hasI18n ? minifySingleSource(fs.readFileSync(i18nPath, 'utf8')) : '';
-        const minUiCore = minifySingleSource(fs.readFileSync(settingsUiPath, 'utf8'));
-        const minSettingsUi = minI18n && minUiCore ? `${minI18n};\n${minUiCore}` : minUiCore;
-        const codeHash = minClient && minSettingsUi ? computeHash(`${minClient}\n${minSettingsUi}`) : '';
+        let minSettingsUi = '';
+        if (includeLegacyUi) {
+          const minI18n = hasI18n ? minifySingleSource(fs.readFileSync(i18nPath, 'utf8')) : '';
+          const minUiCore = minifySingleSource(fs.readFileSync(settingsUiPath, 'utf8'));
+          minSettingsUi = minI18n && minUiCore ? `${minI18n};\n${minUiCore}` : minUiCore;
+        }
+        const uiHashPart = minSettingsUi || ' ';
+        const codeHash = minClient && (!includeLegacyUi || minSettingsUi) ? computeHash(`${minClient}\n${uiHashPart}`) : '';
         return { minClient, minSettingsUi, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minClient: assets.minClient,
-        minSettingsUi: assets.minSettingsUi,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minClient}\0${assets.minSettingsUi}`),
-        updatedAt: Date.now(),
-      }),
+      toCacheEntry: (assets, sourceHash) => {
+        const cachedUi = assets.minSettingsUi || ' ';
+        return {
+          sourceHash,
+          codeHash: assets.codeHash,
+          minClient: assets.minClient,
+          minSettingsUi: cachedUi,
+          payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minClient}\0${cachedUi}`),
+          updatedAt: Date.now(),
+        };
+      },
       fromCacheEntry: (entry) => ({
         minClient: entry.minClient,
-        minSettingsUi: entry.minSettingsUi,
+        minSettingsUi: typeof entry.minSettingsUi === 'string' && entry.minSettingsUi.trim() ? entry.minSettingsUi : '',
         codeHash: entry.codeHash,
       }),
     });
   }
 
-  // Ch7 L0 常驻轻壳（桥接 + 最小挂载 + 9 语种设置卡，严控 <= 64 KB 预算，零内联 L1/L2）
+  // Ch7 L0 常驻轻壳（桥接 + 最小挂载，默认剥离 legacy Settings UI 省 ~32 KB；显式传 legacySettingsUi/customSettingsUiSource 可按需回载）
   function shouldEnableWallpaper(config = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
     return cfg?.features?.wallpaper !== false;
@@ -163,32 +173,47 @@ function createWallpaperChannelBuilders({ rootDir, readConfig, bundleCache }) {
 
   function buildWallpaperExpression(config = null, opts = null) {
     let cfg = config, buildOpts = opts;
-    if (!buildOpts && cfg && typeof cfg === 'object' && ('cachePath' in cfg || 'noDiskCache' in cfg || 'deferCacheWrite' in cfg)) {
+    if (!buildOpts && cfg && typeof cfg === 'object' && ('cachePath' in cfg || 'noDiskCache' in cfg || 'deferCacheWrite' in cfg || 'legacySettingsUi' in cfg || 'customClientSource' in cfg || 'customSettingsUiSource' in cfg)) {
       buildOpts = cfg;
       cfg = null;
     }
     if (!shouldEnableWallpaper(cfg)) return '';
+    const includeLegacyUi = Boolean(buildOpts && buildOpts.legacySettingsUi === true);
     let minClient = '';
     let minSettingsUi = '';
     let codeHash = '';
-    if (buildOpts && typeof buildOpts.customClientSource === 'string' && typeof buildOpts.customSettingsUiSource === 'string') {
+    if (buildOpts && typeof buildOpts.customClientSource === 'string') {
       minClient = buildOpts.customClientSource ? minifySingleSource(buildOpts.customClientSource) : '';
+      const minI18nCustom =
+        typeof buildOpts.customSettingsUiI18nSource === 'string' && buildOpts.customSettingsUiI18nSource
+          ? minifySingleSource(buildOpts.customSettingsUiI18nSource)
+          : '';
+      const minUiCustom =
+        typeof buildOpts.customSettingsUiSource === 'string' && buildOpts.customSettingsUiSource
+          ? minifySingleSource(buildOpts.customSettingsUiSource)
+          : '';
+      minSettingsUi = minI18nCustom && minUiCustom ? `${minI18nCustom};\n${minUiCustom}` : minUiCustom;
+      codeHash = minClient ? computeHash(`${minClient}\n${minSettingsUi || ' '}`) : '';
+    } else if (buildOpts && typeof buildOpts.customSettingsUiSource === 'string') {
+      const compiled = readCompiledWallpaperAssets({ ...buildOpts, legacySettingsUi: false });
+      minClient = compiled.minClient;
       const minI18nCustom =
         typeof buildOpts.customSettingsUiI18nSource === 'string' && buildOpts.customSettingsUiI18nSource
           ? minifySingleSource(buildOpts.customSettingsUiI18nSource)
           : '';
       const minUiCustom = buildOpts.customSettingsUiSource ? minifySingleSource(buildOpts.customSettingsUiSource) : '';
       minSettingsUi = minI18nCustom && minUiCustom ? `${minI18nCustom};\n${minUiCustom}` : minUiCustom;
-      codeHash = minClient && minSettingsUi ? computeHash(`${minClient}\n${minSettingsUi}`) : '';
+      codeHash = minClient ? computeHash(`${minClient}\n${minSettingsUi || ' '}`) : '';
     } else {
       const compiled = readCompiledWallpaperAssets(buildOpts);
       minClient = compiled.minClient;
       minSettingsUi = compiled.minSettingsUi;
       codeHash = compiled.codeHash;
     }
-    if (!minClient || !minSettingsUi || !codeHash) {
+    if (!minClient || !codeHash || (includeLegacyUi && !minSettingsUi)) {
       return '';
     }
+    const hasLegacyUi = Boolean(minSettingsUi);
 
     const hashJson = serializeJsonForEval(codeHash);
     const expectedRuntimeHash =
@@ -286,17 +311,16 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         existing &&
         !existing.getDebugState?.()?.destroyed &&
         existing.__prismCodeHash === targetHash &&
-        existingUi &&
-        existingUi.__prismCodeHash === targetHash
+        ${hasLegacyUi ? '(existingUi && existingUi.__prismCodeHash === targetHash)' : 'true'}
       ) {
-        try { existing.sync?.(); } catch {}
-        mountSettingsSlot();
+        try { existing.sync?.({ resetMutSeq: true }); } catch {}
+        ${hasLegacyUi ? 'mountSettingsSlot();' : ''}
         return { ok: true, reused: true, codeHash: targetHash };
       }
 
       cleanupWallpaper();
       ;${minClient};
-      ;${minSettingsUi};
+      ${hasLegacyUi ? `;${minSettingsUi};` : ''}
 
       let mounted = window.__agPrismWallpaper || globalThis.__agPrismWallpaper;
       const factory = window.__agPrismWallpaperFactory || globalThis.__agPrismWallpaperFactory;
@@ -315,7 +339,12 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         mountedUi.__prismCodeHash = targetHash;
         try { window.__agPrismWallpaperSettingsUi = mountedUi; } catch {}
         try { globalThis.__agPrismWallpaperSettingsUi = mountedUi; } catch {}
-      }
+      }${hasLegacyUi ? '' : ` else {
+        const slimUi = () => null;
+        slimUi.__prismSlimShim = true;
+        try { window.__prismMountWallpaperUi = slimUi; } catch {}
+        try { globalThis.__prismMountWallpaperUi = slimUi; } catch {}
+      }`}
       const procMod = window.__agPrismWallpaperProcedural || globalThis.__agPrismWallpaperProcedural;
       if (procMod && mounted && typeof mounted.attachProceduralEngine === 'function') {
         try { mounted.attachProceduralEngine(procMod); } catch {}
@@ -326,7 +355,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         try { mounted?.attachRuntimeModules?.(rtFactory); } catch {}
       }
       try { mounted?.sync?.(); } catch {}
-      mountSettingsSlot();
+      ${hasLegacyUi ? 'mountSettingsSlot();' : ''}
       return { ok: true, status: 'mounted', codeHash: targetHash };
     };
 
@@ -351,7 +380,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       l1Hash = _l1RuntimeCache.codeHash;
     }
     if (!l1Hash) return '';
-    const baseAssets = readCompiledWallpaperAssets(opts);
+    const baseAssets = readCompiledWallpaperAssets(opts ? { ...opts, legacySettingsUi: false } : null);
     return computeHash(`${l1Hash}\n${baseAssets.codeHash || ''}`);
   }
 
@@ -370,7 +399,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     if (!minRuntime || !l1Hash) {
       return '';
     }
-    const baseAssets = readCompiledWallpaperAssets(opts);
+    const baseAssets = readCompiledWallpaperAssets(opts ? { ...opts, legacySettingsUi: false } : null);
     const combinedHash = computeHash(`${l1Hash}\n${baseAssets.codeHash || ''}`);
     const hashJson = serializeJsonForEval(combinedHash);
 

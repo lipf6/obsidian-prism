@@ -2041,10 +2041,10 @@ test('dispatchWallpaperUiCommand(target=settings) 优先打开 Prism Dock wallpa
   // 校验 9 语种 hud-i18n 与 settings-ui-i18n 无 "Wallpaper Studio" 残留且非 CJK 0 汉字
   const hudI18n = require(path.join(ROOT, 'vendor', 'wallpaper', 'hud-i18n.js'));
   const setI18n = require(path.join(ROOT, 'vendor', 'wallpaper', 'settings-ui-i18n.js'));
-  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const [name, dict] of [['hud-i18n', hudI18n.HUD_I18N], ['settings-ui-i18n', setI18n.WALLPAPER_I18N]]) {
-    assert.deepEqual(Object.keys(dict).sort(), [...locales].sort(), `${name} must cover exact 9 locales`);
+    assert.deepEqual(Object.keys(dict).sort(), [...locales].sort(), `${name} must cover exact 11 locales`);
     for (const loc of locales) {
       for (const [k, v] of Object.entries(dict[loc])) {
         assert.ok(typeof v === 'string' && v.trim().length > 0, `${name}[${loc}].${k} must be non-empty`);
@@ -2524,4 +2524,635 @@ test('WallpaperStudioServer: /api/wallpaper/media/slot-preview/(dark|light) serv
     await svc.dispose();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('wallpaper reconnect: configMutEpoch & sync({ resetMutSeq: true }) prevent stale lastConfigMutSeq from dropping post-restart config', async () => {
+  const wpDir = path.join(ROOT, 'vendor', 'wallpaper');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-wp-epoch-'));
+  const cfgPath = path.join(tmpDir, 'obsidian-prism-wallpaper.json');
+
+  // 1) Distinct service instances (daemon restart) emit distinct configMutEpoch values
+  const svc1 = createWallpaperService({ configPath: cfgPath, baseDir: tmpDir });
+  const svc2 = createWallpaperService({ configPath: cfgPath, baseDir: tmpDir });
+  try {
+    const s1 = svc1.getStateSync();
+    const s2 = svc2.getStateSync();
+    assert.equal(typeof s1.configMutEpoch, 'string');
+    assert.ok(s1.configMutEpoch.length >= 8, 'configMutEpoch must be non-empty');
+    assert.equal(s1.config.configMutEpoch, s1.configMutEpoch);
+    assert.equal(s2.config.configMutEpoch, s2.configMutEpoch);
+    assert.notEqual(s1.configMutEpoch, s2.configMutEpoch, 'restarted service instance must emit a new configMutEpoch');
+  } finally {
+    await svc1.dispose();
+    await svc2.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 2) L0 wallpaper-client: reject same-epoch stale seq, accept seq=0 on new epoch & resetMutSeq
+  const makeClientEnv = (onRpc) => {
+    const nodes = new Map();
+    const makeEl = (tag) => ({
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      attrs: new Map(),
+      children: [],
+      parentElement: null,
+      style: { setProperty() {}, removeProperty() {} },
+      setAttribute(k, v) { this.attrs.set(k, String(v)); if (k === 'id') { this.id = String(v); nodes.set(this.id, this); } },
+      getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; },
+      removeAttribute(k) { this.attrs.delete(k); },
+      appendChild(c) { c.parentElement = this; this.children.push(c); if (c.id) nodes.set(c.id, c); return c; },
+      remove() {
+        if (this.id) nodes.delete(this.id);
+        if (this.parentElement) {
+          const i = this.parentElement.children.indexOf(this);
+          if (i >= 0) this.parentElement.children.splice(i, 1);
+          this.parentElement = null;
+        }
+      },
+      querySelector() { return null; },
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const doc = {
+      documentElement: makeEl('html'),
+      head: makeEl('head'),
+      body: makeEl('body'),
+      getElementById: (id) => nodes.get(id) || null,
+      createElement: (tag) => makeEl(tag),
+      querySelector: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const win = {
+      document: doc,
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent() {},
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (fn) => setTimeout(fn, 0),
+      cancelAnimationFrame: clearTimeout,
+    };
+    win.window = win;
+    win.globalThis = win;
+    if (typeof onRpc === 'function') {
+      win.__agPrismWallpaperCall = (raw) => {
+        const req = JSON.parse(raw);
+        Promise.resolve(onRpc(req.action, req.payload)).then((res) => {
+          win.__agPrismWallpaperResolve?.(req.id, res);
+        });
+      };
+    }
+    vm.runInNewContext(fs.readFileSync(path.join(wpDir, 'wallpaper-client.js'), 'utf8'), win, { filename: 'wallpaper-client.js' });
+    return win.__agPrismWallpaperFactory({ window: win, document: doc });
+  };
+
+  let daemonCfg = { enabled: false, mediaPath: '', mediaType: '', configMutSeq: 3, configMutEpoch: 'epoch-old' };
+  const client = makeClientEnv((action) => (
+    action === 'get-config' || action === 'get-state' ? { ok: true, config: { ...daemonCfg } } : { ok: true }
+  ));
+  try {
+    client.applyConfig({ ...daemonCfg });
+    assert.equal(client.getState().enabled, false);
+
+    // Same-epoch stale update must remain blocked
+    client.applyConfig({ enabled: true, mediaPath: '/tmp/stale.jpg', mediaType: 'image', configMutSeq: 1, configMutEpoch: 'epoch-old' });
+    assert.equal(client.getState().enabled, false, 'stale same-epoch config must be rejected');
+
+    // Restarted daemon sends new configMutEpoch with seq=0 -> must apply
+    daemonCfg = { enabled: true, mediaPath: '/tmp/reconnected.jpg', mediaType: 'image', configMutSeq: 0, configMutEpoch: 'epoch-new' };
+    await client.refresh();
+    assert.equal(client.getState().enabled, true, 'new configMutEpoch with seq=0 must reset lastConfigMutSeq');
+    assert.equal(client.getState().mediaPath, '/tmp/reconnected.jpg');
+
+    // Advance within epoch-new, then verify legacy/epoch-less reconnect via sync({ resetMutSeq: true })
+    client.applyConfig({ ...daemonCfg, mediaPath: '/tmp/reconnected-v2.jpg', configMutSeq: 4 });
+    assert.equal(client.getState().mediaPath, '/tmp/reconnected-v2.jpg');
+
+    daemonCfg = { enabled: true, mediaPath: '/tmp/reconnected-v3.jpg', mediaType: 'image', configMutSeq: 0 };
+    client.sync({ resetMutSeq: true });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(client.getState().mediaPath, '/tmp/reconnected-v3.jpg', 'sync({ resetMutSeq: true }) must allow seq=0 after daemon re-attach');
+
+    // 3) Mounted L1 runtime receives epoch-reset configs & resetMutSeq()
+    const applied = [];
+    let l1Seq = -1, l1Epoch = '', resetCalls = 0;
+    const fakeL1 = ({ initialState }) => {
+      let st = { ...initialState };
+      return {
+        applyConfig(nextCfg) {
+          const re = typeof nextCfg.configMutEpoch === 'string' ? nextCfg.configMutEpoch.trim() : '';
+          if (re && re !== l1Epoch) { l1Seq = -1; l1Epoch = re; }
+          const sq = Number(nextCfg.configMutSeq);
+          if (Number.isFinite(sq)) { if (sq < l1Seq) return st; l1Seq = sq; }
+          st = { ...st, ...nextCfg };
+          applied.push(st.mediaPath);
+          return st;
+        },
+        resetMutSeq() { l1Seq = -1; l1Epoch = ''; resetCalls += 1; },
+        syncHoleAvoidance() {},
+        syncVideoPlayback() {},
+        setLastError() {},
+        getState: () => st,
+        getDebugState: () => ({ destroyed: false }),
+        destroy() {},
+      };
+    };
+    assert.equal(client.attachRuntimeModules(fakeL1), true);
+    client.applyConfig({ enabled: true, mediaPath: '/tmp/l1-a.jpg', configMutSeq: 5, configMutEpoch: 'ep-1' });
+    client.applyConfig({ enabled: true, mediaPath: '/tmp/l1-stale.jpg', configMutSeq: 2, configMutEpoch: 'ep-1' });
+    client.applyConfig({ enabled: true, mediaPath: '/tmp/l1-b.jpg', configMutSeq: 0, configMutEpoch: 'ep-2' });
+    assert.deepEqual(applied.slice(-2), ['/tmp/l1-a.jpg', '/tmp/l1-b.jpg']);
+    client.sync({ resetMutSeq: true });
+    assert.equal(resetCalls, 1);
+  } finally {
+    client.destroy();
+  }
+
+  // 4) Reuse path & L1 runtime invariants
+  const buildersSrc = fs.readFileSync(path.join(ROOT, 'src', 'channels', 'builders-wallpaper.cjs'), 'utf8');
+  assert.ok(buildersSrc.includes('existing.sync?.({ resetMutSeq: true })'), 'builders-wallpaper reuse path must pass { resetMutSeq: true }');
+  const rtSrc = fs.readFileSync(path.join(wpDir, 'wallpaper-runtime.js'), 'utf8');
+  assert.ok(rtSrc.includes('lastConfigMutEpoch') && rtSrc.includes('resetMutSeq()'), 'wallpaper-runtime must handle configMutEpoch and resetMutSeq()');
+});
+
+test('Slice 3 A4 backend: we-scene-env { force: true } bypasses 30s cachedEnv via { forceRefresh: true }', async () => {
+  const { createWeBridgeService } = await import('../src/daemon/wallpaper-we-bridge.mjs');
+  const { createWeSceneRpcHelper } = await import('../src/daemon/wallpaper-we-scene-rpc.mjs');
+  const tmpDir = mkTempDir('prism-wp-a4-');
+  try {
+    let probeCalls = 0;
+    const seenOpts = [];
+    const bridge = createWeBridgeService({
+      baseDir: tmpDir,
+      detectEnvironmentImpl: async (opts) => {
+        probeCalls += 1;
+        seenOpts.push(opts);
+        return {
+          supported: true,
+          platform: 'win32',
+          weFound: true,
+          ffmpegFound: true,
+          readyToRender: probeCalls >= 2,
+          preferredEncoder: probeCalls >= 2 ? 'libx264' : null,
+          encoders: { h264_nvenc: false, libx264: probeCalls >= 2 },
+          captureModes: { gdigrab: true, liveWgc: false },
+          probeSeq: probeCalls,
+        };
+      },
+    });
+
+    const helper = createWeSceneRpcHelper({
+      baseDir: tmpDir,
+      dlcDir: path.join(tmpDir, 'dlc'),
+      renderedCacheDir: path.join(tmpDir, 'rendered-cache'),
+      platform: 'win32',
+      weBridge: bridge,
+      getConfig: () => ({}),
+      getConfigSync: () => ({}),
+      getSteamCache: () => ({}),
+      scanSteamLibrary: async () => ({ items: [] }),
+      normalizeSlotName: () => 'dark',
+      savePatch: async () => ({ ok: true }),
+      isDisposed: () => false,
+    });
+
+    const r1 = await helper.handleAction('we-scene-env', {});
+    assert.equal(r1.ok, true);
+    assert.equal(r1.readyToRender, false);
+    assert.equal(probeCalls, 1);
+
+    // Without force, 30s cache returns cachedEnv without re-probing
+    const rCached = await helper.handleAction('we-scene-env', {});
+    assert.equal(rCached.readyToRender, false);
+    assert.equal(probeCalls, 1, 'cached we-scene-env must not re-probe within TTL');
+
+    // With { force: true }, RPC passes { forceRefresh: true } to bypass cachedEnv
+    const rForced = await helper.handleAction('we-scene-env', { force: true });
+    assert.equal(rForced.ok, true);
+    assert.equal(rForced.readyToRender, true);
+    assert.equal(probeCalls, 2, 'we-scene-env { force: true } must bypass cachedEnv');
+    assert.equal(seenOpts[1]?.forceRefresh, true);
+
+    // Direct bridge call with { force: true } also bypasses cache
+    const rDirect = await bridge.detectEnvironment({ force: true });
+    assert.equal(rDirect.probeSeq, 3);
+    assert.equal(probeCalls, 3);
+    assert.equal(seenOpts[2]?.forceRefresh, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('browser-hole cutout: docked [data-browser-hole] punches axis-aligned evenodd clip-path and keeps wallpaper live; drawer/empty/full-cover fail-closed', () => {
+  const layoutMod = require(path.join(ROOT, 'vendor', 'wallpaper', 'optics-layout.js'));
+  const clientMod = require(path.join(ROOT, 'vendor', 'wallpaper', 'wallpaper-client.js'));
+  const { createWallpaperRuntime } = require(path.join(ROOT, 'vendor', 'wallpaper', 'wallpaper-runtime.js'));
+
+  const listeners = new Map();
+  const bodyAttrs = new Map();
+  const htmlAttrs = new Map();
+  const roCbs = [];
+  let holeRect = { left: 720.4, top: 70.6, right: 1439.2, bottom: 899.4, width: 718.8, height: 828.8 };
+  const holeEl = {
+    getAttribute: (k) => (k === 'data-browser-hole' ? 'true' : null),
+    getBoundingClientRect: () => holeRect,
+  };
+  const makeNode = (tag) => {
+    const attrs = new Map();
+    const styleMap = new Map();
+    const node = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      id: '',
+      className: '',
+      textContent: '',
+      hidden: false,
+      children: [],
+      parentElement: null,
+      style: {
+        clipPath: '',
+        webkitClipPath: '',
+        display: '',
+        setProperty(k, v) { styleMap.set(k, String(v)); },
+        getPropertyValue(k) { return styleMap.get(k) || ''; },
+        removeProperty(k) { styleMap.delete(k); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(ch) { ch.parentElement = node; node.children.push(ch); return ch; },
+      insertBefore(ch, ref) { ch.parentElement = node; const idx = node.children.indexOf(ref); if (idx >= 0) node.children.splice(idx, 0, ch); else node.children.push(ch); return ch; },
+      remove() { if (node.parentElement) { const i = node.parentElement.children.indexOf(node); if (i >= 0) node.parentElement.children.splice(i, 1); node.parentElement = null; } },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+    };
+    return node;
+  };
+  const head = makeNode('head');
+  const body = makeNode('body');
+  body.setAttribute = (k, v) => bodyAttrs.set(k, String(v));
+  body.getAttribute = (k) => (bodyAttrs.has(k) ? bodyAttrs.get(k) : null);
+  body.removeAttribute = (k) => bodyAttrs.delete(k);
+  const html = makeNode('html');
+  html.setAttribute = (k, v) => htmlAttrs.set(k, String(v));
+  html.getAttribute = (k) => (htmlAttrs.has(k) ? htmlAttrs.get(k) : null);
+  html.hasAttribute = (k) => htmlAttrs.has(k);
+  html.removeAttribute = (k) => htmlAttrs.delete(k);
+
+  const doc = {
+    documentElement: html,
+    head,
+    body,
+    hidden: false,
+    createElement: (tag) => makeNode(tag),
+    getElementById(id) {
+      for (const p of [body, head]) {
+        const hit = p.children.find((c) => c.id === id);
+        if (hit) return hit;
+      }
+      return null;
+    },
+    querySelector: (sel) => (sel.includes('data-browser-hole') ? holeEl : null),
+    querySelectorAll: (sel) => (sel.includes('data-browser-hole') ? [holeEl] : []),
+    addEventListener(ev, fn) { listeners.set(ev, fn); },
+    removeEventListener(ev) { listeners.delete(ev); },
+  };
+  const win = {
+    document: doc,
+    innerWidth: 1440,
+    innerHeight: 900,
+    ResizeObserver: class {
+      constructor(cb) { roCbs.push(cb); }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (fn) => { fn(); return 0; },
+    cancelAnimationFrame() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+  };
+
+  // 1) Pure geometry check
+  body.setAttribute('data-has-browser-hole', 'true');
+  const geo = layoutMod.measureBrowserHoleCutout(doc, win);
+  assert.equal(geo.mode, 'cutout');
+  assert.equal(
+    geo.clipPath,
+    'polygon(evenodd, 0px 0px, 720px 0px, 720px 70px, 720px 900px, 1440px 900px, 1440px 70px, 720px 70px, 720px 0px, 100% 0px, 100% 100%, 0px 100%)'
+  );
+
+  // 2) Full L1 runtime cutout lifecycle
+  body.removeAttribute('data-has-browser-hole');
+  const rt = createWallpaperRuntime({
+    window: win,
+    document: doc,
+    bridge: { isOnline: () => false },
+    normalizeWallpaperConfig: clientMod.normalizeWallpaperConfig,
+  });
+  rt.applyConfig({
+    enabled: true,
+    mediaPath: '/tmp/test.png',
+    mediaType: 'image',
+    mediaUrl: 'http://127.0.0.1:45555/wallpaper/cutout/1',
+    rev: 1,
+    serverRunning: true,
+  });
+
+  body.setAttribute('data-has-browser-hole', 'true');
+  rt.syncHoleAvoidance();
+  const rootEl = doc.getElementById('ag-prism-wallpaper-root');
+  const holeStyle = doc.getElementById('ag-prism-wp-hole-css');
+  assert.equal(html.getAttribute('data-ag-prism-wallpaper-hole'), 'cutout');
+  assert.equal(html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(rootEl.hidden, false);
+  assert.equal(rootEl.style.clipPath, geo.clipPath);
+  assert.ok(holeStyle, 'Cutout style tag must be mounted');
+  assert.equal(/[^\x00-\x7F]/.test(holeStyle.textContent), false, 'Cutout CSS must remain pure ASCII');
+  assert.equal(/:has\(/.test(holeStyle.textContent), false, 'Cutout CSS must have 0 :has()');
+
+  holeRect = { left: 600, top: 70, right: 1440, bottom: 900, width: 840, height: 830 };
+  for (const cb of roCbs) cb();
+  assert.ok(rootEl.style.clipPath.includes('600px 70px'), 'clipPath must track resized browser hole');
+
+  body.setAttribute('data-has-drawer-browser-hole', 'true');
+  rt.syncHoleAvoidance();
+  assert.equal(html.getAttribute('data-ag-prism-wallpaper-hole'), '1');
+  assert.equal(html.getAttribute('data-ag-wp-live'), null);
+  assert.equal(rootEl.hidden, true);
+  assert.equal(doc.getElementById('ag-prism-wp-hole-css'), null);
+
+  body.removeAttribute('data-has-drawer-browser-hole');
+  holeRect = { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 };
+  rt.syncHoleAvoidance();
+  assert.equal(html.getAttribute('data-ag-prism-wallpaper-hole'), '1');
+  assert.equal(rootEl.hidden, true);
+
+  body.removeAttribute('data-has-browser-hole');
+  rt.syncHoleAvoidance();
+  assert.equal(html.getAttribute('data-ag-prism-wallpaper-hole'), null);
+  assert.equal(html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(rootEl.hidden, false);
+  assert.equal(rootEl.style.clipPath, '');
+  assert.equal(doc.getElementById('ag-prism-wp-hole-css'), null);
+  rt.destroy();
+});
+
+test('browser-hole cutout: clears middle-pane ancestors & opaque wrappers (with keepPrev anti-flicker) and styles browser toolbar while leaving sidebar untouched', () => {
+  const layoutMod = require(path.join(ROOT, 'vendor', 'wallpaper', 'optics-layout.js'));
+  const makeEl = (tag, rect, bg) => {
+    const attrs = new Map();
+    const el = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      id: '',
+      textContent: '',
+      children: [],
+      parentElement: null,
+      _rect: rect || { left: 0, top: 0, right: 500, bottom: 600, width: 500, height: 600 },
+      _bg: bg || 'rgba(0, 0, 0, 0)',
+      style: { clipPath: '', webkitClipPath: '' },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(ch) { ch.parentElement = el; el.children.push(ch); return ch; },
+      remove() { if (el.parentElement) { const i = el.parentElement.children.indexOf(el); if (i >= 0) el.parentElement.children.splice(i, 1); el.parentElement = null; } },
+      contains(target) { let c = target; while (c) { if (c === el) return true; c = c.parentElement; } return false; },
+      get previousElementSibling() {
+        if (!el.parentElement) return null;
+        const i = el.parentElement.children.indexOf(el);
+        return i > 0 ? el.parentElement.children[i - 1] : null;
+      },
+      getBoundingClientRect() { return el._rect; },
+      matches() { return false; },
+    };
+    return el;
+  };
+  const head = makeEl('head');
+  const body = makeEl('body');
+  const sbSplit = makeEl('div'); sbSplit.setAttribute('data-testid', 'sidebar-split');
+  const sbFirst = makeEl('div', { left: 0, top: 0, right: 220, bottom: 900, width: 220, height: 900 }, 'rgb(20, 20, 19)');
+  const sbLast = makeEl('div');
+  sbSplit.appendChild(sbFirst); sbSplit.appendChild(sbLast);
+  const auxSplit = makeEl('div'); auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const auxFirst = makeEl('div', { left: 220, top: 0, right: 720, bottom: 900, width: 500, height: 900 }, 'rgb(20, 20, 19)');
+  const opaqueInner = makeEl('div', { left: 220, top: 40, right: 720, bottom: 900, width: 500, height: 860 }, 'rgb(20, 20, 19)');
+  const convView = makeEl('div'); convView.setAttribute('data-testid', 'conversation-view');
+  auxFirst.appendChild(opaqueInner);
+  auxFirst.appendChild(convView);
+  const auxLast = makeEl('div'); auxLast.setAttribute('data-has-browser-hole', 'true');
+  const sideBody = makeEl('div'); sideBody.setAttribute('data-side-panel-body', 'true'); sideBody.setAttribute('data-has-browser-hole', 'true');
+  const urlBar = makeEl('div', { left: 720, top: 36, right: 1440, bottom: 70, width: 720, height: 34 }, 'rgb(20, 20, 19)');
+  const holeEl = makeEl('div', { left: 720, top: 70, right: 1440, bottom: 900, width: 720, height: 830 });
+  holeEl.setAttribute('data-browser-hole', 'true');
+  sideBody.appendChild(urlBar);
+  sideBody.appendChild(holeEl);
+  auxLast.appendChild(sideBody);
+  auxSplit.appendChild(auxFirst);
+  auxSplit.appendChild(auxLast);
+  sbLast.appendChild(auxSplit);
+  body.appendChild(sbSplit);
+  body.setAttribute('data-has-browser-hole', 'true');
+
+  const rootEl = makeEl('div'); rootEl.id = 'ag-prism-wallpaper-root';
+  const doc = {
+    documentElement: makeEl('html'),
+    head,
+    body,
+    createElement: (t) => makeEl(t),
+    getElementById: (id) => head.children.find((c) => c.id === id) || null,
+    querySelector(sel) {
+      if (sel === '[data-testid="sidebar-split"]') return sbSplit;
+      if (sel === '[data-testid="aux-pane-split"]') return auxSplit;
+      if (sel === '[data-side-panel-body]') return sideBody;
+      if (sel === '[data-testid="conversation-view"]') return convView;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel.includes('data-browser-hole')) return [holeEl];
+      if (sel === '[data-testid="conversation-view"]') return [convView];
+      if (sel === '[data-testid="aux-pane-split"]>div:first-child') return [auxFirst];
+      if (sel === '[data-ag-wp-cutout-clear]') return [auxFirst, opaqueInner, convView, sbLast, auxSplit, sbSplit].filter((n) => n.hasAttribute('data-ag-wp-cutout-clear'));
+      if (sel === '[data-ag-wp-cutout-bar]') return [urlBar].filter((n) => n.hasAttribute('data-ag-wp-cutout-bar'));
+      return [];
+    },
+  };
+  let fakeNow = 1000;
+  const win = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    Date: { now: () => fakeNow },
+    getComputedStyle: (el) => ({ backgroundColor: el.getAttribute('data-ag-wp-cutout-clear') === '1' ? 'rgba(0, 0, 0, 0)' : el._bg }),
+  };
+  const rt = { destroyed: false, state: { enabled: true }, rootEl };
+  const tracker = layoutMod.createHoleCutoutTracker({ win, doc, rt, onResync() {}, isRawHole: () => true });
+  const info = tracker.measure();
+  assert.equal(info.mode, 'cutout');
+
+  // Tick 1: stamps middle-pane ancestors, unnamed opaque wrapper, and browser URL bar; never touches sidebar
+  tracker.applyClip(info.clipPath, info.sig, info.nodes);
+  assert.equal(auxFirst.getAttribute('data-ag-wp-cutout-clear'), '1');
+  assert.equal(convView.getAttribute('data-ag-wp-cutout-clear'), '1');
+  assert.equal(opaqueInner.getAttribute('data-ag-wp-cutout-clear'), '1');
+  assert.equal(sbFirst.getAttribute('data-ag-wp-cutout-clear'), null, 'Left sidebar must never be cleared');
+  assert.equal(urlBar.getAttribute('data-ag-wp-cutout-bar'), '1', 'Browser URL bar above hole must be marked for smoked glass');
+
+  // Tick 2 (past 240ms throttle): even after CSS makes opaqueInner computed bg transparent, keepPrev preserves the mark (no flicker)
+  fakeNow += 300;
+  tracker.applyClip(info.clipPath, info.sig, info.nodes);
+  assert.equal(opaqueInner.getAttribute('data-ag-wp-cutout-clear'), '1');
+
+  // Cleanup: stop() strips all cutout marks and style tag
+  tracker.stop();
+  assert.equal(auxFirst.getAttribute('data-ag-wp-cutout-clear'), null);
+  assert.equal(opaqueInner.getAttribute('data-ag-wp-cutout-clear'), null);
+  assert.equal(urlBar.getAttribute('data-ag-wp-cutout-bar'), null);
+  assert.equal(doc.getElementById('ag-prism-wp-hole-css'), null);
+});
+
+test('mica-sampler: layoutChanged during splitter drag debounces 200ms without rebaking/revoking composer blob URLs, and pre-decodes via win.Image before swap', async () => {
+  const micaMod = require(path.join(ROOT, 'vendor', 'wallpaper', 'mica-sampler.js'));
+  const makeNode = (tag) => {
+    const attrs = new Map();
+    const styles = new Map();
+    return {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      className: '',
+      children: [],
+      parentNode: {},
+      isConnected: true,
+      style: {
+        setProperty(k, v) { styles.set(k, String(v)); },
+        getPropertyValue(k) { return styles.get(k) || ''; },
+        removeProperty(k) { styles.delete(k); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      getBoundingClientRect: () => ({ left: 200, top: 700, right: 800, bottom: 860, width: 600, height: 160 }),
+    };
+  };
+  const inputCard = makeNode('div');
+  const html = makeNode('html');
+  let drawCount = 0;
+  const doc = {
+    documentElement: html,
+    hidden: false,
+    hasFocus: () => true,
+    createElement(tag) {
+      if (String(tag).toLowerCase() !== 'canvas') return makeNode(tag);
+      return {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          fillStyle: '',
+          globalAlpha: 1,
+          filter: 'none',
+          fillRect() {},
+          clearRect() {},
+          drawImage() { drawCount += 1; },
+        }),
+        toBlob(cb) { cb({ type: 'image/webp' }); },
+      };
+    },
+    querySelectorAll: (sel) => (sel.includes('surface-composer-card') ? [inputCard] : []),
+  };
+  let seq = 0;
+  const revoked = [];
+  const decodeResolvers = [];
+  class FakeImage {
+    set src(_v) {}
+    decode() { return new Promise((res) => decodeResolvers.push(res)); }
+  }
+  const timers = new Map();
+  let tId = 1;
+  const origSetT = globalThis.setTimeout;
+  const origClrT = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms) => { const id = tId++; timers.set(id, { fn, ms }); return id; };
+  globalThis.clearTimeout = (id) => { timers.delete(id); };
+  const fakeWin = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    Image: FakeImage,
+    URL: {
+      createObjectURL: () => `blob:drag-${++seq}`,
+      revokeObjectURL: (u) => revoked.push(u),
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const imgEl = { tagName: 'IMG', src: 'file:///sample-wallpaper.jpg', currentSrc: 'file:///sample-wallpaper.jpg', complete: true, naturalWidth: 1920, naturalHeight: 1080 };
+  const ctl = micaMod.createMicaSamplerController({
+    win: fakeWin, doc,
+    isDestroyed: () => false, isEnabled: () => true, isBrowserHoleActive: () => false,
+    getActiveSlot: () => ({ vibe: 'ambient', advanced: {} }),
+    getMediaEl: () => imgEl, getMediaTag: () => 'IMG', getRenderMode: () => 'http',
+    getIsLivePaused: () => false, isLiveSceneWorkerMica: () => false,
+    isPeekOrSplitActive: () => false, isReducedMotion: () => false, isEcoMode: () => false,
+    isStreamActive: () => false, getLastInputAt: () => ({ scrollAt: 0, keyAt: 0 }),
+  });
+
+  try {
+    // Initial bake waits for Image.decode() before committing
+    ctl.syncMicaLoop();
+    assert.equal(inputCard.style.getPropertyValue('--ag-wp-mica-input'), '', 'Must wait for Image.decode() before first commit');
+    while (decodeResolvers.length) decodeResolvers.shift()();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    const initialVal = inputCard.style.getPropertyValue('--ag-wp-mica-input');
+    assert.match(initialVal, /^url\("blob:drag-\d+"\)$/);
+    const drawsAfterInit = drawCount;
+
+    // Repeated splitter-drag layoutChanged ticks must debounce (0 immediate rebakes, 0 revokes)
+    ctl.syncMicaLoop({ layoutChanged: true });
+    ctl.syncMicaLoop({ layoutChanged: true });
+    ctl.syncMicaLoop({ layoutChanged: true });
+    assert.equal(drawCount, drawsAfterInit, 'Splitter drag layoutChanged must NOT rebake synchronously');
+    assert.equal(revoked.length, 0, 'Splitter drag must NOT revoke composer blob URLs mid-drag');
+    assert.equal(timers.size, 1, 'Must coalesce into a single 200ms debounce timer');
+
+    // After drag ends (200ms), single rebake pre-decodes before swapping & revoking old URLs
+    const entry = [...timers.values()][0];
+    assert.equal(entry.ms, 200);
+    timers.clear();
+    entry.fn();
+    assert.ok(drawCount > drawsAfterInit);
+    assert.equal(inputCard.style.getPropertyValue('--ag-wp-mica-input'), initialVal, 'Old blob URL must stay painted until new blob finishes decoding');
+    assert.equal(revoked.length, 0, 'Old blob URLs must NOT be revoked before decode completes');
+    while (decodeResolvers.length) decodeResolvers.shift()();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    assert.notEqual(inputCard.style.getPropertyValue('--ag-wp-mica-input'), initialVal);
+    assert.equal(revoked.length, 5, 'Old blob URLs are revoked atomically after pre-decoded swap');
+  } finally {
+    ctl.stopMica(true);
+    globalThis.setTimeout = origSetT;
+    globalThis.clearTimeout = origClrT;
+  }
+});
+
+test('wallpaper optics CSS clears top-bar frosted slab on home scene', () => {
+  const { STAGE_CSS_RULES } = require(path.join(ROOT, 'vendor', 'wallpaper', 'optics-css-stages.js'));
+  const { WALLPAPER_CSS } = require(path.join(ROOT, 'vendor', 'wallpaper', 'optics-css.js'));
+  const joinedStages = STAGE_CSS_RULES.join('\n');
+
+  assert.equal(/[^\x00-\x7F]/.test(joinedStages), false, 'STAGE_CSS_RULES must stay pure ASCII');
+  assert.equal(/:has\(/.test(joinedStages), false, 'STAGE_CSS_RULES must have 0 :has(');
+  assert.ok(Buffer.byteLength(WALLPAPER_CSS, 'utf8') <= 94000, 'WALLPAPER_CSS must stay <= 94,000 B');
+  const homeRule = STAGE_CSS_RULES.find(
+    (r) => r.includes('[data-ag-prism-wp-scene="home"]') && r.includes('[data-testid="title-menu-bar"]') && r.includes('[data-main-content-header="true"]::before')
+  );
+  assert.ok(homeRule, 'Home scene must declare unified clear rule for TOP_ROW_CORE and HDR::before');
+  assert.ok(homeRule.includes('background-image:none!important') && homeRule.includes('backdrop-filter:none'), 'Home rule must clear top-bar background-image and backdrop-filter');
+  assert.ok(homeRule.includes('opacity:0!important'), 'Home rule must clear HDR::before frosted slab');
 });

@@ -183,7 +183,7 @@ export function getModulesCatalog(baseDir, currentCfg = null, opts = {}) {
     const emb = EMBEDDED_MODULES[id], enabled = moduleEnabled(id, cfg);
     return {
       id, group: emb ? 'embedded' : 'standalone', category: emb ? 'tools' : 'visual', enabled,
-      ...(emb ? { configKey: emb.configKey, offValue: emb.offValue || 'off', onValue: emb.onValue } : {}),
+      ...(emb ? { configKey: emb.configKey, offValue: emb.offValue || 'off', onValue: emb.onValue, ...(emb.beta ? { beta: true } : {}) } : {}),
       tags: emb ? [...emb.tags] : [id === 'ai' ? 'pure-css' : 'canvas-gpu'],
       impactLevel: MODULE_IMPACT_LEVELS[id], suspendedLabelKey: enabled ? '' : 'searchDisabledModule',
       attachedDlcs: childDlcs(id).map((d) => dlcStatus(d, cfg, mem, opts.installedDlcs)),
@@ -548,7 +548,14 @@ function enableMod(baseDir, moduleId, currentCfg, opts, wakeDlc = null) {
       : (saved && saved !== offVal && saved !== false) ? saved
         : (hasExtraOn && (saved === offVal || saved === false)) ? saved : emb.onValue;
     restoredKeys.push(key);
-    restoreKeys(Object.keys(emb.extraOffDefaults || {}));
+    const handledExtra = new Set();
+    for (const [ek, eOn] of Object.entries(emb.extraOnDefaults || {})) {
+      const eOff = emb.extraOffDefaults?.[ek] ?? 'off', savedExtra = memCfg[ek];
+      nextCfg[ek] = (has(memCfg, ek) && savedExtra && savedExtra !== eOff && savedExtra !== false) ? savedExtra : eOn;
+      restoredKeys.push(ek);
+      handledExtra.add(ek);
+    }
+    restoreKeys(Object.keys(emb.extraOffDefaults || {}).filter((ek) => !handledExtra.has(ek)));
   } else if (id === 'mascot') {
     const isValidMascot = (v) => {
       const s = trim(v);

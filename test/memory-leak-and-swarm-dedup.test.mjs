@@ -185,7 +185,7 @@ function makeLiteDom() {
 }
 
 test('1. thought-client: prunes detached nodes from offUnsubs & enforces 4MiB memCache LRU + hot-reload cap', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const src = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const { doc, body } = makeLiteDom();
   const observed = new Set();
   const unobserved = [];

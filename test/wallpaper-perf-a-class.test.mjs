@@ -2136,7 +2136,7 @@ test('Issue #350 (Bug 1 & Bug 2): Home panel Mica decoupling, maximized side pan
   const micaInputRule = opticsSurfaces.SURFACE_CSS_RULES.find((r) => r.includes('var(--ag-wp-mica-input,none)'));
   assert.ok(micaInputRule && !micaInputRule.includes('.ag-cs-home-panel'), 'WP_MICA_D --ag-wp-mica-input rule must exclude .ag-cs-home-panel');
   assert.ok(
-    opticsCss.WALLPAPER_CSS.includes('.ag-cs-home-panel{background:rgba(var(--ag-wp-glass-rgb,22,26,36),var(--ag-wp-glass-aux-a,.72))!important;backdrop-filter:blur('),
+    opticsCss.WALLPAPER_CSS.includes('.ag-cs-home-panel{background:rgba(var(--ag-wp-glass-rgb,22,26,36),var(--ag-wp-glass-aux-a,.72))!important;backdrop-filter:var(--ag-wp-glass-flt,blur('),
     '.ag-cs-home-panel must retain undistorted frosted-glass surface in default wallpaper mode'
   );
   const ecoZeroBlurRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('[data-ag-cs-perf-mode="performance"]') && r.includes('.ag-cs-home-panel') && r.includes('backdrop-filter:none !important;'));

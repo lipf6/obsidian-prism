@@ -37,33 +37,10 @@
     var DEFAULT_MAX_CONTEXT_TOKENS = 524288; /* Antigravity 512K standard context capacity */
 
     var EFFORT_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-    var EFFORT_NORM_MAP = {
-      off: 0.12,
-      minimal: 0.2,
-      low: 0.25,
-      medium: 0.5,
-      high: 0.78,
-      xhigh: 1.0,
-      max: 1.0,
-    };
-    var EFFORT_LABELS = {
-      off: 'Off',
-      minimal: 'Minimal',
-      low: 'Low',
-      medium: 'Medium',
-      high: 'High',
-      xhigh: 'Extra',
-      max: 'Max',
-    };
-    var EFFORT_LABELS_ZH = {
-      off: '关闭',
-      minimal: '极低',
-      low: '低思考',
-      medium: '中思考',
-      high: '高思考',
-      xhigh: '超高',
-      max: '极高',
-    };
+    var EFFORT_NORM_MAP={off:0.12,minimal:0.2,low:0.25,medium:0.5,high:0.78,xhigh:1.0,max:1.0};
+    var EFFORT_LABELS={off:'Off',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra',max:'Max'};
+    var EFFORT_LABELS_ZH={off:'关闭',minimal:'极低',low:'低思考',medium:'中思考',high:'高思考',xhigh:'超高',max:'极高'};
+    var EFFORT_LABELS_ZH_TW={off:'關閉',minimal:'極低',low:'低思考',medium:'中思考',high:'高思考',xhigh:'超高',max:'極高'};
 
     var MODEL_TRIGGER_TEXT_RE =
       /(?:gemini|hydrogen|carbon|neon|argon|flash|claude|sonnet|opus|haiku|gpt|openai|o1|o3|o4|codex|orchestrator|编排|调度器)/i;
@@ -1735,60 +1712,37 @@
 
     function getLocalizedEffortLabel(effortCode, zh) {
       var code = String(effortCode || '').toLowerCase();
-      if (zh && EFFORT_LABELS_ZH[code]) return EFFORT_LABELS_ZH[code];
+      if (zh) {
+        if (typeof zh === 'string' && /^zh[-_](?:tw|hk|mo|hant)/i.test(zh) && EFFORT_LABELS_ZH_TW[code]) return EFFORT_LABELS_ZH_TW[code];
+        if (EFFORT_LABELS_ZH[code]) return EFFORT_LABELS_ZH[code];
+      }
       return EFFORT_LABELS[code] || effortCode || '';
     }
 
     return {
-      AUX_PAGE_SIZE: AUX_PAGE_SIZE,
-      DEFAULT_MAX_CONTEXT_TOKENS: DEFAULT_MAX_CONTEXT_TOKENS,
-      EFFORT_ORDER: EFFORT_ORDER,
-      EFFORT_NORM_MAP: EFFORT_NORM_MAP,
-      EFFORT_LABELS: EFFORT_LABELS,
-      EFFORT_LABELS_ZH: EFFORT_LABELS_ZH,
-      MODEL_TRIGGER_TEXT_RE: MODEL_TRIGGER_TEXT_RE,
-      EXCLUDED_FAMILY_RE: EXCLUDED_FAMILY_RE,
-      ZH_EFFORT_PAREN_RE: ZH_EFFORT_PAREN_RE,
-      EN_EFFORT_PAREN_RE: EN_EFFORT_PAREN_RE,
-      ELEMENTS_90: ELEMENTS_90,
-      SLOT_BY_Z: SLOT_BY_Z,
-      ELEMENT_BY_NAME: ELEMENT_BY_NAME,
-      GROUP_META: GROUP_META,
-      ELEMENT_LORE: ELEMENT_LORE,
-      ELEMENT_SPEC_PROFILES: ELEMENT_SPEC_PROFILES,
-      MINI_BADGE_SOUL_HEX: MINI_BADGE_SOUL_HEX,
-      MINI_BADGE_THEME_SUBSTRATES: MINI_BADGE_THEME_SUBSTRATES,
-      CORE_FOUR_ELEMENTS: CORE_FOUR_ELEMENTS,
-      HUD_GEM_STYLES: HUD_GEM_STYLES,
-      BENCHMARK_SOURCE_CITATION: BENCHMARK_SOURCE_CITATION,
-      BENCHMARK_SOURCE_CITATION_SHORT: BENCHMARK_SOURCE_CITATION_SHORT,
-      RADAR_AXES: RADAR_AXES,
-      BENCHMARK_CEILINGS: BENCHMARK_CEILINGS,
-      BENCHMARK_2026Q4_DB: BENCHMARK_2026Q4_DB,
-      AUX_MODEL_PRESETS: AUX_MODEL_PRESETS,
-      parseHexRgb255: parseHexRgb255,
-      lerpRgb255: lerpRgb255,
-      rgba255Css: rgba255Css,
-      rgb255ToHex: rgb255ToHex,
+      AUX_PAGE_SIZE: AUX_PAGE_SIZE, DEFAULT_MAX_CONTEXT_TOKENS: DEFAULT_MAX_CONTEXT_TOKENS,
+      EFFORT_ORDER: EFFORT_ORDER, EFFORT_NORM_MAP: EFFORT_NORM_MAP,
+      EFFORT_LABELS: EFFORT_LABELS, EFFORT_LABELS_ZH: EFFORT_LABELS_ZH, EFFORT_LABELS_ZH_TW: EFFORT_LABELS_ZH_TW,
+      MODEL_TRIGGER_TEXT_RE: MODEL_TRIGGER_TEXT_RE, EXCLUDED_FAMILY_RE: EXCLUDED_FAMILY_RE,
+      ZH_EFFORT_PAREN_RE: ZH_EFFORT_PAREN_RE, EN_EFFORT_PAREN_RE: EN_EFFORT_PAREN_RE,
+      ELEMENTS_90: ELEMENTS_90, SLOT_BY_Z: SLOT_BY_Z, ELEMENT_BY_NAME: ELEMENT_BY_NAME,
+      GROUP_META: GROUP_META, ELEMENT_LORE: ELEMENT_LORE, ELEMENT_SPEC_PROFILES: ELEMENT_SPEC_PROFILES,
+      MINI_BADGE_SOUL_HEX: MINI_BADGE_SOUL_HEX, MINI_BADGE_THEME_SUBSTRATES: MINI_BADGE_THEME_SUBSTRATES,
+      CORE_FOUR_ELEMENTS: CORE_FOUR_ELEMENTS, HUD_GEM_STYLES: HUD_GEM_STYLES,
+      BENCHMARK_SOURCE_CITATION: BENCHMARK_SOURCE_CITATION, BENCHMARK_SOURCE_CITATION_SHORT: BENCHMARK_SOURCE_CITATION_SHORT,
+      RADAR_AXES: RADAR_AXES, BENCHMARK_CEILINGS: BENCHMARK_CEILINGS,
+      BENCHMARK_2026Q4_DB: BENCHMARK_2026Q4_DB, AUX_MODEL_PRESETS: AUX_MODEL_PRESETS,
+      parseHexRgb255: parseHexRgb255, lerpRgb255: lerpRgb255, rgba255Css: rgba255Css, rgb255ToHex: rgb255ToHex,
       resolveThemeNativeMiniBadgeColors: resolveThemeNativeMiniBadgeColors,
-      normalizeZhEffortWord: normalizeZhEffortWord,
-      normalizeEnEffortWord: normalizeEnEffortWord,
-      stripEffortSuffixFromLabel: stripEffortSuffixFromLabel,
-      parseElementModelLabel: parseElementModelLabel,
-      matchGoogleElementModels: matchGoogleElementModels,
-      resolveBenchmarkMetrics: resolveBenchmarkMetrics,
-      classifyNonElementOption: classifyNonElementOption,
-      matchHostAuxModels: matchHostAuxModels,
-      getAuxPageCount: getAuxPageCount,
-      getAuxPageSlice: getAuxPageSlice,
-      findAuxPageForId: findAuxPageForId,
-      padAuxPageSlots: padAuxPageSlots,
-      getGroupLabel: getGroupLabel,
-      getElementSpecProfile: getElementSpecProfile,
-      getElementLore: getElementLore,
-      getRadarAxes: getRadarAxes,
-      resolveElementDisplay: resolveElementDisplay,
-      resolveAuxSlotDisplay: resolveAuxSlotDisplay,
+      normalizeZhEffortWord: normalizeZhEffortWord, normalizeEnEffortWord: normalizeEnEffortWord,
+      stripEffortSuffixFromLabel: stripEffortSuffixFromLabel, parseElementModelLabel: parseElementModelLabel,
+      matchGoogleElementModels: matchGoogleElementModels, resolveBenchmarkMetrics: resolveBenchmarkMetrics,
+      classifyNonElementOption: classifyNonElementOption, matchHostAuxModels: matchHostAuxModels,
+      getAuxPageCount: getAuxPageCount, getAuxPageSlice: getAuxPageSlice,
+      findAuxPageForId: findAuxPageForId, padAuxPageSlots: padAuxPageSlots,
+      getGroupLabel: getGroupLabel, getElementSpecProfile: getElementSpecProfile,
+      getElementLore: getElementLore, getRadarAxes: getRadarAxes,
+      resolveElementDisplay: resolveElementDisplay, resolveAuxSlotDisplay: resolveAuxSlotDisplay,
       getLocalizedEffortLabel: getLocalizedEffortLabel,
     };
   }

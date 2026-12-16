@@ -287,91 +287,97 @@ function createSettingsStageHarness() {
   };
 }
 
-test('settings-panel caches Canvas rect for 250ms (invalidated on TTL/resize/click), uses passive pointer events, and observes ancestor spine without body subtree:true', () => {
+test('dock-mascot-stage caches Canvas rect for 250ms (invalidated on TTL/resize/click), uses passive pointer events, and detaches cleanly without body subtree:true; Ch9 bridge allocates 0 Canvas/MO', () => {
+  const prevPerf = globalThis.performance;
   const h = createSettingsStageHarness();
-  const state = h.api.getDefaultSettingsPatch();
+  globalThis.performance = h.win.performance;
+  const stageMod = require(path.join(ROOT, 'vendor', 'prism-dock', 'dock-mascot-stage.js'));
+  try {
+    const dockHost = h.doc.querySelector('div.space-y-2');
 
-  h.api.mountOrSyncSettingsSection({
-    version: '1.0.8-beta.4',
-    lazyFold: false,
-    getLang: () => 'en',
-    uiText: (l) => i18nLocales.getUiStrings(l),
-    isZh: () => false,
-    i18nCore,
-    formatSettingsSummary: () => 'Obsidian',
-    resolveSettingRowActiveValue: (k) => state[k],
-    isSettingButtonMatch: (k, valJson, cur) => JSON.parse(valJson) === cur,
-    saveSetting: (k, v) => { state[k] = v; },
-    saveSettingsBatch: (patch) => { Object.assign(state, patch); },
-    getThoughtTranslateMode: () => 'off',
-    handledGroupClicks: new WeakSet(),
-    runSettingsGroupGlide: () => {},
-    runGuardedMut: (fn) => fn(),
-  });
+    // 0) Wave 0b lightweight Ch9 bridge creates 0 <canvas> and 0 MutationObservers
+    h.api.mountOrSyncSettingsSection({
+      version: '1.0.9',
+      getLang: () => 'en',
+      document: h.doc,
+      runGuardedMut: (fn) => fn(),
+    });
+    assert.equal(h.doc.querySelectorAll('canvas').length, 0, 'Wave 0b Ch9 bridge must create 0 <canvas>');
+    assert.equal(h.moInstances.length, 0, 'Wave 0b Ch9 bridge must create 0 MutationObservers');
 
-  const openBtn = h.doc.querySelector('[data-ag-mascot-stage-open="1"]');
-  const stageView = h.doc.querySelector('[data-ag-mascot-stage-view="1"]');
-  const canvas = stageView?.querySelector('canvas');
-  assert.ok(openBtn && stageView && canvas, 'Casting stage controls and canvas must mount');
+    // 1) Dock Star Tavern stage canvas binds passive pointermove & pointerleave
+    const st = stageMod.openStage(
+      {
+        win: h.win,
+        doc: h.doc,
+        tr: (k) => k,
+        state: { config: { mascot: 'crab', motionLevel: 'off' } },
+      },
+      {
+        inlineFallbackHost: dockHost,
+        parseRosterSpec: (v) => ({ c: v === 'crab' ? 1 : 0, k: 0, d: 0, w: 0, m: false }),
+        encodeRosterSpec: (r) => (r.c ? 'crab' : 'off'),
+        applyMascotConfig: () => {},
+      }
+    );
+    const stageView = st.wrap;
+    const canvas = stageView?.querySelector('canvas');
+    assert.ok(stageView && canvas, 'Dock casting stage controls and canvas must mount');
 
-  // 1) Passive listeners bound on canvas pointermove & pointerleave
-  const pmBind = h.canvasBindOpts.find((b) => b.type === 'pointermove');
-  const plBind = h.canvasBindOpts.find((b) => b.type === 'pointerleave');
-  assert.equal(pmBind?.opts?.passive, true, 'canvas pointermove must be registered with { passive: true }');
-  assert.equal(plBind?.opts?.passive, true, 'canvas pointerleave must be registered with { passive: true }');
+    const pmBind = h.canvasBindOpts.find((b) => b.type === 'pointermove');
+    const plBind = h.canvasBindOpts.find((b) => b.type === 'pointerleave');
+    assert.equal(pmBind?.opts?.passive, true, 'canvas pointermove must be registered with { passive: true }');
+    assert.equal(plBind?.opts?.passive, true, 'canvas pointerleave must be registered with { passive: true }');
 
-  // Open stage
-  openBtn.click();
-  assert.equal(stageView.hidden, false, 'Casting stage must open');
-
-  // 2) Canvas rect 250ms cache: 20 rapid pointermoves within 200ms trigger strictly 1 getBoundingClientRect()
-  const baseRects = h.getCanvasRectCalls();
-  for (let i = 0; i < 20; i++) {
-    h.advanceTime(10);
-    canvas.dispatch('pointermove', { clientX: 140 + i * 15, clientY: 220 });
-  }
-  assert.equal(h.getCanvasRectCalls() - baseRects, 1, '20 pointermoves within 250ms must trigger strictly 1 getBoundingClientRect()');
-
-  // Advancing past 250ms TTL refreshes rect once
-  h.advanceTime(260);
-  canvas.dispatch('pointermove', { clientX: 280, clientY: 220 });
-  assert.equal(h.getCanvasRectCalls() - baseRects, 2, 'Rect cache must expire after 250ms TTL');
-
-  // Window resize invalidates rect cache immediately
-  const resizeListeners = h.winListeners.get('resize') || [];
-  assert.equal(resizeListeners.length, 1, 'openStage must register passive window resize listener');
-  assert.equal(resizeListeners[0]?.opts?.passive, true, 'window resize listener must be passive');
-  h.win.dispatchWin('resize');
-  canvas.dispatch('pointermove', { clientX: 310, clientY: 220 });
-  assert.equal(h.getCanvasRectCalls() - baseRects, 3, 'Window resize must invalidate cached Canvas rect');
-
-  // Canvas click invalidates rect cache before hit-testing
-  canvas.dispatch('click', { clientX: 310, clientY: 220 });
-  assert.equal(h.getCanvasRectCalls() - baseRects, 4, 'Canvas click must invalidate rect cache for accurate hit-test');
-
-  // 3) Ancestor-spine detachMo: strictly NO subtree:true on doc.body or any ancestor; background chatStream never observed
-  assert.ok(h.moInstances.length >= 2, 'Ancestor-spine detach observers must be created on openStage');
-  const observedTargets = new Set();
-  for (const mo of h.moInstances) {
-    assert.equal(mo.disconnected, false);
-    for (const rec of mo.observed) {
-      assert.equal(rec.opts.childList, true, 'detachMo must observe direct childList');
-      assert.notEqual(rec.opts.subtree, true, 'detachMo must NEVER use subtree:true (avoids background streaming callback storms)');
-      observedTargets.add(rec.target);
+    // 2) Canvas rect 250ms cache: 20 rapid pointermoves within 200ms trigger strictly 1 getBoundingClientRect()
+    const baseRects = h.getCanvasRectCalls();
+    for (let i = 0; i < 20; i++) {
+      h.advanceTime(10);
+      canvas.dispatch('pointermove', { clientX: 140 + i * 15, clientY: 220 });
     }
-  }
-  assert.equal(observedTargets.has(h.doc.body), true, 'Ancestor spine must include document.body');
-  assert.equal(observedTargets.has(h.dialog), true, 'Ancestor spine must include enclosing [role="dialog"]');
-  assert.equal(observedTargets.has(h.chatStream), false, 'Unrelated conversation-view must never be observed by detachMo');
+    assert.equal(h.getCanvasRectCalls() - baseRects, 1, '20 pointermoves within 250ms must trigger strictly 1 getBoundingClientRect()');
 
-  // 4) Removing enclosing dialog triggers body detachMo -> closes stage, disconnects all MOs, removes resize listener
-  h.dialog.remove();
-  assert.equal(stageView.isConnected, false);
-  const bodyMo = h.moInstances.find((m) => m.observed.some((r) => r.target === h.doc.body));
-  bodyMo.cb([{ type: 'childList', target: h.doc.body, removedNodes: [h.dialog] }]);
-  assert.equal(stageView.hidden, true, 'Dialog unmount must automatically close casting stage');
-  for (const mo of h.moInstances) {
-    assert.equal(mo.disconnected, true, 'All ancestor-spine detachMo instances must disconnect on closeStage');
+    // Advancing past 250ms TTL refreshes rect once
+    h.advanceTime(260);
+    canvas.dispatch('pointermove', { clientX: 280, clientY: 220 });
+    assert.equal(h.getCanvasRectCalls() - baseRects, 2, 'Rect cache must expire after 250ms TTL');
+
+    // Window resize invalidates rect cache immediately
+    const resizeListeners = h.winListeners.get('resize') || [];
+    assert.equal(resizeListeners.length, 1, 'openStage must register passive window resize listener');
+    assert.equal(resizeListeners[0]?.opts?.passive, true, 'window resize listener must be passive');
+    h.win.dispatchWin('resize');
+    canvas.dispatch('pointermove', { clientX: 310, clientY: 220 });
+    assert.equal(h.getCanvasRectCalls() - baseRects, 3, 'Window resize must invalidate cached Canvas rect');
+
+    // Canvas click invalidates rect cache before hit-testing
+    canvas.dispatch('click', { clientX: 310, clientY: 220 });
+    assert.equal(h.getCanvasRectCalls() - baseRects, 4, 'Canvas click must invalidate rect cache for accurate hit-test');
+
+    // 3) Detach/blur MOs strictly avoid subtree:true and never observe unrelated chatStream
+    assert.ok(h.moInstances.length >= 1, 'Detach MO must be created on openStage');
+    const observedTargets = new Set();
+    for (const mo of h.moInstances) {
+      assert.equal(mo.disconnected, false);
+      for (const rec of mo.observed) {
+        assert.notEqual(rec.opts.subtree, true, 'Stage MOs must NEVER use subtree:true');
+        observedTargets.add(rec.target);
+      }
+    }
+    assert.equal(observedTargets.has(h.doc.body), false, 'Stage MO must not observe document.body');
+    assert.equal(observedTargets.has(h.chatStream), false, 'Unrelated conversation-view must never be observed');
+
+    // 4) Removing stage wrapper triggers detach MO -> disposes stage, disconnects MOs, removes resize listener
+    stageView.remove();
+    assert.equal(stageView.isConnected, false);
+    const detachMo = h.moInstances.find((m) => m.observed.some((r) => r.target === dockHost));
+    detachMo.cb([{ type: 'childList', target: dockHost, removedNodes: [stageView] }]);
+    assert.equal(canvas.width, 0, 'Stage unmount must reclaim canvas backing width to 0');
+    for (const mo of h.moInstances) {
+      assert.equal(mo.disconnected, true, 'All stage MOs must disconnect on dispose');
+    }
+    assert.equal((h.winListeners.get('resize') || []).length, 0, 'window resize listener must be removed on dispose');
+  } finally {
+    globalThis.performance = prevPerf;
   }
-  assert.equal((h.winListeners.get('resize') || []).length, 0, 'window resize listener must be removed on closeStage');
 });

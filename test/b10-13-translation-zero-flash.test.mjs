@@ -485,7 +485,7 @@ test('B10-13 (2/5): translator-service 3-pool LRU isolation, disk cache v2 persi
 
 test('B10-13 (3/5): split 64KB localStorage, get-cache warm-up, tool template zero-RPC generalization & duplicate-slot fail-closed guard', async () => {
   const verbsSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'tool-step-verbs.js'), 'utf8');
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const env = createMicrotaskDomEnv(2000);
   const store = new Map();
   let rpcCount = 0;
@@ -571,7 +571,7 @@ test('B10-13 (3/5): split 64KB localStorage, get-cache warm-up, tool template ze
 
 test('B10-13 (4/5): closed-paragraph thought cache, prefix retention, React empty-text flicker guard & syncHydrateBudget = 8', async () => {
   const verbsSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'tool-step-verbs.js'), 'utf8');
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const env = createMicrotaskDomEnv(3000);
   const store = new Map();
   let translateCalls = 0;
@@ -669,7 +669,7 @@ test('B10-13 (4/5): closed-paragraph thought cache, prefix retention, React empt
 
 test('B10-13 (5/5): dom-bus <=1.5ms pre-paint fast-path (childList only, 0 characterData, 0 rect reads) + Ch18 vtabs & breadcrumb dedicated quotas', async () => {
   const verbsSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'tool-step-verbs.js'), 'utf8');
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const env = createMicrotaskDomEnv(4000);
   const store = new Map();
 

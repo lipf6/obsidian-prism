@@ -2254,7 +2254,7 @@ test('runtime-curator & optics-css-stages: broadcastCuratorSync 仅发 readonlyT
     ':is([data-main-content-body],[data-side-panel-body])',
     '[data-ag-wp-surface="clear"]',
     '[data-ag-wp-surface="smoked"]',
-    'text-shadow:0 1px 3px rgba(0,0,0,0.62),0 0 10px rgba(0,0,0,0.28)',
+    'text-shadow:var(--ag-wp-read-halo,0 1px 3px rgba(0,0,0,0.62),0 0 10px rgba(0,0,0,0.28))',
   ]) {
     assert.equal(WALLPAPER_CSS.includes(requiredToken), true, `WALLPAPER_CSS must include ${requiredToken}`);
   }
@@ -2277,12 +2277,12 @@ test('runtime-curator & optics-css-stages: broadcastCuratorSync 仅发 readonlyT
     ],
   };
   const lightClearAuto = env.sandbox.__agPrismWpOpticsTokens.computeZonalSmokedGlassAlphas(lightSkyDna, 'auto', 0.40, true, true, 'clear');
-  assert.ok(lightClearAuto.readingAlpha >= 0.16 && lightClearAuto.readingAlpha <= 0.28, `light clear auto readingAlpha=${lightClearAuto.readingAlpha}`);
-  assert.ok(lightClearAuto.sidebarAlpha >= 0.40 && lightClearAuto.sidebarAlpha <= 0.48, `light clear auto sidebarAlpha=${lightClearAuto.sidebarAlpha}`);
-  assert.ok(lightClearAuto.topbarAlpha >= 0.22 && lightClearAuto.topbarAlpha <= 0.38, `light clear auto topbarAlpha=${lightClearAuto.topbarAlpha}`);
-  assert.ok(lightClearAuto.auxAlpha >= 0.44 && lightClearAuto.auxAlpha <= 0.52, `light clear auto auxAlpha=${lightClearAuto.auxAlpha}`);
-  assert.ok(lightClearAuto.inputAlpha >= 0.50 && lightClearAuto.inputAlpha <= 0.60, `light clear auto inputAlpha=${lightClearAuto.inputAlpha}`);
-  assert.ok(lightClearAuto.lightVeilAlpha >= 0.26 && lightClearAuto.lightVeilAlpha <= 0.34, `light lightVeilAlpha=${lightClearAuto.lightVeilAlpha}`);
+  assert.ok(lightClearAuto.readingAlpha >= 0.50 && lightClearAuto.readingAlpha <= 0.76, `light clear auto readingAlpha=${lightClearAuto.readingAlpha}`);
+  assert.ok(lightClearAuto.sidebarAlpha >= 0.66 && lightClearAuto.sidebarAlpha <= 0.80, `light clear auto sidebarAlpha=${lightClearAuto.sidebarAlpha}`);
+  assert.ok(lightClearAuto.topbarAlpha >= 0.62 && lightClearAuto.topbarAlpha <= 0.74, `light clear auto topbarAlpha=${lightClearAuto.topbarAlpha}`);
+  assert.ok(lightClearAuto.auxAlpha >= 0.64 && lightClearAuto.auxAlpha <= 0.76, `light clear auto auxAlpha=${lightClearAuto.auxAlpha}`);
+  assert.ok(lightClearAuto.inputAlpha >= 0.78 && lightClearAuto.inputAlpha <= 0.86, `light clear auto inputAlpha=${lightClearAuto.inputAlpha}`);
+  assert.ok(lightClearAuto.lightVeilAlpha >= 0.18 && lightClearAuto.lightVeilAlpha <= 0.34, `light lightVeilAlpha=${lightClearAuto.lightVeilAlpha}`);
   assert.ok(lightClearAuto.glassSaturatePct <= 125, `light glassSaturatePct must stay <= 125 (got ${lightClearAuto.glassSaturatePct})`);
 
   // 2) 运行时 data-ag-wp-surface 双形态切换与关闭零残留验收
@@ -2380,9 +2380,9 @@ test('Phase 1: 左栏无缝贴合、no-transitions 冻结规则与 Wave O 统一
   const { WALLPAPER_CSS } = env.sandbox.__agPrismWpOpticsCss;
   const stageCss = STAGE_CSS_RULES.join('\n');
   assert.equal(
-    /html\[data-ag-wp-live="dark"\](?:\[data-ag-wp-live\])* \[data-testid="sidebar-split"\]>div:first-child\{margin:0 !important;height:100% !important;border-radius:0 !important;/.test(stageCss),
+    /html(?:\[data-ag-wp-live(?:="dark")?\])+ \[data-testid="sidebar-split"\]>div:first-child\{margin:0 !important;height:100% !important;border-radius:0 !important;/.test(stageCss),
     true,
-    'Dark sidebar must flush seamlessly under html[data-ag-wp-live="dark"] with margin:0, height:100% and border-radius:0'
+    'Sidebar must flush seamlessly under html[data-ag-wp-live] with margin:0, height:100% and border-radius:0'
   );
   assert.equal(
     /html(?:\[data-ag-wp-live\])+\[data-ag-cs-sidebar-collapsed="1"\] \[data-testid="sidebar-split"\]>div:first-child\{margin:0 !important;height:100% !important;border-radius:0 !important;border:none !important;box-shadow:none !important;\}/.test(stageCss),
@@ -2491,12 +2491,12 @@ test('Wave F Line 2 & Wave O: optics-dna topRightRgb sampling, unified dark APCA
   assert.equal(env.html.style.getPropertyValue('--ag-wp-titlebar-overlay-fg'), '', 'html.style must stay free of cPairs overlay vars');
   assert.equal(env.html.style.getPropertyValue('--ag-wp-glow-0'), '', 'html.style must stay free of cPairs glow vars');
 
-  // Even if host attribute flips to light, active dark wallpaper stays on dark obsidian stage with #FAFAFA overlay fg
+  // When host attribute flips to light, data-ag-wp-live updates dynamically to "light" and APCA chooses crisp dark ink #18181B over porcelain veil
   env.html.setAttribute('data-ag-cs-theme', 'light');
   client.applyConfig({ enabled: true, schemaVersion: 2, slots: { dark: { source: { kind: 'builtin', builtinId: 'obsidian-caustics' } } } });
-  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'light');
   const varsTag2 = env.doc.getElementById('ag-prism-wp-vars-css')?.textContent || '';
-  assert.ok(varsTag2.includes('--ag-wp-titlebar-overlay-fg:#FAFAFA;'), 'Unified dark stage must preserve light #FAFAFA overlay fg in #ag-prism-wp-vars-css');
+  assert.ok(varsTag2.includes('--ag-wp-titlebar-overlay-fg:#18181B;'), 'Light Luminous Veil stage must choose crisp dark #18181B overlay fg over porcelain glass');
 
   client.destroy();
   env.clearAllTimers();

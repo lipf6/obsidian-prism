@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import { createSettingsMiniDom, assertCssHygiene } from './helpers/mini-dom.mjs';
 
@@ -257,7 +258,7 @@ test('4. Wave F: 24x24 optically aligned SVG paths & wallpaper-aware TitleBarOve
   titleBarOverlayMod.syncTitleBarOverlay({ win: W, doc, isDark: true, palette: 'host' });
   assert.deepEqual(overlayCalls.at(-1), { color: '#1f2a38', symbolColor: '#f8fafc' });
 
-  // 3) Missing --ag-wp-titlebar-overlay-fg falls back to dark symbol color while wallpaper stage is active
+  // 3) Missing --ag-wp-titlebar-overlay-fg falls back to polarity-matched symbol color while wallpaper stage is active
   setComputedVars({
     '--sidebar': '#0B0D14',
     '--secondary-foreground': '#C4C8D4',
@@ -265,7 +266,7 @@ test('4. Wave F: 24x24 optically aligned SVG paths & wallpaper-aware TitleBarOve
     '--ag-wp-titlebar-overlay-fg': '',
   });
   titleBarOverlayMod.syncTitleBarOverlay({ win: W, doc, isDark: false, palette: 'host' });
-  assert.deepEqual(overlayCalls.at(-1), { color: '#223344', symbolColor: '#fafafa' });
+  assert.deepEqual(overlayCalls.at(-1), { color: '#223344', symbolColor: '#18181b' });
   titleBarOverlayMod.syncTitleBarOverlay({ win: W, doc, isDark: true, palette: 'host' });
   assert.deepEqual(overlayCalls.at(-1), { color: '#223344', symbolColor: '#fafafa' });
 
@@ -292,11 +293,11 @@ test('4. Wave F: 24x24 optically aligned SVG paths & wallpaper-aware TitleBarOve
   assert.deepEqual(overlayCalls.at(-1), { color: '#0b0d14', symbolColor: '#c4c8d4' });
 });
 
-test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating themeOverride, and sun click pauses wallpaper + 4s undo toast (0 innerHTML)', async () => {
+test('5. #321: ui-runtime isDarkTheme honors themeOverride="light" with active wallpaper, and theme-toggle leaves wallpaper active (0 innerHTML)', async () => {
   const vm = require('node:vm');
   const cdp = require(path.join(ROOT, 'cdp.js'));
 
-  // Part A: ui-runtime.js locks data-ag-cs-theme="dark" on data-ag-prism-wallpaper="on" / data-ag-wp-live="1" without mutating cfg.themeOverride
+  // Part A: ui-runtime.js keeps data-ag-cs-theme="light" and isDarkTheme()===false even when data-ag-prism-wallpaper="on" or data-ag-wp-live="light"
   const { doc: rtDoc } = createSettingsMiniDom();
   rtDoc.body.className = 'theme-standalone theme-light';
   const rtStyle = rtDoc.createElement('style');
@@ -327,30 +328,25 @@ test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating theme
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light');
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme-override'), 'light');
 
-    // Activate wallpaper -> forces data-ag-cs-theme="dark" while preserving cfg.themeOverride === 'light'
+    // Activate wallpaper -> must NOT force data-ag-cs-theme back to "dark" when themeOverride === "light"
     rtHtml.setAttribute('data-ag-prism-wallpaper', 'on');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-prism-wallpaper' }]);
-    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'dark');
+    rtHtml.setAttribute('data-ag-wp-live', 'light');
+    rootMo.cb([
+      { type: 'attributes', target: rtHtml, attributeName: 'data-ag-prism-wallpaper' },
+      { type: 'attributes', target: rtHtml, attributeName: 'data-ag-wp-live' },
+    ]);
+    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light', 'Active wallpaper must preserve light theme under #321');
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme-override'), 'light');
     assert.equal(api.getState().cfg.themeOverride, 'light');
 
-    // Disable wallpaper -> immediately restores light
-    rtHtml.removeAttribute('data-ag-prism-wallpaper');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-prism-wallpaper' }]);
-    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light');
-
-    // data-ag-wp-live="1" also activates dark stage
-    rtHtml.setAttribute('data-ag-wp-live', '1');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-wp-live' }]);
+    // Sync themeOverride="dark" -> switches to dark cleanly
+    api.sync({ themeOverride: 'dark' });
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'dark');
-    rtHtml.removeAttribute('data-ag-wp-live');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-wp-live' }]);
-    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light');
   } finally {
     api.destroy();
   }
 
-  // Part B: theme-toggle sun click pauses wallpaper + shows 4s restore toast
+  // Part B: theme-toggle obeys host/override theme naturally even while wallpaper is active (never pauses wallpaper)
   const { doc } = createSettingsMiniDom();
   const origCreate = doc.createElement.bind(doc);
   doc.createElement = (tag) => {
@@ -385,7 +381,7 @@ test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating theme
     gL: () => cfg.language,
     isD: () => false,
     mR: () => true,
-    aR: () => { ctl.dom(ctl.isWpOn() ? 'dark' : (cfg.themeOverride || 'auto'), h); ctl.syncBtn(); },
+    aR: () => { ctl.dom(cfg.themeOverride || 'auto', h); ctl.syncBtn(); },
     eO: (v) => { cfg.themeOverride = v; },
     oT: () => {},
     gM: (fn) => fn(),
@@ -393,45 +389,32 @@ test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating theme
     wP: async (action, payload) => { wpCalls.push({ action, payload }); return { ok: true }; },
   });
 
-  ctl.dom('dark', h);
+  ctl.dom('light', h);
   ctl.mount();
   const btn = toolbar.querySelector('#ag-prism-theme-toggle');
   assert.equal(ctl.isWpOn(), true);
-  assert.equal(ctl.dk(), true);
+  assert.equal(ctl.dk(), false, 'dk() must reflect light host theme even when wallpaper is on');
   assert.equal(cfg.themeOverride, 'auto');
-  assert.ok(btn.getAttribute('title').includes('壁纸模式'));
+  assert.ok(btn.getAttribute('title').includes('深色') && btn.getAttribute('title').includes('右键自动'));
 
-  const res = W.__agPrismToggleTheme('toggle');
-  assert.equal(res.ok, true);
-  assert.equal(res.pausedWallpaper, true);
-  assert.equal(res.preWallpaperTheme, 'auto');
-  assert.equal(res.resolvedTheme, 'light');
-  assert.deepEqual(wpCalls[0], { action: 'save-config', payload: { enabled: false, preWallpaperTheme: 'auto' } });
-  assert.equal(h.getAttribute('data-ag-prism-wallpaper'), null);
-  assert.equal(doc.body.classList.contains('theme-light'), true);
-
-  const toast = doc.querySelector('.ag-prism-theme-toast');
-  assert.ok(toast && toast.textContent.includes('已切换浅色模式，壁纸已暂停'));
-  assert.equal(toast.style.getPropertyValue('bottom'), '24px', 'undo toast must float at bottom-center');
-  assert.equal(toast.style.getPropertyValue('top'), 'auto', 'undo toast must anchor at bottom rather than top');
-  assert.equal(toast.style.getPropertyValue('border-radius'), '999px', 'undo toast must use capsule pill radius');
-  assert.ok(toast.style.getPropertyValue('background').includes('255,255,255'), 'light undo toast must use soft white frosted glass');
-  const restoreBtn = toast.querySelector('[data-testid="ag-prism-wp-restore-btn"]');
-  assert.ok(restoreBtn && restoreBtn.textContent.includes('切回壁纸模式'));
-  assert.equal(restoreBtn.style.getPropertyValue('border-radius'), '999px', 'restore button must use refined capsule pill radius');
-  assert.equal(restoreBtn.style.getPropertyValue('border'), '0', 'restore button must clear native border');
-  assert.equal(restoreBtn.style.getPropertyValue('background'), '#18181b', 'light restore capsule must use obsidian fill');
-  assert.equal(restoreBtn.style.getPropertyValue('color'), '#fff', 'light restore capsule must use crisp white ink');
-
-  restoreBtn.click();
-  assert.deepEqual(wpCalls[1], { action: 'save-config', payload: { enabled: true, preWallpaperTheme: 'auto' } });
+  const resDark = W.__agPrismToggleTheme('dark');
+  assert.equal(resDark.ok, true);
+  assert.equal(resDark.resolvedTheme, 'dark');
+  assert.equal(resDark.pausedWallpaper, undefined);
+  assert.equal(wpCalls.length, 0);
   assert.equal(h.getAttribute('data-ag-prism-wallpaper'), 'on');
-  assert.equal(cfg.themeOverride, 'auto');
-  assert.equal(ctl.dk(), true);
-  assert.equal(doc.querySelector('.ag-prism-theme-toast'), null);
+  assert.equal(doc.body.classList.contains('theme-dark'), true);
+
+  const resLight = W.__agPrismToggleTheme('light');
+  assert.equal(resLight.ok, true);
+  assert.equal(resLight.pausedWallpaper, undefined);
+  assert.equal(resLight.resolvedTheme, 'light');
+  assert.equal(wpCalls.length, 0, 'switching to light must NOT save enabled:false or pause wallpaper');
+  assert.equal(h.getAttribute('data-ag-prism-wallpaper'), 'on');
+  assert.equal(doc.body.classList.contains('theme-light'), true);
+  assert.equal(doc.querySelector('.ag-prism-theme-toast'), null, 'switching to light must NOT show wallpaper paused toast');
 
   const src = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'theme-toggle.js'), 'utf8');
-  assert.ok(src.includes('}, 6000);'), 'Wallpaper Mode exit undo toast must use 6000ms (6s) timeout');
   const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   assert.equal(/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(codeOnly), false);
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
@@ -440,10 +423,8 @@ test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating theme
     assert.ok(m, `Missing locale ${loc} in theme-toggle.js`);
     assert.equal(cjkRe.test(m[1]), false, `Non-CJK locale ${loc} leaked Hanzi: ${m[1]}`);
   }
-  // Part C (Codex P1/P2): 迟到 wpSave(false) 不覆盖恢复态 + 过渡中恢复立即清理 ag-prism-no-transitions + OS 深色切换不恢复旧浅色
+  // Part C (Codex P1/P2): 过渡中不复用宿主 no-transitions、过渡结束清理 ag-th-sw、切浅色保持壁纸开启且 OS 深色切换生效
   let mmDark = false;
-  let rejectStalePause = null;
-  const wpEvents = [];
   const doc2 = createSettingsMiniDom().doc;
   const origC2 = doc2.createElement.bind(doc2);
   doc2.createElement = (tag) => { const el = origC2(tag); if (typeof el.append !== 'function') el.append = (...ns) => { for (const n of ns) if (n) el.appendChild(n); }; return el; };
@@ -472,35 +453,32 @@ test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating theme
   const ctl2 = createThemeToggleController({
     W: W2, D: doc2, gC: () => cfg2, sO: (v) => { cfg2.themeOverride = v; }, gL: () => cfg2.language,
     isD: () => false, mR: () => false,
-    aR: () => { ctl2.dom(ctl2.isWpOn() ? 'dark' : (cfg2.themeOverride || 'auto'), h2); ctl2.syncBtn(); },
+    aR: () => { ctl2.dom(cfg2.themeOverride || 'auto', h2); ctl2.syncBtn(); },
     eO: (v) => { cfg2.themeOverride = v; }, oT: () => {}, gM: (fn) => fn(),
     sA: (el, k, v) => { if (el.getAttribute(k) !== String(v)) el.setAttribute(k, String(v)); },
-    wP: (action, payload) => {
-      wpEvents.push({ action, payload });
-      if (payload?.enabled === false) {
-        return new Promise((res) => { rejectStalePause = () => res({ ok: true, config: { enabled: false } }); });
-      }
-      return Promise.resolve({ ok: true, config: { enabled: true } });
-    },
+    wP: async () => ({ ok: true }),
   });
+  let resolveFinish = null;
   doc2.startViewTransition = (cb) => {
     cb();
-    return { ready: Promise.resolve(), finished: new Promise(() => {}) };
+    return { ready: Promise.resolve(), finished: new Promise((r) => { resolveFinish = r; }) };
   };
   ctl2.dom('dark', h2);
   ctl2.mount();
-  W2.__agPrismToggleTheme('toggle');
+  const r2 = W2.__agPrismToggleTheme('light');
+  assert.equal(r2.ok, true);
+  assert.equal(r2.resolvedTheme, 'light');
   assert.equal(h2.classList.contains('ag-th-sw'), true);
   assert.equal(h2.classList.contains('no-transitions'), false, '主题切换不得复用宿主 no-transitions 以免重播 animate-fade-in');
-  doc2.querySelector('[data-testid="ag-prism-wp-restore-btn"]').click();
-  assert.equal(h2.classList.contains('ag-th-sw'), false, '过渡中撤销恢复必须立即清理 ag-th-sw');
-  rejectStalePause?.();
-  await Promise.resolve();
-  assert.equal(h2.getAttribute('data-ag-prism-wallpaper'), 'on', '迟到的 wpSave(false) 响应不得撤销已恢复的壁纸');
+  assert.equal(h2.getAttribute('data-ag-prism-wallpaper'), 'on', '切至浅色模式必须保持壁纸开启');
+  assert.equal(doc2.querySelector('[data-testid="ag-prism-wp-restore-btn"]'), null, '切浅色不再弹出暂停壁纸撤销条');
+  resolveFinish?.();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h2.classList.contains('ag-th-sw'), false, 'ViewTransition 结束后必须清理 ag-th-sw');
   mmDark = true;
   h2.removeAttribute('data-ag-prism-wallpaper');
   ctl2.dom('auto', h2);
-  assert.equal(doc2.body.classList.contains('theme-dark'), true, '壁纸锁期间 OS 切深后关壁纸不得恢复旧 theme-light');
+  assert.equal(doc2.body.classList.contains('theme-dark'), true, 'OS 切深后 auto 必须同步 theme-dark');
   ctl2.dispose();
 });
 
@@ -623,4 +601,104 @@ test('theme switch uses isolated ag-th-sw class, updates DOM before sync, and an
   await Promise.resolve();
   assert.equal(h.classList.contains('ag-th-sw'), false, 'must clean up ag-th-sw after transition finishes');
   ctl.dispose();
+});
+
+test('Prism Theme Token semantic contract layer, Ad Astra/host pass-through, Ch1 prepend & cache invalidation', () => {
+  const tokensPath = path.join(ROOT, 'src', 'theme', 'prism-theme-tokens.css');
+  assert.equal(fs.existsSync(tokensPath), true, 'src/theme/prism-theme-tokens.css must exist');
+  const buf = fs.readFileSync(tokensPath);
+  assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, 'prism-theme-tokens.css must have 0 UTF-8 BOM');
+  assert.ok(buf.length <= 40960, `prism-theme-tokens.css size ${buf.length} must be <= 40960`);
+  const cssRaw = buf.toString('utf8');
+  assert.equal(cssRaw.includes('\r'), false, 'prism-theme-tokens.css must use LF line endings only');
+  assert.ok(cssRaw.split('\n').length <= 800, 'prism-theme-tokens.css must be <= 800 lines');
+  assertCssHygiene(cssRaw, 'prism-theme-tokens.css');
+
+  let parens = 0, brackets = 0;
+  for (const ch of cssRaw) {
+    if (ch === '(') parens++;
+    else if (ch === ')') parens--;
+    else if (ch === '[') brackets++;
+    else if (ch === ']') brackets--;
+    assert.ok(parens >= 0 && brackets >= 0, 'prism-theme-tokens.css delimiters must not underflow');
+  }
+  assert.equal(parens, 0, 'prism-theme-tokens.css parentheses must be balanced');
+  assert.equal(brackets, 0, 'prism-theme-tokens.css brackets must be balanced');
+
+  const requiredTokens = [
+    'bg-canvas', 'bg-elevated', 'bg-card', 'bg-popover', 'bg-pill', 'bg-hover',
+    'border-subtle', 'border-default', 'border-strong',
+    'glass-blur', 'glass-sheen', 'shadow-surface', 'shadow-popover',
+    'text-primary', 'text-secondary', 'text-muted', 'text-placeholder',
+    'accent', 'accent-soft', 'accent-border',
+    'status-success', 'status-warning', 'status-error',
+    'rim-gradient', 'rim-opacity', 'rim-glow',
+  ];
+  const declaredVars = [...cssRaw.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((m) => m[1]);
+  assert.ok(declaredVars.length >= requiredTokens.length);
+  for (const v of declaredVars) {
+    assert.match(v, /^--ag-prism-[a-z0-9-]+$/, `Only --ag-prism-* declarations allowed, got ${v}`);
+    assert.ok(v.length > 6, `Short CSS variable disallowed: ${v}`);
+  }
+  for (const tok of requiredTokens) {
+    assert.ok(cssRaw.includes(`--ag-prism-${tok}:`), `Missing required token --ag-prism-${tok}`);
+  }
+  for (const sel of [
+    'html[data-ag-cs-style]',
+    'html[data-ag-cs-style][data-ag-cs-palette="warm"]:not([data-ag-cs-theme="light"])',
+    'html[data-ag-cs-style][data-ag-cs-theme="light"]',
+    'data-ag-cs-light-preset="alabaster"',
+    'html[data-ag-cs-style][data-ag-cs-palette="host"]:not(#_),',
+    'html[data-ag-cs-style][data-astra-engine="on"][data-ag-cs-palette="host"]:not(#_)',
+  ]) {
+    assert.ok(cssRaw.includes(sel), `Missing expected theme selector: ${sel}`);
+  }
+  for (const hostVar of ['var(--background', 'var(--card', 'var(--foreground', 'var(--primary', 'var(--border', 'var(--muted-foreground']) {
+    assert.ok(cssRaw.includes(hostVar), `Host/Ad Astra pass-through must bind back to ${hostVar}`);
+  }
+
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+  const { minifyCss } = require(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'));
+  const { createCh1Compiler } = require(path.join(ROOT, 'src', 'compiler', 'ch1-bundle.cjs'));
+  const { createBundleCacheIo } = require(path.join(ROOT, 'src', 'compiler', 'bundle-cache-io.cjs'));
+  const { DEFAULT_CONFIG } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
+
+  const minTokensCss = minifyCss(cssRaw);
+  const mergedCss = cdp.readCss();
+  assert.ok(mergedCss.startsWith(minTokensCss), 'Ch1 readCss() must prepend minified prism-theme-tokens.css before style.css');
+  assert.ok(mergedCss.length > minTokensCss.length + 1000, 'Ch1 readCss() must include full style.css after token contract layer');
+
+  for (const language of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+    const expr = cdp.buildInjectExpression({ ...DEFAULT_CONFIG, language });
+    const bytes = Buffer.byteLength(expr, 'utf8');
+    assert.ok(bytes < 450000, `Ch1 ${language} bytes (${bytes}) exceeded < 450000 ADR-008 limit`);
+  }
+
+  const cacheIo = createBundleCacheIo({ rootDir: ROOT, pluginVersion: '1.0.9', templates: {} });
+  const sourceRels = cacheIo.getBundleSourceFiles().map((x) => x.rel);
+  assert.ok(sourceRels.includes('src/theme/prism-theme-tokens.css'), 'getBundleSourceFiles must include src/theme/prism-theme-tokens.css');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-tok-'));
+  try {
+    fs.mkdirSync(path.join(tmpRoot, 'src', 'theme'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'style.css'), path.join(tmpRoot, 'style.css'));
+    const tmpTok = path.join(tmpRoot, 'src', 'theme', 'prism-theme-tokens.css');
+    fs.copyFileSync(tokensPath, tmpTok);
+    const compiler = createCh1Compiler({ rootDir: tmpRoot, pluginVersion: '1.0.9' });
+    const sig1 = compiler.getCssSig();
+    const css1 = compiler.readCss();
+    const tmpIo = createBundleCacheIo({ rootDir: tmpRoot, pluginVersion: '1.0.9', templates: {} });
+    const stat1 = tmpIo.getBundleSourceFiles().find((x) => x.rel === 'src/theme/prism-theme-tokens.css');
+    assert.ok(stat1);
+    const updated = cssRaw.replace('--ag-prism-rim-opacity: 0.72;', '--ag-prism-rim-opacity: 0.73;');
+    assert.notEqual(updated, cssRaw);
+    fs.writeFileSync(tmpTok, updated, 'utf8');
+    const sig2 = compiler.getCssSig();
+    const css2 = compiler.readCss();
+    assert.notEqual(sig2, sig1, 'Editing prism-theme-tokens.css must invalidate getCssSig()');
+    assert.notEqual(css2, css1, 'Editing prism-theme-tokens.css must update readCss() output');
+    assert.ok(css2.includes('--ag-prism-rim-opacity:.73') || css2.includes('--ag-prism-rim-opacity:0.73'));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });

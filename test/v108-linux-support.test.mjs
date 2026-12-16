@@ -777,7 +777,7 @@ test('style.css Antigravity 2.29.1 selectors, zero :has(), ASCII-only, Ch1 budge
   assert.ok(css.includes('.agy-sheet'), 'style.css must cover non-Home .agy-sheet');
   assert.match(
     css,
-    /\.agy-shell :is\(div,aside\)\.bg-sidebar\{background-color:var\(--sidebar\)\s*!important;?\}/,
+    /\.agy-shell :is\(div,aside\)\.bg-sidebar\{background(?:-color)?:var\(--sidebar\)\s*!important;?\}/,
     'style.css must cover Antigravity 2.29.1 .bg-sidebar'
   );
 

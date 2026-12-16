@@ -17,6 +17,7 @@ import { formatDockHumanError } from './dock-human-errors.mjs';
 import { dismissStorageGuardBanners } from './storage-guard-coordinator.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import { purgeComposerDraftsFileSync } from './composer-drafts-store.mjs';
+import { handlePromptEnhancerPrefsAction } from './prism-dock-enhancer-prefs.mjs';
 
 const require = createRequire(import.meta.url);
 const { reconcileConfigAliases, syncMascotFeatureOnPatch } = require('../config/schema.cjs');
@@ -329,6 +330,10 @@ function getLlmService({ ctx, configDir }) {
   return entry.service;
 }
 
+export function getSharedLlmProfilesService(ctx, configDir) {
+  return getLlmService({ ctx, configDir });
+}
+
 export function refreshLegacyLlmState(ctx, configDir, thoughtMode) {
   getLlmService({ ctx, configDir }).loadStore(thoughtMode === 'ai' ? 'llm' : thoughtMode);
 }
@@ -570,6 +575,8 @@ export async function handleDockActions(action, payload, env) {
   if (action.startsWith('llm-')) return llmAction(action, payload, env);
   const maintResult = await handleThoughtAndSuggesterMaintenance(action, payload, env);
   if (maintResult !== undefined) return maintResult;
+  const pePrefsResult = await handlePromptEnhancerPrefsAction(action, payload, env);
+  if (pePrefsResult !== undefined) return pePrefsResult;
   const resetHooks = {
     writeConfig,
     syncFeaturesAndAiAfterConfigWrite,

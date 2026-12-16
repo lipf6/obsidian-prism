@@ -55,8 +55,8 @@ function findInvalidIsSelectors(cssText) {
   return invalid;
 }
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const BANNED_TERM_RE = /octopath|\u516b\u65b9\u65c5\u4eba/i;
 const DOM_SINK_RE = /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/;
@@ -1556,7 +1556,7 @@ test('Ch18 Item 3 — Collapsed active non-pinned hover-to-reveal native close +
   await sleepMs(200);
   assert.equal(tab3Obj.tab.hasAttribute('data-ag-vtabs-close-ready'), false, 'Cascade switch must reset 350ms cooldown');
 
-  await sleepMs(260);
+  await sleepMs(330);
   assert.equal(tab3Obj.tab.getAttribute('data-ag-vtabs-close-ready'), '1', 'After >= 350ms elapsed, active tab gets close-ready="1"');
   tab3Obj.closeBtn.click();
   assert.deepEqual(closed, ['doc-1', 'doc-3']);

@@ -71,7 +71,7 @@ function isSwarmSidecarUrl(rawUrl) {
 
 async function listPages(port) {
   const res = await fetch(`http://127.0.0.1:${port}/json/list`, {
-    signal: AbortSignal.timeout(2000),
+    signal: AbortSignal.timeout(3500),
   });
   const targets = await res.json();
   return targets.filter(isEligibleTarget);

@@ -176,47 +176,31 @@
     };
 
     const isStreaming = () => {
-      if (h?.getAttribute?.('data-ag-cs-stream-active') === '1' || h?.getAttribute?.('data-ag-cs-thought-streaming') === '1') {
-        return true;
-      }
+      if (h?.getAttribute?.('data-ag-cs-stream-active') === '1' || h?.getAttribute?.('data-ag-cs-thought-streaming') === '1') return true;
       if (!sn.size || !fn(D.querySelector)) return false;
       const t = nowMs();
       if (t - lastStreamCheckAt >= 400) {
         lastStreamCheckAt = t;
-        try {
-          cachedSubtreeStreaming = Boolean(D.querySelector('[data-ag-cs-thought-streaming="1"]'));
-        } catch {
-          cachedSubtreeStreaming = false;
-        }
+        try { cachedSubtreeStreaming = Boolean(D.querySelector('[data-ag-cs-thought-streaming="1"]')); } catch { cachedSubtreeStreaming = false; }
       }
       return cachedSubtreeStreaming;
     };
 
     const isBusyOrStreaming = () => {
       if (isStreaming() || h?.getAttribute?.('data-ag-perf-busy') === '1') return true;
-      try {
-        return Boolean(getDomBus()?.isBusy?.());
-      } catch {
-        return false;
-      }
+      try { return Boolean(getDomBus()?.isBusy?.()); } catch { return false; }
     };
 
-    const markInteraction = () => {
-      lastInteractAt = nowMs();
-      if (!dead && !susp() && oR) sl.forEach((s, k) => { if (s.h) scheduleAlignedRaf(k, s); });
-    };
-
-    const getSnowMinGapMs = (now) => {
-      if (isBusyOrStreaming()) return 110;
-      return now - lastInteractAt <= INTERACT_WINDOW_MS ? 16 : 52;
-    };
+    const wakeHeldRafs = () => { if (!dead && !susp() && oR) sl.forEach((s, k) => { if (s.h) scheduleAlignedRaf(k, s); }); };
+    const markInteraction = () => { lastInteractAt = nowMs(); wakeHeldRafs(); };
+    const getSnowMinGapMs = (now) => (isBusyOrStreaming() ? 110 : now - lastInteractAt <= INTERACT_WINDOW_MS ? 16 : 52);
 
     const onVisChg = fn(o.onVisibilityChange) ? o.onVisibilityChange : null;
     const inv = () => {
       ep++;
       lastResizeAt = nowMs();
       for (const rec of cvMap.values()) { rec.lastResizeAt = lastResizeAt; rec.paintCount = 0; }
-      if (!dead && !susp() && oR) sl.forEach((s, k) => { if (s.h) scheduleAlignedRaf(k, s); });
+      wakeHeldRafs();
       if (!cv || !activeShell) return;
       const targetDpr = Math.min(2, Math.max(1, Number(W.devicePixelRatio) || 1));
       for (const e of sn.keys()) {
@@ -363,28 +347,27 @@
       return oRm.call(W, type, listener, opts);
     }
 
+    const bindGuardListeners = (wFn, dFn) => {
+      const cap = { capture: true, passive: true };
+      if (wFn) {
+        for (const t of ['scroll', 'resize', 'ag-prism-composer-geom-dirty']) wFn.call(W, t, inv, cap);
+        wFn.call(W, 'blur', onWinBlur); wFn.call(W, 'focus', onWinFocus);
+      }
+      if (fn(dFn)) { for (const t of ['keydown', 'pointerdown']) dFn.call(D, t, onPassiveInteract, cap); dFn.call(D, 'pointermove', onPassiveMove, cap); }
+    };
+
     const guard = (on) => {
       if (on === gOn) return;
       gOn = on;
       if (on) {
         if (fn(W.addEventListener) && fn(W.removeEventListener)) {
-          oAdd = W.addEventListener;
-          oRm = W.removeEventListener;
-          for (const t of ['scroll', 'resize', 'ag-prism-composer-geom-dirty']) oAdd.call(W, t, inv, { capture: true, passive: true });
-          oAdd.call(W, 'blur', onWinBlur);
-          oAdd.call(W, 'focus', onWinFocus);
-          if (fn(D.addEventListener)) {
-            for (const t of ['keydown', 'pointerdown']) D.addEventListener(t, onPassiveInteract, { capture: true, passive: true });
-            D.addEventListener('pointermove', onPassiveMove, { capture: true, passive: true });
-          }
-          W.addEventListener = wAdd;
-          W.removeEventListener = wRm;
+          oAdd = W.addEventListener; oRm = W.removeEventListener;
+          bindGuardListeners(oAdd, D.addEventListener);
+          W.addEventListener = wAdd; W.removeEventListener = wRm;
         }
         if (fn(W.requestAnimationFrame) && fn(W.cancelAnimationFrame)) {
-          oR = W.requestAnimationFrame;
-          oC = W.cancelAnimationFrame;
-          W.requestAnimationFrame = wR;
-          W.cancelAnimationFrame = wC;
+          oR = W.requestAnimationFrame; oC = W.cancelAnimationFrame;
+          W.requestAnimationFrame = wR; W.cancelAnimationFrame = wC;
         }
         return;
       }
@@ -392,13 +375,7 @@
       if (oAdd && oRm) {
         if (W.addEventListener === wAdd) W.addEventListener = oAdd;
         if (W.removeEventListener === wRm) W.removeEventListener = oRm;
-        for (const t of ['scroll', 'resize', 'ag-prism-composer-geom-dirty']) oRm.call(W, t, inv, { capture: true, passive: true });
-        oRm.call(W, 'blur', onWinBlur);
-        oRm.call(W, 'focus', onWinFocus);
-        if (fn(D.removeEventListener)) {
-          for (const t of ['keydown', 'pointerdown']) D.removeEventListener(t, onPassiveInteract, { capture: true, passive: true });
-          D.removeEventListener('pointermove', onPassiveMove, { capture: true, passive: true });
-        }
+        bindGuardListeners(oRm, D.removeEventListener);
         pmWrappers.forEach((byCap, listener) => {
           byCap.forEach((entry) => {
             if (entry.onAbort && entry.sig?.removeEventListener) entry.sig.removeEventListener('abort', entry.onAbort);

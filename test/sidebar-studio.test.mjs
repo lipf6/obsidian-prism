@@ -45,6 +45,23 @@ const LIVE_ADAPTER_FILE = path.resolve(__dirname, '../vendor/sidebar-studio/live
 const CLIENT_FILE = path.resolve(__dirname, '../vendor/sidebar-studio/sidebar-client.js');
 const WORKBENCH_SERVER_FILE = path.resolve(ROOT_DIR, 'workbench/server.cjs');
 
+// 避开 WHATWG Fetch 标准禁止端口列表（防止并发下 listen(0) 偶发分到 5060/6000/6665-6669/10080 等导致 undici fetch 报 bad port）
+const FETCH_BAD_PORTS = new Set([1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080]);
+async function listenWorkbenchSafe(createFn) {
+  for (let i = 0; i < 12; i++) {
+    const wb = createFn();
+    const srv = wb.server || wb;
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const port = srv.address()?.port;
+    if (port && !FETCH_BAD_PORTS.has(port)) return wb;
+    await new Promise((resolve) => wb.close(resolve));
+  }
+  const wb = createFn();
+  const srv = wb.server || wb;
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  return wb;
+}
+
 function makeTempEnv(prefix = 'ag-prism-sbv2-') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const statePath = path.join(root, 'config', 'obsidian-prism-sidebar.json');
@@ -1110,9 +1127,8 @@ test('Workbench /api/studio/* isolation contract (end-to-end HTTP security, RPC,
   const prevEnv = process.env.AG_PRISM_GEMINI_CONFIG_DIR;
   process.env.AG_PRISM_GEMINI_CONFIG_DIR = decoyDir;
 
-  const wb = createWorkbenchServer({ watch: false });
+  const wb = await listenWorkbenchSafe(() => createWorkbenchServer({ watch: false }));
   const server = wb.server || wb;
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   let sandboxRootPath = null;
@@ -1854,15 +1870,14 @@ test('Workbench Studio roots and host adapter are owned by the gateway', async (
   const { createWorkbenchServer } = createRequire(import.meta.url)(WORKBENCH_SERVER_FILE);
   const env = makeTempEnv();
   let adapterReads = 0;
-  const wb = createWorkbenchServer({ watch: false, studioOptions: {
+  const wb = await listenWorkbenchSafe(() => createWorkbenchServer({ watch: false, studioOptions: {
     knowledgeRoot: env.knowledgeRoot,
     hostAdapter: { getCatalog() { adapterReads++; return { health: 'ready', items: [] }; } },
-  } });
+  } }));
   t.after(async () => {
     await new Promise((resolve) => wb.close(resolve));
     fs.rmSync(env.root, { recursive: true, force: true });
   });
-  await new Promise((resolve) => wb.listen(0, '127.0.0.1', resolve));
   const response = await fetch(`http://127.0.0.1:${wb.address().port}/api/studio/state`);
   assert.equal(response.status, 200);
   assert.equal(adapterReads, 0);
@@ -1886,9 +1901,8 @@ test('a transient ready catalog omission does not change permanent Chat ownershi
 test('HTTP Studio returns a structured 413 at the payload limit', async (t) => {
   const { createRequire } = await import('node:module');
   const { createWorkbenchServer } = createRequire(import.meta.url)(WORKBENCH_SERVER_FILE);
-  const wb = createWorkbenchServer({ watch: false });
+  const wb = await listenWorkbenchSafe(() => createWorkbenchServer({ watch: false }));
   t.after(() => new Promise((resolve) => wb.close(resolve)));
-  await new Promise((resolve) => wb.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${wb.address().port}`;
   const response = await fetch(`${origin}/api/studio/rpc`, {
     method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Studio-Token': wb.getStudioToken() },
@@ -2351,7 +2365,6 @@ test('v2 sidebar-client enforces zero-empty-screen circuit breaker, honest non-f
           { label: 'Gemini 4 Neon (High)', tagDescription: 'For most deep reasoning and complex problems' },
           { label: 'Gemini 4 Neon (XHigh)', tagDescription: 'For most deep reasoning and complex problems' },
           { label: 'Gemini 4 Carbon (High)', tagDescription: 'For your hardest, long-horizon tasks' },
-          { label: 'Gemini 4 Argon (High)', tagDescription: 'The original Gemini 4 model for advanced workflows' },
           { label: 'Gemini 4 Hydrogen (XHigh)', tagDescription: 'For speed and efficiency in execution tasks' },
           { label: 'Gemini 3.8 Flash (Medium)', tagDescription: '' },
           { label: 'Orchestrator (Neon)', tagDescription: 'Should be excluded' },
@@ -2477,11 +2490,10 @@ test('v2 sidebar-client enforces zero-empty-screen circuit breaker, honest non-f
   assert.equal(win.__agPrismSidebar.getState().engaged, false);
   assert.equal(nativeSb.classList.contains('ag-prism-sb-native-hidden'), false, '熔断期间不得隐藏原生侧栏');
 
-  // 动态模型清单：必须包含 5 款纯 Gemini 模型（含 Neon 与 3.8 Flash），严禁混入 Orchestrator / Claude / GPT-OSS
+  // 动态模型清单：必须包含 4 款纯 Gemini 模型（含 Neon 与 3.8 Flash），严禁混入 Orchestrator / Claude / GPT-OSS
   assert.deepEqual(Array.from(win.__agPrismSidebar.getState().models), [
     'Gemini 4 Neon',
     'Gemini 4 Carbon',
-    'Gemini 4 Argon',
     'Gemini 4 Hydrogen',
     'Gemini 3.8 Flash',
   ]);
@@ -4374,7 +4386,6 @@ test('PR #154: lock unavailable/zero-quota models, auto-pick first available, to
           clientModelConfigs: [
             { label: 'Gemini 4 Neon (High)', disabled: true, modelOrAlias: { choice: { case: 'model', value: 101 } } },
             { label: 'Gemini 4 Carbon (High)', quotaInfo: { remainingFraction: 0 }, modelOrAlias: { choice: { case: 'model', value: 102 } } },
-            { label: 'Gemini 4 Argon (High)', tagDescription: 'Not included in your plan', modelOrAlias: { choice: { case: 'model', value: 103 } } },
             { label: 'Gemini 4 Hydrogen (High)', quotaInfo: { remainingFraction: null }, modelOrAlias: { choice: { case: 'model', value: 104 } } },
             { label: 'Gemini 3.8 Flash (Medium)', quotaInfo: { remainingFraction: 0.7 }, modelOrAlias: { choice: { case: 'model', value: 105 } } },
           ],
@@ -4494,8 +4505,8 @@ test('PR #154: lock unavailable/zero-quota models, auto-pick first available, to
     const pop1 = bodyEl.querySelector('[data-testid="prism-chat-home-model-menu"]');
     assert.ok(pop1, 'Clicking model trigger must open prism-chat-home-model-menu');
     const opts = pop1.querySelectorAll('.ag-prism-model-opt');
-    assert.equal(opts.length, 5);
-    for (const lockedId of ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Argon']) {
+    assert.equal(opts.length, 4);
+    for (const lockedId of ['Gemini 4 Neon', 'Gemini 4 Carbon']) {
       const opt = opts.find((o) => o.getAttribute('data-model-id') === lockedId);
       assert.equal(opt.disabled, true, `${lockedId} must be disabled`);
       assert.equal(opt.getAttribute('aria-disabled'), 'true');

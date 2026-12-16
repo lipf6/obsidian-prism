@@ -75,13 +75,18 @@ test('5-persona taxonomy: achromatic-silver B&W/ink emits bright Moonlight Opal 
 
   const spD = vision.derivePrismSpectrumTokens(dnaDark.swatches, dnaDark.swatches[0].rgb, false, false, dnaDark);
   const spL = vision.derivePrismSpectrumTokens(dnaLight.swatches, dnaLight.swatches[0].rgb, true, false, dnaLight);
-  for (const [label, sp] of [['bw-star', spD], ['bw-ink', spL]]) {
+  for (const [label, sp, isLight] of [['bw-star', spD, false], ['bw-ink', spL, true]]) {
     assert.equal(sp.persona, 'achromatic-silver');
     assert.equal(sp.isMonochrome, true);
     const oks = ['sp0', 'sp1', 'sp2', 'sp3'].map((k) => vision.srgbToOklch(sp[k].rgb));
     for (let i = 0; i < 4; i++) {
-      assert.ok(oks[i].L >= 0.76 && oks[i].L <= 0.86, `${label} sp${i} Moonlight Opal L must stay in [0.76, 0.86] (got ${oks[i].L})`);
-      assert.ok(oks[i].C >= 0.095 && oks[i].C <= 0.135, `${label} sp${i} Moonlight Opal C must stay in [0.095, 0.135] (got ${oks[i].C}, hex=${sp['sp' + i].hex})`);
+      if (!isLight) {
+        assert.ok(oks[i].L >= 0.76 && oks[i].L <= 0.86, `${label} sp${i} Moonlight Opal L must stay in [0.76, 0.86] (got ${oks[i].L})`);
+        assert.ok(oks[i].C >= 0.095 && oks[i].C <= 0.135, `${label} sp${i} Moonlight Opal C must stay in [0.095, 0.135] (got ${oks[i].C}, hex=${sp['sp' + i].hex})`);
+      } else {
+        assert.ok(oks[i].L >= 0.45 && oks[i].L <= 0.58, `${label} sp${i} light jewel-ink L must stay in [0.45, 0.58] (got ${oks[i].L})`);
+        assert.ok(oks[i].C >= 0.05 && oks[i].C <= 0.11, `${label} sp${i} light achromatic C must stay restrained (got ${oks[i].C})`);
+      }
       assert.equal(oks[i].H >= 100 && oks[i].H <= 185 && oks[i].C > 0.03, false, `${label} sp${i} must never emit fluorescent green/cyan (H=${oks[i].H}, C=${oks[i].C})`);
     }
     // Ice-moon cyan-blue (~222 deg) -> star-mist lilac (~286 deg) -> whisper rose-pearl (~344 deg) -> warm champagne gold (~68 deg)
@@ -399,9 +404,9 @@ test('runtime-dom unified dark stage: restores cb8027b bright-wallpaper clear tr
     isBrowserHoleActive: () => false, shouldPauseDynamic: () => false,
   });
 
-  // Dark wallpaper: data-ag-wp-live="dark", achromatic-silver, bottom-aura="1", bright-veil absent
+  // Light host theme sets data-ag-wp-live="light", achromatic-silver, bottom-aura="1", bright-veil absent
   dom.applyCssVars({ forceSync: true });
-  assert.equal(html.getAttribute('data-ag-wp-live'), 'dark', 'Wallpaper live stage must always lock dark polarity');
+  assert.equal(html.getAttribute('data-ag-wp-live'), 'light', 'Wallpaper live stage must reflect light host theme dynamically');
   assert.equal(html.getAttribute('data-ag-wp-persona'), 'achromatic-silver');
   assert.ok(VALID_PERSONAS.has(html.getAttribute('data-ag-wp-persona')));
   assert.equal(html.getAttribute('data-ag-wp-mono'), '1');
@@ -413,7 +418,7 @@ test('runtime-dom unified dark stage: restores cb8027b bright-wallpaper clear tr
   const pureSnowDna = dnaMod.analyzeArtworkDna(makeFrame(() => [248, 250, 255]), 64, 36, { isLight: false });
   rt.dnaData = rt.paletteData = pureSnowDna;
   dom.applyCssVars({ forceSync: true });
-  assert.equal(html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(html.getAttribute('data-ag-wp-live'), 'light');
   assert.equal(html.getAttribute('data-ag-wp-bright-veil'), null, 'Wave P: bright snow wallpaper in clear stage must NEVER set data-ag-wp-bright-veil and must strip stale attr');
   assert.equal(html.style.getPropertyValue('--ag-wp-dim-alpha'), '', '--ag-wp-dim-alpha must sit on rootEl, not html.style');
   assert.equal(html.style.getPropertyValue('--ag-prism-wp-melt-bg'), '', '--ag-prism-wp-melt-bg must sit on conv-seat, not html.style');

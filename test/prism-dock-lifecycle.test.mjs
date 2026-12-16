@@ -48,11 +48,15 @@ test('New 4 config keys validate and normalize strictly in schema.cjs', () => {
   assert.equal(cdp.validateConfigEntry('themeId', 'bad_underscore'), false);
   assert.equal(cdp.validateConfigEntry('themeId', 123), false);
 
-  // showDownloadableContent (notOff) & prismDockPinned (strictOn)
+  // showDownloadableContent (notOff) & prismDockPinned (strictOn) & strictBoolean autoPromptCdpRelaunch
   assert.equal(cdp.validateConfigEntry('showDownloadableContent', true), true);
   assert.equal(cdp.validateConfigEntry('showDownloadableContent', 'off'), true);
   assert.equal(cdp.validateConfigEntry('prismDockPinned', false), true);
   assert.equal(cdp.validateConfigEntry('prismDockPinned', 'on'), true);
+  assert.equal(cdp.validateConfigEntry('autoPromptCdpRelaunch', true), true);
+  assert.equal(cdp.validateConfigEntry('autoPromptCdpRelaunch', false), true);
+  assert.equal(cdp.validateConfigEntry('autoPromptCdpRelaunch', 'on'), false);
+  assert.equal(cdp.validateConfigEntry('autoPromptCdpRelaunch', 'off'), false);
 
   const coerced = cdp.reconcileConfigAliases({
     showDownloadableContent: 'false',

@@ -131,6 +131,7 @@ jobs:
         shell: pwsh
         env:
           TAG_NAME: ${{ github.ref_name }}
+          DLC_ED25519_PRIVATE_KEY: ${{ secrets.DLC_ED25519_PRIVATE_KEY }}
         run: node scripts/build-dlc-pack.mjs --pack wallpaper-scene-engine --exe dist/signed-wgc-bridge/obsidian-prism-wgc-bridge.exe --out-dir dist/dlc --release-tag "$env:TAG_NAME"
 
       - name: Build standalone Windows installer (unsigned default)

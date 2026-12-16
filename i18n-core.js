@@ -12,6 +12,8 @@
     { id: 'fr', label: 'Français', htmlLang: 'fr', intl: 'fr-FR' },
     { id: 'de', label: 'Deutsch', htmlLang: 'de', intl: 'de-DE' },
     { id: 'tr', label: 'Türkçe', htmlLang: 'tr', intl: 'tr-TR' },
+    { id: 'vi', label: 'Tiếng Việt', htmlLang: 'vi', intl: 'vi-VN' },
+    { id: 'pt-BR', label: 'Português (Brasil)', htmlLang: 'pt-BR', intl: 'pt-BR' },
   ]);
 
   const SUPPORTED_LANG_IDS = Object.freeze(LANG_OPTIONS.map((opt) => opt.id));
@@ -19,7 +21,7 @@
   const LANG_META = Object.fromEntries(LANG_OPTIONS.map((opt) => [opt.id, opt]));
 
   /**
-   * 规范化界面语言标识至插件支持的 9 种本地化语言之一（历史 yue 平滑迁移至 zh-CN）。
+   * 规范化界面语言标识至插件支持的 11 种本地化语言之一（历史 yue 平滑迁移至 zh-CN）。
    */
   function normalizeLanguage(lang, fallback = 'zh-CN') {
     if (lang === true) return 'zh-CN';
@@ -39,6 +41,8 @@
     }
     if (clean === 'de' || clean.startsWith('de-') || clean === 'german' || clean === 'deutsch') return 'de';
     if (clean === 'tr' || clean.startsWith('tr-') || clean === 'turkish' || clean === 'türkçe' || clean === 'turkce') return 'tr';
+    if (clean === 'vi' || clean.startsWith('vi-') || clean === 'vietnamese' || clean === 'tiếng việt' || clean === 'tieng viet') return 'vi';
+    if (clean === 'pt' || clean.startsWith('pt-') || clean === 'portuguese' || clean === 'português' || clean === 'portugues') return 'pt-BR';
     if (clean === 'yue' || clean.startsWith('yue-') || clean === 'zh-yue' || clean.includes('cantonese')) {
       return 'zh-CN';
     }

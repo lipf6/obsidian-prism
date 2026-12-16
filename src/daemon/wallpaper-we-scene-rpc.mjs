@@ -273,15 +273,22 @@ export function createWeSceneRpcHelper(deps) {
     };
 
     if (act === 'we-scene-env') {
-      const envInfo = await weBridge.detectEnvironment(Boolean(input.force));
+      const forceRefresh = Boolean(input.force === true || input.forceRefresh === true);
+      const envInfo = await weBridge.detectEnvironment(forceRefresh ? { forceRefresh: true } : false);
       const supported = envInfo?.supported !== false;
+      const weFound = supported && Boolean(envInfo?.weFound !== undefined ? envInfo.weFound : envInfo?.weExe);
+      const ffmpegFound = supported && Boolean(envInfo?.ffmpegFound !== undefined ? envInfo.ffmpegFound : envInfo?.ffmpegExe);
+      const readyToRender = supported && Boolean(envInfo?.readyToRender !== undefined ? envInfo.readyToRender : (weFound && ffmpegFound));
+      const envPlatform = typeof envInfo?.platform === 'string' && envInfo.platform ? envInfo.platform : String(platform || process.platform);
       const wgcBridgeReady = supported && Boolean(envInfo?.wgcAvailable || wgcRunner?.isWgcBridgeReady?.());
       const wgcBridgePath = supported ? (envInfo?.wgcBridgeExe || wgcRunner?.resolveExePath?.() || null) : null;
       const activeBridge = wgcRunner?.getActiveBridge?.() || null;
       const liveActiveWorkshopId = activeBridge?.workshopId || '';
       const engineMode = supported ? (wgcBridgeReady ? 'live-wgc' : 'baked-loop') : 'unsupported';
       return {
-        ...envInfo, ok: envInfo?.ok !== false, dlcInstalled: isSceneDlcInstalled(), renderedCacheDir,
+        ...envInfo, ok: envInfo?.ok !== false, supported, platform: envPlatform,
+        weFound, ffmpegFound, readyToRender,
+        dlcInstalled: isSceneDlcInstalled(), renderedCacheDir,
         wgcBridgeReady, wgcBridgePath, liveActiveWorkshopId, engineMode,
         captureBackend: activeBridge?.captureBackend ?? null,
         encoderBackend: activeBridge?.encoderBackend ?? null,

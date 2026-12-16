@@ -59,6 +59,12 @@ export function createSettingsMiniDom({ heading = 'Appearance' } = {}) {
         contains(c) {
           return el.className.split(/\s+/).includes(c);
         },
+        toggle(c, f) {
+          const on = f === undefined ? !el.classList.contains(c) : Boolean(f);
+          if (on) el.classList.add(c);
+          else el.classList.remove(c);
+          return on;
+        },
       },
       get isConnected() {
         let p = el;

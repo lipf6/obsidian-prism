@@ -124,6 +124,21 @@ export function validateDlcPackManifest(raw, { expectedPackId = null, expectedKi
   if (!isPlainDlcObject(integrity) || integrity.algorithm !== 'sha256' || !isPlainDlcObject(integrity.files) || Object.keys(integrity.files).length === 0) {
     return fail('dlc_integrity_missing', { id, locale });
   }
+  let sigAlg;
+  if (integrity.sigAlg !== undefined) {
+    if (integrity.sigAlg !== 'ed25519') return fail('dlc_integrity_failed', { id, locale });
+    sigAlg = integrity.sigAlg;
+  }
+  let signature;
+  if (integrity.signature !== undefined) {
+    if (typeof integrity.signature !== 'string') return fail('dlc_integrity_failed', { id, locale });
+    const trimmedSig = integrity.signature.trim();
+    if (!trimmedSig || trimmedSig.length > 256 || !/^[A-Za-z0-9+/]+={0,2}$/.test(trimmedSig) || trimmedSig.length % 4 === 1) {
+      return fail('dlc_integrity_failed', { id, locale });
+    }
+    if (Buffer.from(trimmedSig, 'base64').length === 0) return fail('dlc_integrity_failed', { id, locale });
+    signature = trimmedSig;
+  }
   for (const [rel, hex] of Object.entries(integrity.files)) {
     if (!safeRelativeIntegrityPath(rel) || !isDlcExtensionAllowed(kind, rel) || path.posix.basename(rel).toLowerCase() === '.dlc-meta.json' || ['dlc.manifest.json', 'manifest.json'].includes(rel)) {
       return fail('dlc_disallowed_extension', { id, locale, file: rel });
@@ -141,7 +156,12 @@ export function validateDlcPackManifest(raw, { expectedPackId = null, expectedKi
       ...(up ? { upstream: up } : {}), ...(repo ? { repository: repo } : {}), ...(cap ? { capabilities: cap } : {}),
       ...(protocolVersion !== undefined ? { protocolVersion } : {}),
       ...(raw.compat ? { compat: { ...(minV ? { minPrismVersion: minV } : {}), ...(maxV ? { maxPrismVersion: maxV } : {}), ...(Array.isArray(platforms) ? { platforms: [...platforms] } : {}), ...(Array.isArray(archs) ? { arch: [...archs] } : {}) } } : {}),
-      integrity: { algorithm: 'sha256', files: { ...integrity.files } },
+      integrity: {
+        algorithm: 'sha256',
+        files: { ...integrity.files },
+        ...(sigAlg ? { sigAlg } : {}),
+        ...(signature ? { signature } : {}),
+      },
       ...(raw.provides !== undefined ? { provides: raw.provides } : {}),
       ...(raw.lifecycle !== undefined ? { lifecycle: raw.lifecycle } : {}),
     },
@@ -201,6 +221,7 @@ export function verifyInstalledPackDir(packId, targetDir, opts = {}) {
     }
     const verified = validateDlcPackageFiles(check.manifest, files, {
       sha256Hex, trustedEngineReleases: opts.trustedEngineReleases, trustedUiReleases: opts.trustedUiReleases,
+      trustedEd25519Pubkeys: opts.trustedEd25519Pubkeys, manifest: check.manifest,
       packVersion: check.manifest.version, zipSha256, checkZipHash, localBridgeMode, locale: opts.locale,
     });
     if (!verified.ok) return damaged({ code: verified.code, error: verified.error, file: verified.file, reason: verified.reason, missingFiles: verified.missingFiles || [], mismatchedFiles: verified.mismatchedFiles || [], humanError: verified.humanError });

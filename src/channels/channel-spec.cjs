@@ -11,22 +11,39 @@ function resolvePeriodicPickerMode(cfg) {
   return 'standard';
 }
 
+function matchLocaleTag(lo) {
+  if (/^(?:yue(?:-|$)|zh-yue)/.test(lo) || lo.includes('cantonese')) return 'zh-CN';
+  if (/^zh-(?:tw|hant|hk|mo)/.test(lo)) return 'zh-TW';
+  if (/^zh(?:$|-)/.test(lo)) return 'zh-CN';
+  if (/^(?:ja|jp)(?:$|-)/.test(lo) || lo === 'japanese') return 'ja';
+  if (/^(?:ko|kr)(?:$|-)/.test(lo) || lo === 'korean') return 'ko';
+  if (/^es(?:$|-)/.test(lo) || lo === 'spanish') return 'es';
+  if (/^fr(?:$|-)/.test(lo) || lo === 'french') return 'fr';
+  if (/^de(?:$|-)/.test(lo) || lo === 'german') return 'de';
+  if (/^tr(?:$|-)/.test(lo) || lo === 'turkish' || lo === 'türkçe' || lo === 'turkce') return 'tr';
+  if (/^vi(?:$|-)/.test(lo) || lo === 'vietnamese' || lo === 'tiếng việt' || lo === 'tieng viet') return 'vi';
+  if (/^pt(?:$|-)/.test(lo) || lo === 'portuguese' || lo === 'português' || lo === 'portugues') return 'pt-BR';
+  return 'en';
+}
+
 function resolveChannelLocaleSig(cfg) {
   const raw = cfg && typeof cfg === 'object' ? (cfg.language !== undefined ? cfg.language : cfg.lang) : undefined;
   if (raw === undefined || raw === null) return '';
-  const s = String(raw).trim();
-  if (!s) return '';
-  const lo = s.toLowerCase().replace(/_/g, '-');
-  if (lo === 'auto') return '';
-  if (lo === 'zh-tw' || lo === 'zh-hk' || lo === 'zh-mo' || lo === 'zh-hant' || lo.startsWith('zh-hant')) return 'zh-TW';
-  if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese') || lo.startsWith('zh')) return 'zh-CN';
-  if (lo.startsWith('ja')) return 'ja';
-  if (lo.startsWith('ko')) return 'ko';
-  if (lo.startsWith('es')) return 'es';
-  if (lo.startsWith('fr')) return 'fr';
-  if (lo.startsWith('de')) return 'de';
-  if (lo.startsWith('tr') || lo === 'turkish' || lo === 'türkçe') return 'tr';
-  return 'en';
+  const lo = String(raw).trim().toLowerCase().replace(/_/g, '-');
+  return !lo || lo === 'auto' ? '' : matchLocaleTag(lo);
+}
+
+function normalizeChannelLocale(raw, detectSystemUiLocale) {
+  const s0 = String(raw || 'auto').trim().toLowerCase().replace(/_/g, '-');
+  const eff =
+    !s0 || s0 === 'auto'
+      ? String((typeof detectSystemUiLocale === 'function' ? detectSystemUiLocale() : '') || '')
+          .trim()
+          .split(/[.@]/)[0]
+          .toLowerCase()
+          .replace(/_/g, '-')
+      : s0;
+  return matchLocaleTag(eff);
 }
 
 const cap = (id) => id.charAt(0).toUpperCase() + id.slice(1);
@@ -81,6 +98,7 @@ function extractTaggedChannelHash(expr) {
 module.exports = {
   defineSpec,
   resolveChannelLocaleSig,
+  normalizeChannelLocale,
   resolvePeriodicPickerMode,
   tagChannelExpressionHash,
   extractTaggedChannelHash,

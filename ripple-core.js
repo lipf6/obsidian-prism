@@ -2,7 +2,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.__agCsRippleCore = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
-  const M = Math;
+  const M = Math, isFin = Number.isFinite, isA = Array.isArray, clamp = (v, a, b) => M.max(a, M.min(b, v)), _c01 = (v) => clamp(v, 0, 1);
   const RIPPLE = {
     fontSize: 10,
     cellWidth: 7,
@@ -180,7 +180,7 @@
     }
     return out;
   }
-  function clampDim(n) { return n > 0 && Number.isFinite(n) ? M.floor(n) : 0; }
+  function clampDim(n) { return n > 0 && isFin(n) ? M.floor(n) : 0; }
   function createWaveField(columns, rows, random = M.random) {
     columns = clampDim(columns);
     rows = clampDim(rows);
@@ -413,22 +413,28 @@
         actR1 = -1;
       }
     }
+    const clampCoord = (column, row) => {
+      if (columns <= 0 || rows <= 0 || !isFin(column) || !isFin(row)) return null;
+      return {
+        c: clamp(M.floor(column), 0, columns - 1),
+        r: clamp(M.floor(row), 0, rows - 1),
+      };
+    };
     return {
       height,
       active: () => moving,
       disturb(column, row, opts) {
-        if (columns <= 0 || rows <= 0) return;
-        if (!Number.isFinite(column) || !Number.isFinite(row)) return;
-        const c = M.max(0, M.min(columns - 1, M.floor(column)));
-        const r = M.max(0, M.min(rows - 1, M.floor(row)));
+        const pt = clampCoord(column, row);
+        if (!pt) return;
+        const { c, r } = pt;
         const o = opts && typeof opts === 'object' ? opts : null;
         if (o?.wake) {
-          raiseWakeSpeeds(c, r, Number.isFinite(o.speedNorm) ? M.max(0, M.min(1, o.speedNorm)) : 0.5);
+          raiseWakeSpeeds(c, r, isFin(o.speedNorm) ? _c01(o.speedNorm) : 0.5);
         } else {
           raiseSpeeds(c, r);
         }
-        const nP = (v, fb) => (Number.isFinite(v) && v > 0 ? v : fb);
-        const nZ = (v, fb) => (Number.isFinite(v) ? M.max(0, v) : fb);
+        const nP = (v, fb) => (isFin(v) && v > 0 ? v : fb);
+        const nZ = (v, fb) => (isFin(v) ? M.max(0, v) : fb);
         const duration = nP(o?.duration, (2 + M.floor(random() * 2)) / RIPPLE.sourceFrequency);
         const radiusScale = nP(o?.radiusScale, 0.78 + random() * 0.92);
         const baseAmp = nZ(o?.amplitudeScale, 0.78 + random() * 0.72);
@@ -450,11 +456,10 @@
         moving = true;
       },
       skimmer(column, row, speedNorm = 0.5) {
-        if (columns <= 0 || rows <= 0) return;
-        if (!Number.isFinite(column) || !Number.isFinite(row)) return;
-        const c = M.max(0, M.min(columns - 1, M.floor(column)));
-        const r = M.max(0, M.min(rows - 1, M.floor(row)));
-        const s = Number.isFinite(Number(speedNorm)) ? M.max(0, M.min(1, Number(speedNorm))) : 0.5;
+        const pt = clampCoord(column, row);
+        if (!pt) return;
+        const { c, r } = pt;
+        const s = isFin(Number(speedNorm)) ? _c01(Number(speedNorm)) : 0.5;
         raiseWakeSpeeds(c, r, s);
         const amp = (0.048 + 0.088 * s) * skimmerGain();
         const last = sources.length > 0 ? sources[sources.length - 1] : null;
@@ -687,6 +692,8 @@ color = vec4(rgb * a, a);
       nLift: RIPPLE.nebulaLift * amb * nL,
     };
   }
+  function glClearDraw(gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  function glDispose(gl, free, keep) { free(); if (!keep) try { gl.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {} }
   function linkGlProgram(gl, vsSrc, fsSrc, uniformNames) {
     const comp = (t, s) => {
       const sh = gl.createShader(t);
@@ -702,6 +709,15 @@ color = vec4(rgb * a, a);
     const u = {};
     for (const n of uniformNames) u[n] = gl.getUniformLocation(prog, n);
     return { prog, u };
+  }
+  function paintGlyphAtlas(cv, ctx, font, dpr) {
+    const cw = RIPPLE.cellWidth, ch = RIPPLE.cellHeight, w = M.max(1, M.ceil(cw * dpr)), h = M.max(1, M.ceil(ch * dpr));
+    cv.width = w * GLYPHS.length; cv.height = h;
+    ctx.setTransform(w / cw, 0, 0, h / ch, 0, 0);
+    ctx.clearRect(0, 0, cw * GLYPHS.length, ch);
+    ctx.font = `${RIPPLE.fontSize}px ${font}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+    for (let i = 0; i < GLYPHS.length; i++) ctx.fillText(GLYPHS[i], i * cw + cw / 2, ch / 2);
+    return { w, h };
   }
   function createWebGL2Renderer(canvas, columns, rows) {
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: false });
@@ -731,12 +747,7 @@ color = vec4(rgb * a, a);
     function buildAtlas(font, dpr) {
       const key = font + '|' + dpr;
       if (key === atlasKey) return;
-      const w = M.ceil(RIPPLE.cellWidth * dpr), h = M.ceil(RIPPLE.cellHeight * dpr);
-      atlasCanvas.width = w * GLYPHS.length; atlasCanvas.height = h;
-      atlasContext.setTransform(w / RIPPLE.cellWidth, 0, 0, h / RIPPLE.cellHeight, 0, 0);
-      atlasContext.clearRect(0, 0, RIPPLE.cellWidth * GLYPHS.length, RIPPLE.cellHeight);
-      atlasContext.font = `${RIPPLE.fontSize}px ${font}`; atlasContext.textBaseline = 'middle'; atlasContext.textAlign = 'center'; atlasContext.fillStyle = '#fff';
-      for (let i = 0; i < GLYPHS.length; i++) atlasContext.fillText(GLYPHS[i], i * RIPPLE.cellWidth + RIPPLE.cellWidth / 2, RIPPLE.cellHeight / 2);
+      const { w, h } = paintGlyphAtlas(atlasCanvas, atlasContext, font, dpr);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlasCanvas);
       gl.uniform2f(uniforms.atlasCell, w, h); gl.uniform1f(uniforms.glyphCount, GLYPHS.length);
@@ -767,9 +778,9 @@ color = vec4(rgb * a, a);
         u4(uniforms.nebOpt, p.nOpt); gl.uniform1f(uniforms.nebulaLift, p.nLift);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cellTexture);
         if (uploadCells !== false) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rowsN, gl.RGBA, gl.UNSIGNED_BYTE, data);
-        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        glClearDraw(gl);
       },
-      dispose(keep) { free(); if (!keep) try { gl.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {} },
+      dispose(keep) { glDispose(gl, free, keep); },
     };
     return api;
   }
@@ -792,20 +803,8 @@ color = vec4(rgb * a, a);
     function buildAtlas(font, dpr) {
       const key = font + '|' + dpr;
       if (key === atlasKey && mask) return;
-      const { cellWidth, cellHeight } = RIPPLE;
-      gw = M.max(1, M.ceil(cellWidth * dpr));
-      gh = M.max(1, M.ceil(cellHeight * dpr));
-      atlas.width = gw * GLYPHS.length;
-      atlas.height = gh;
-      atlasCtx.setTransform(gw / cellWidth, 0, 0, gh / cellHeight, 0, 0);
-      atlasCtx.clearRect(0, 0, cellWidth * GLYPHS.length, cellHeight);
-      atlasCtx.font = `${RIPPLE.fontSize}px ${font}`;
-      atlasCtx.textBaseline = 'middle';
-      atlasCtx.textAlign = 'center';
-      atlasCtx.fillStyle = '#fff';
-      for (let i = 0; i < GLYPHS.length; i++) {
-        atlasCtx.fillText(GLYPHS[i], i * cellWidth + cellWidth / 2, cellHeight / 2);
-      }
+      const sz = paintGlyphAtlas(atlas, atlasCtx, font, dpr);
+      gw = sz.w; gh = sz.h;
       const src = atlasCtx.getImageData(0, 0, atlas.width, gh).data;
       const stride = atlas.width;
       mask = new Uint8Array(GLYPHS.length * gw * gh);
@@ -844,7 +843,7 @@ color = vec4(rgb * a, a);
         const ink = palette.ink;
         const wave = palette.wave;
         const isLight = palette.dark === false;
-        const amb = Number.isFinite(Number(palette.ambientIntensity)) ? M.max(0, M.min(1, Number(palette.ambientIntensity))) : 1;
+        const amb = isFin(Number(palette.ambientIntensity)) ? M.max(0, M.min(1, Number(palette.ambientIntensity))) : 1;
         const specCode = Number(palette.spectrumCode ?? 0);
         const aura = readAura(palette);
         const auraStrength = aura.strength * amb;
@@ -995,7 +994,7 @@ color = vec4(rgb * a, a);
     return api2d;
   }
   function normalizeZones(zones) {
-    if (!Array.isArray(zones)) return [];
+    if (!isA(zones)) return [];
     const out = [];
     for (const z of zones) {
       if (!z) continue;
@@ -1003,14 +1002,14 @@ color = vec4(rgb * a, a);
       const y = Number(z.y);
       const w = Number(z.w ?? z.width);
       const h = Number(z.h ?? z.height);
-      if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
+      if (![x, y, w, h].every(isFin) || w <= 0 || h <= 0) continue;
       out.push({
         x,
         y,
         w,
         h,
-        alpha: Number.isFinite(Number(z.alpha)) ? M.max(0, M.min(1, Number(z.alpha))) : RIPPLE.calmAlpha,
-        feather: Number.isFinite(Number(z.feather)) ? M.max(1, Number(z.feather)) : RIPPLE.calmFeather,
+        alpha: isFin(Number(z.alpha)) ? M.max(0, M.min(1, Number(z.alpha))) : RIPPLE.calmAlpha,
+        feather: isFin(Number(z.feather)) ? M.max(1, Number(z.feather)) : RIPPLE.calmFeather,
       });
     }
     return out;
@@ -1022,7 +1021,7 @@ color = vec4(rgb * a, a);
   }
   function clampFinite(val, fallback, min, max) {
     const n = Number(val);
-    return Number.isFinite(n) ? M.max(min, M.min(max, n)) : fallback;
+    return isFin(n) ? clamp(n, min, max) : fallback;
   }
   function isCanvasDocHidden(canvas) {
     const owner = canvas && canvas.ownerDocument;
@@ -1113,7 +1112,7 @@ color = vec4(rgb * a, a);
       stale = true;
     }
     function resolveZones(palette) {
-      const source = palette && Array.isArray(palette.calmZones) ? palette.calmZones : null;
+      const source = palette && isA(palette.calmZones) ? palette.calmZones : null;
       if (!source) return instanceZones;
       if (source !== lastZonesRef) {
         lastZonesRef = source;
@@ -1173,8 +1172,8 @@ color = vec4(rgb * a, a);
         lastNebulaEnabled = true;
       }
       const ps = Number(palette.prismStrength ?? (palette.aura && palette.aura.active ? palette.aura.strength : 1));
-      effective.prismStrength = (Number.isFinite(ps) ? M.max(0, M.min(1, ps)) : 1) * ambient;
-      const ph = Number.isFinite(Number(palette.auraPhase)) ? Number(palette.auraPhase) : seconds * 0.12;
+      effective.prismStrength = (isFin(ps) ? M.max(0, M.min(1, ps)) : 1) * ambient;
+      const ph = isFin(Number(palette.auraPhase)) ? Number(palette.auraPhase) : seconds * 0.12;
       effective.auraPhase = ph - M.floor(ph);
       return effective;
     }
@@ -1210,8 +1209,8 @@ color = vec4(rgb * a, a);
         if (!waves || typeof waves.disturb !== 'function' || columns <= 0 || rows <= 0) return false;
         const nx = clampFinite(normX, 0.5, 0, 1);
         const ny = clampFinite(normY, 0.62, 0, 1);
-        const col = M.max(0, M.min(columns - 1, M.round(nx * (columns - 1))));
-        const row = M.max(0, M.min(rows - 1, M.round(ny * (rows - 1))));
+        const col = clamp(M.round(nx * (columns - 1)), 0, columns - 1);
+        const row = clamp(M.round(ny * (rows - 1)), 0, rows - 1);
         waves.disturb(col, row, {
           amplitudeScale: 1.55,
           radiusScale: 1.45,
@@ -1239,7 +1238,7 @@ color = vec4(rgb * a, a);
           [0.22, 0.07, 0.66, 1.18, 0.6, 3.1],
           [0.78, 0.14, 0.66, 1.18, 0.6, 3.1],
         ]) {
-          waves.disturb(M.max(0, M.min(columns - 1, M.round(nx * (columns - 1)))), baseRow, {
+          waves.disturb(clamp(M.round(nx * (columns - 1)), 0, columns - 1), baseRow, {
             amplitudeScale, radiusScale, duration, frequency, delay, loadWeight: 0.16,
           });
         }
@@ -1255,15 +1254,18 @@ color = vec4(rgb * a, a);
       draw(now, palette, still) {
         if (columns <= 0 || rows <= 0 || isCanvasDocHidden(canvas)) return;
         const rawDt = lastDraw > -Infinity ? M.max(0, (now - lastDraw) / 1000) : 0;
+        const stepBurst = () => {
+          if (prismBurst > 0) {
+            prismBurst = still ? 0 : prismBurst * M.exp(-M.max(0.016, rawDt) / 0.38);
+            if (prismBurst < 0.015) prismBurst = 0;
+          }
+        };
         if (!renderer) {
           // 无渲染上下文时依然准确推进尾迹与爆发增益衰减，防止 busy() 永久卡 true
           if (!waves.active()) {
             glowing = false;
             prismBurst = 0;
-          } else if (prismBurst > 0) {
-            prismBurst = still ? 0 : prismBurst * M.exp(-M.max(0.016, rawDt) / 0.38);
-            if (prismBurst < 0.015) prismBurst = 0;
-          }
+          } else stepBurst();
           lastDraw = now;
           stale = false;
           return;
@@ -1417,10 +1419,7 @@ color = vec4(rgb * a, a);
           }
         }
         renderer.draw(eff, curDpr, true);
-        if (burst > 0) {
-          prismBurst = still ? 0 : burst * M.exp(-M.max(0.016, rawDt) / 0.38);
-          if (prismBurst < 0.015) prismBurst = 0;
-        }
+        stepBurst();
         glowing = brightest > 0;
         if (!glowing && !waves.active()) {
           glow.fill(0);
@@ -1468,7 +1467,7 @@ color = vec4(rgb * a, a);
   });
 
   const resolveCode = (v, tbl, max) => {
-    if (typeof v === 'number' && Number.isFinite(v)) return M.max(0, M.min(max, M.round(v)));
+    if (typeof v === 'number' && isFin(v)) return clamp(M.round(v), 0, max);
     const key = String(v || '').trim().toLowerCase();
     return Object.prototype.hasOwnProperty.call(tbl, key) ? tbl[key] : 0;
   };
@@ -1476,13 +1475,13 @@ color = vec4(rgb * a, a);
   const resolveHorizonSemanticCode = (s) => resolveCode(s, HORIZON_SEMANTIC_MODES, 3);
 
   function resolveHorizonDpr(devicePixelRatio = 1, baseScale = 0.72, modeOrDoc) {
-    const nRaw = Number(devicePixelRatio), raw = Number.isFinite(nRaw) && nRaw > 0 ? nRaw : 1;
+    const nRaw = Number(devicePixelRatio), raw = isFin(nRaw) && nRaw > 0 ? nRaw : 1;
     const mode = readPerfMode(modeOrDoc), r3 = (x) => +x.toFixed(3);
-    if (mode === 'performance') return M.max(0.5, M.min(0.95, r3(raw * 0.55)));
-    if (mode === 'quality') return M.max(0.75, M.min(2.0, r3(raw)));
-    if (mode === 'balanced') return raw <= 1 ? M.max(0.5, r3(raw * 0.7)) : M.max(0.7, M.min(1.25, r3(raw * 0.63)));
-    const nSc = Number(baseScale), sc = Number.isFinite(nSc) && nSc > 0 ? nSc : 0.72;
-    return raw <= 1 ? M.max(0.5, r3(raw * sc)) : M.max(0.72, M.min(1.35, r3(raw * M.min(0.68, sc * 0.9))));
+    if (mode === 'performance') return clamp(r3(raw * 0.55), 0.5, 0.95);
+    if (mode === 'quality') return clamp(r3(raw), 0.75, 2.0);
+    if (mode === 'balanced') return raw <= 1 ? clamp(r3(raw * 0.7), 0.5, 1) : clamp(r3(raw * 0.63), 0.7, 1.25);
+    const nSc = Number(baseScale), sc = isFin(nSc) && nSc > 0 ? nSc : 0.72;
+    return raw <= 1 ? clamp(r3(raw * sc), 0.5, 1) : clamp(r3(raw * M.min(0.68, sc * 0.9)), 0.72, 1.35);
   }
 
   function detectHostSpectrumCode(canvas, dark = true) {
@@ -1536,232 +1535,224 @@ uniform vec3 uBaseA,uBaseB,uPrismA,uPrismB,uLightA,uLightB,uSurgeLead,uChimeLead
 out vec4 outColor;
 const float PI2 = 6.2831853;
 const float INV_FIELD_NORM = 1.1304178;
-// Procedural hash, interleaved gradient noise & fractional Brownian motion helpers
 float hash(highp vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+p = fract(p * vec2(123.34, 456.21));
+p += dot(p, p + 45.32);
+return fract(p.x * p.y);
 }
 float ign(highp vec2 p) {
-  return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715))));
+return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715))));
 }
 float noise(highp vec2 p) {
-  highp vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3. - 2. * f);
-  return mix(
-    mix(hash(i), hash(i + vec2(1., 0.)), u.x),
-    mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x),
-    u.y
-  );
+highp vec2 i = floor(p);
+vec2 f = fract(p);
+vec2 u = f * f * (3. - 2. * f);
+return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y);
 }
 float fbm(highp vec2 p) {
-  float v = 0., a = .5;
-  for (int i = 0; i < 4; i++) {
-    v += a * noise(p);
-    p = p * 2.03 + 17.1;
-    a *= .5;
-  }
-  return v;
+float v = 0., a = .5;
+for (int i = 0; i < 4; i++) {
+v += a * noise(p);
+p = p * 2.03 + 17.1;
+a *= .5;
+}
+return v;
 }
 float fbm3(highp vec2 p) {
-  float v = 0.0625, a = .5;
-  for (int i = 0; i < 3; i++) {
-    v += a * noise(p);
-    p = p * 2.03 + 17.1;
-    a *= .5;
-  }
-  return v;
+float v = 0.0625, a = .5;
+for (int i = 0; i < 3; i++) {
+v += a * noise(p);
+p = p * 2.03 + 17.1;
+a *= .5;
+}
+return v;
 }
 float ss(float a, float b, float x) { return smoothstep(a, b, x); }
 float cl(float x) { return clamp(x, 0., 1.); }
 vec3 cl3(vec3 x) { return clamp(x, 0., 1.); }
 float lu(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
-// Bottom-weighted halftone dot-matrix modulation
 float halftone(highp vec2 px, highp vec2 res, float y, highp float t, float cell, float msk) {
-  float ps = 1. / (.55 + y);
-  highp vec2 g = vec2((px.x - res.x * .5) * ps, res.y * log(.55 + y));
-  g.y += 10. * sin(g.x * .007 + t * .42) + 3.2 * sin(g.x * .019 - t * .28) - t * 1.5;
-  float dist = length(fract(g / cell) - .5);
-  float aa = clamp(fwidth(dist) * 1.15, .035, .14);
-  float r = .08 + .16 * msk;
-  return (1. - ss(r - aa, r + aa * .35, dist)) * msk;
+float ps = 1. / (.55 + y);
+highp vec2 g = vec2((px.x - res.x * .5) * ps, res.y * log(.55 + y));
+g.y += 10. * sin(g.x * .007 + t * .42) + 3.2 * sin(g.x * .019 - t * .28) - t * 1.5;
+float dist = length(fract(g / cell) - .5);
+float aa = clamp(fwidth(dist) * 1.15, .035, .14);
+float r = .08 + .16 * msk;
+return (1. - ss(r - aa, r + aa * .35, dist)) * msk;
 }
 const vec3 ZENITH_BLUE=vec3(.192,.525,1.),SKY_BLUE=vec3(.361,.776,.988),PRISM_COBALT=vec3(.247,.490,.878),PRISM_IRIS=vec3(.529,.392,.784),DAY_COBALT=vec3(.145,.388,.922),DAY_IRIS=vec3(.486,.227,.929),DAY_CORAL=vec3(.918,.263,.208),DAY_AMBER=vec3(.851,.467,.024),DAY_CERULEAN=vec3(.008,.518,.780),DAY_TERRACOTTA=vec3(.761,.349,.204),ICE_MIST=vec3(.839,.933,1.),WARM_DARK_B=vec3(.851,.467,.341),MONO_DARK_HI=vec3(.847,.878,.929);
 highp float sf(highp float t){return smoothstep(0.,1.,fract(t));}
 highp vec3 lmix(highp vec3 a,highp vec3 b,highp float f){return sqrt(max(mix(a*a,b*b,clamp(f,0.,1.)),vec3(0.)));}
 highp vec3 q4(highp float x,vec3 c0,vec3 c1,vec3 c2,vec3 c3){
-  highp float t=fract(x)*4.,f=sf(t);
-  return t<1.?lmix(c0,c1,f):t<2.?lmix(c1,c2,f):t<3.?lmix(c2,c3,f):lmix(c3,c0,f);
+highp float t=fract(x)*4.,f=sf(t);
+return t<1.?lmix(c0,c1,f):t<2.?lmix(c1,c2,f):t<3.?lmix(c2,c3,f):lmix(c3,c0,f);
 }
 highp vec3 blueLoop(highp float x){
-  highp float t=fract(x)*4.,f=sf(t);highp vec3 i=lmix(vec3(.059,.090,.227),ZENITH_BLUE,.84),c=lmix(SKY_BLUE,vec3(.733,.886,1.),.35);
-  return t<1.?lmix(ZENITH_BLUE,i,f):t<2.?lmix(i,SKY_BLUE,f):t<3.?lmix(SKY_BLUE,c,f):lmix(c,ZENITH_BLUE,f);
+highp float t=fract(x)*4.,f=sf(t);highp vec3 i=lmix(vec3(.059,.090,.227),ZENITH_BLUE,.84),c=lmix(SKY_BLUE,vec3(.733,.886,1.),.35);
+return t<1.?lmix(ZENITH_BLUE,i,f):t<2.?lmix(i,SKY_BLUE,f):t<3.?lmix(SKY_BLUE,c,f):lmix(c,ZENITH_BLUE,f);
 }
 highp vec3 prismLoop(highp float x){
-  highp float t=fract(x)*6.,f=sf(t);highp vec3 cr=vec3(.808,.345,.424),ir=vec3(.494,.408,.831),sk=vec3(.29,.643,.847),em=vec3(.176,.604,.51);
-  return t<1.?lmix(PRISM_COBALT,PRISM_IRIS,f):t<2.?lmix(PRISM_IRIS,cr,f):t<3.?lmix(cr,ir,f):t<4.?lmix(ir,sk,f):t<5.?lmix(sk,em,f):lmix(em,PRISM_COBALT,f);
+highp float t=fract(x)*6.,f=sf(t);highp vec3 cr=vec3(.808,.345,.424),ir=vec3(.494,.408,.831),sk=vec3(.29,.643,.847),em=vec3(.176,.604,.51);
+return t<1.?lmix(PRISM_COBALT,PRISM_IRIS,f):t<2.?lmix(PRISM_IRIS,cr,f):t<3.?lmix(cr,ir,f):t<4.?lmix(ir,sk,f):t<5.?lmix(sk,em,f):lmix(em,PRISM_COBALT,f);
 }
 highp vec3 neonLoop(highp float x){return q4(x,vec3(.15,.75,.92),vec3(.23,.48,.96),PRISM_IRIS,vec3(.79,.34,.72));}
 highp vec3 warmLoop(highp float x){return q4(x,vec3(.86,.41,.25),vec3(.95,.62,.25),vec3(.96,.76,.39),vec3(.71,.33,.24));}
 vec3 daylightInkLoop(float x) {
-  float t = fract(x) * 5., f = sf(t);
-  return t < 1. ? mix(DAY_COBALT, DAY_IRIS, f)
-    : t < 2. ? mix(DAY_IRIS, DAY_CORAL, f)
-    : t < 3. ? mix(DAY_CORAL, DAY_AMBER, f)
-    : t < 4. ? mix(DAY_AMBER, DAY_CERULEAN, f)
-    : mix(DAY_CERULEAN, DAY_COBALT, f);
+float t = fract(x) * 5., f = sf(t);
+return t < 1. ? mix(DAY_COBALT, DAY_IRIS, f)
+: t < 2. ? mix(DAY_IRIS, DAY_CORAL, f)
+: t < 3. ? mix(DAY_CORAL, DAY_AMBER, f)
+: t < 4. ? mix(DAY_AMBER, DAY_CERULEAN, f)
+: mix(DAY_CERULEAN, DAY_COBALT, f);
 }
 highp vec3 evalBaseDark(highp float ph) {
-  return uSpecModes.x > .5 ? lmix(uBaseA, uBaseB, .5 + .5 * sin(ph * PI2)) : blueLoop(ph);
+return uSpecModes.x > .5 ? lmix(uBaseA, uBaseB, .5 + .5 * sin(ph * PI2)) : blueLoop(ph);
 }
 highp vec3 evalPrismDark(highp float ph) {
-  float m = uSpecModes.y;
-  return m < .5 ? prismLoop(ph)
-    : m < 1.5 ? lmix(uPrismA, uPrismB, .5 + .5 * sin(ph * PI2 + 1.1))
-    : m < 2.5 ? neonLoop(ph)
-    : warmLoop(ph);
+float m = uSpecModes.y;
+return m < .5 ? prismLoop(ph)
+: m < 1.5 ? lmix(uPrismA, uPrismB, .5 + .5 * sin(ph * PI2 + 1.1))
+: m < 2.5 ? neonLoop(ph)
+: warmLoop(ph);
 }
 vec3 evalInkLight(float ph, float wP) {
-  float m = uSpecModes.z;
-  if (m < .5) return daylightInkLoop(ph);
-  float w = .5 + .5 * sin(ph * PI2);
-  float sw = .5 + .5 * sin(wP);
-  return m < 1.5 ? mix(uLightA, uLightB, w)
-    : m < 2.5 ? mix(DAY_TERRACOTTA, mix(DAY_AMBER, vec3(.635, .247, .141), sw), .45 + .45 * w)
-    : m < 3.5 ? mix(uLightA, uLightB, sw)
-    : mix(uLightA, uLightB, .5 * (w + sw));
+float m = uSpecModes.z;
+if (m < .5) return daylightInkLoop(ph);
+float w = .5 + .5 * sin(ph * PI2);
+float sw = .5 + .5 * sin(wP);
+return m < 1.5 ? mix(uLightA, uLightB, w)
+: m < 2.5 ? mix(DAY_TERRACOTTA, mix(DAY_AMBER, vec3(.635, .247, .141), sw), .45 + .45 * w)
+: m < 3.5 ? mix(uLightA, uLightB, sw)
+: mix(uLightA, uLightB, .5 * (w + sw));
 }
 vec3 sm(vec3 a, float p) {
-  return uPre1.y > .001 ? mix(a, mix(uSemA, uSemB, .5 + .5 * sin(p * PI2)), uPre1.y) : a;
+return uPre1.y > .001 ? mix(a, mix(uSemA, uSemB, .5 + .5 * sin(p * PI2)), uPre1.y) : a;
 }
 void main() {
-  highp vec2 uv = gl_FragCoord.xy / max(uRes, vec2(1.));
-  float reach = max(uReach, .01), stretch = uPre1.w, sU = max(uSurge, 0.);
-  bool dk=uDark>.5,cv=dk&&uPre1.x>4.,isP=uSpecModes.w>.5;
-  highp float y=uv.y/reach,yCut=y-.25*stretch;
-  if (yCut > (cv ? 1.78 : 1.6) + .22 * sU) { outColor = vec4(0.); return; }
-  highp float t = uTime;
-  float fc = cv ? ss(.06, .52, uPresence) : 1.;
-  highp float topFeather = 1. - ss((cv ? 1.08 : 1.15) + .14 * sU, (cv ? 1.72 : 1.58) + .22 * sU, yCut);
-  if (cv) topFeather *= 1. - ss(.68, .99, uv.y);
-  highp float wA = sin(uv.x * 5.2 - t * .68), wB = sin(uv.x * 8.6 + t * .46 + 1.4);
-  highp float cu = .5 + .32 * wA + .18 * wB;
-  highp float xD=(abs(uv.x-.5)-.33)/.14;
-  highp float xE = cv
-    ? mix(.56, 1., ss(0., .16, uv.x) * (1. - ss(.84, 1., uv.x))) * (1. + .16 * exp(-xD*xD))
-    : mix(.35, 1., ss(0., .3, uv.x) * (1. - ss(.7, 1., uv.x)));
-  highp float jW = (wA * .65 + wB * .35) * .24;
-  highp float hMin = max(y + stretch * (.36 * (-.2975 + jW) - .048125), 0.);
-  highp float glowUpper = (cv
-    ? (.76 * exp(-hMin * hMin * 2.75) + .24 * exp(-hMin * 2.15)) * (.78 + .4 * cu) + exp(-uv.y * 4.5) * .18 * (1. - ss(.6, 1.3, y))
-    : exp(-hMin * hMin * 4.) * (.76 + .42 * cu)) * xE;
-  // Coarse analytic early-out before 4x fbm3 sampling
-  if (glowUpper * topFeather < 0.0008 && abs(uSurge) < 1e-4) { outColor = vec4(0.); return; }
-  highp vec2 px = gl_FragCoord.xy / max(uDpr, .5), res = uRes / max(uDpr, .5), p = (px - res * .5) / max(res.y, 1.);
-  highp vec2 q = p + .09 * vec2(fbm3(p * 2.0 + vec2(t * .16, 0.)), fbm3(p * 2.0 + vec2(3.1, -t * .13))) - .045;
-  highp float jut = (fbm3(vec2(px.x / 220. + t * .18, t * .11)) - .5) * .68 + jW;
-  highp float h = max(y + stretch * (.36 * jut + .11 * (fbm3(vec2(px.x / 90. - t * .21, t * .14 + 3.)) - .5)), 0.);
-  highp float glow=cv?((.76*exp(-h*h*mix(2.75,3.45,fc))+.24*exp(-h*mix(2.25,2.15,fc)))*(.78+.4*cu)+exp(-uv.y*4.5)*.18*(.15+.85*fc)*(1.-ss(.6,1.3,y))*ss(.02,.25,uPre1.z+uPresence*.35))*xE:exp(-h*h*4.)*(.76+.42*cu)*xE;
-  if (glow * topFeather < 0.0008 && abs(uSurge) < 1e-4) { outColor = vec4(0.); return; }
-  highp float xQ=uv.x+.055*sin(uv.x*PI2),basePhase=cv ? xQ * .85 + t * .11 + .18 * fbm3(q * 1.45) : px.x / max(res.x, 1.) * .9 + t * .15 + .22 * fbm3(q * 1.5);
-  float sW = uPre1.y, eP = uPre1.z, pP = 0., dPM = 0., dB = 0., sA = 0., sDy = 0., cW = 0., cPh = 0.;
-  highp vec3 base=sm(evalBaseDark(basePhase),basePhase);
-  highp float n = fbm(q * 3. + t * .16), fd = (1. - exp(-1.8 * glow * (.75 + .45 * n))) * INV_FIELD_NORM;
-  if (!dk || eP > 1e-4 || abs(uSurge) > 1e-4) {
-    pP = cv
-      ? xQ * (isP ? .78 : 1.05) - t * .11 + (isP ? .06 : 0.) + .31 * fbm3(q * 1.75 + vec2(t * .06, -t * .1)) + .24 * y + .1 * jut
-      : uv.x * 1.18 - t * .18 + .28 * fbm3(q * 2.1 + vec2(0., t * .12)) + .14 * y;
-  }
-  vec3 dPT = vec3(0.);
-  if (eP > 1e-4 || abs(uSurge) > 1e-4) {
-    vec3 pC = sm(evalPrismDark(pP), pP);
-    if (eP > 1e-4) {
-      float ca = .62 + .38 * ss(-.24, .26, jut);
-      if (cv) {
-        highp vec3 pL = pC * pC, cL = base * base;
-        float pm = ss(0., 1., eP), bL = lu(cL);
-        float pu = .82 + .14 * ss(.25, .92, uPresence * .55 + eP * .45);
-        float wM = cl((pL.r - max(pL.b, isP ? pL.g * .82 : 0.)) * 1.65);
-        cL = mix(mix(cL, bL * vec3(1.14, .94, .66), wM * ss(.04, .52, pm)), mix(vec3(lu(pL)), pL, pu), pm);
-        base = sqrt(max(cL, vec3(0.)));
-      } else if (dk) {
-        float wing = ss(.04, .34, fd) * (1. - .18 * ss(.76, .99, fd));
-        base = mix(base, pC, cl(eP * 1.45)) * (.86 + .28 * wing * ca);
-      }
-      dPT = pC;
-      dPM = clamp(eP * 1.25 * (.45 + .55 * ca), 0., .78);
-    }
-    if (uSurge > 1e-4) {
-      float sp = cl(uSurge), xR = (uv.x - .5) * 2., dy = y - (uPre0.y - .15 * xR * xR + .06 * jut);
-      float arc = (dy >= 0. ? exp(-dy * dy * 24.) : exp(-dy * dy * 5.2)) * uPre0.x * ss(0., .22, uv.x) * (1. - ss(.78, 1., uv.x));
-      sA = arc; sDy = dy - sp * .35;
-      vec3 sC = mix(sm(uSurgeLead, pP + .2), sm(evalPrismDark(pP + sDy * 1.3), pP + sDy * 1.3), .62);
-      fd = cl(fd + arc * (cv ? .4 : .52));
-      if (dk) base = cv ? lmix(base, min(sC * 1.12, 1.), clamp(arc * .68, 0., .78)) : mix(base, sC, clamp(arc * .78, 0., .85));
-      dB += arc * .58;
-      dPT = mix(dPT, sC, cl(arc * .85));
-      dPM = max(dPM, clamp(arc * .82, 0., .85));
-    } else if (uSurge < -1e-4) {
-      float cp = cl(-uSurge), rx = abs(uv.x - .5), dr = (rx - uPre0.y) / .135, ds = y - uPre0.z;
-      float ch = (exp(-dr * dr) + .32 * (1. - cp) * exp(-rx * rx * 18.)) * exp(-ds * ds * 13.5) * (1. - ss(1.05, 1.35, y)) * uPre0.x;
-      cW = ch; cPh = uv.x * 1.5 + rx * 2. - cp * .35;
-      vec3 cL = sm(uChimeLead, cPh), cC = mix(mix(cL, evalPrismDark(cPh), .22), cL, sW);
-      fd = cl(fd + ch * .46);
-      if (dk) base = cv ? lmix(base, min(cC * 1.08, 1.), clamp(ch * .78, 0., .86)) : mix(base, cC, clamp(ch * .82, 0., .88));
-      dB += ch * .42;
-      dPT = mix(dPT, cC, cl(ch * .8));
-      dPM = max(dPM, clamp(ch * .75, 0., .82));
-    }
-  }
-  float hot = .75 * ss(.65, 1., fd);
-  fd *= topFeather; dB *= topFeather;
-  float dotMsk = cl((cv
-    ? ss(.18, .44, fd) * (1. - ss(.74, .99, fd)) * (.88 * (.45 + .55 * fc)) * (.34 + .66 * ss(-.1, .24, -jut))
-    : ss(.3, .55, fd) * (1. - ss(.7, .98, fd)) * .8 * ss(.12, .32, -jut)) + dB);
-  float dA = dotMsk > 0.001 ? halftone(px,res,uv.y,t,cv?10.5:7.,dotMsk) : 0.;
-  float gr = hash(px + fract(t * 7.) * 91.) - .5, a, da;
-  vec3 c, dc;
-  if (cv) {
-    highp vec3 fl = base * base * (1.18 + .24 * ss(-.22, .26, jut) * ss(.06, .38, fd) * (1. - .14 * ss(.76, .99, fd)) * (.45 + .55 * fc))
-      * (1. + .24 * hot * (.5 + .5 * fc)) * mix(.94, 1.18, cl(uIntensity));
-    fl /= (1. + .26 * fl);
-    c = cl3(sqrt(max(fl, vec3(0.))) + gr * .015);
-    dc = cl3(sqrt(max(fl * 1.72 + vec3(.048), vec3(0.))));
-    if (dPM > 1e-4) dc = mix(dc, cl3(dPT * 1.24 + .1), dPM * .74);
-    a = clamp(fd * .7 * mix(.78, 1.18, cl(uIntensity)) * uPresence, 0., .86);
-    da = clamp(dA * sqrt(a) * .74, 0., .7);
-  } else if (dk) {
-    vec3 fill = base * (1. + .28 * hot) * mix(.92, 1.24, uIntensity);
-    c = fill + gr * .024;
-    dc = min(fill * 1.6, 1.);
-    if (dPM > 1e-4) dc = mix(dc, cl3(dPT * 1.22 + .08), dPM);
-    a = clamp(fd * .56 * mix(.68, 1.24, cl(uIntensity)) * uPresence, 0., 1.);
-    da = clamp(dA * sqrt(a) * .78, 0., 1.);
-  } else {
-    float wP = uv.x * 3.1 + t * .48 + 1.3 * n;
-    float dW = clamp((.48 + .46 * eP) * (.58 + .42 * (.48 + .52 * ss(-.24, .26, jut))), 0., .94), ePr = uPre0.w;
-    vec3 pI = sm(evalInkLight(pP, wP), pP);
-    vec3 wB = sm(isP ? mix(DAY_COBALT, DAY_CERULEAN, .5 + .5 * sin(wP)) : evalInkLight(basePhase, wP), basePhase);
-    vec3 iR = mix(wB, pI, dW);
-    if (sA > 1e-4) iR = mix(iR, sm(mix(wB, evalInkLight(pP + sDy * 1.3, wP), .68), pP + sDy * 1.3), clamp(sA * .85, 0., .9));
-    else if (cW > 1e-4) iR = mix(iR, sm(mix(wB, evalInkLight(cPh, wP), .45), cPh), clamp(cW * .86, 0., .9));
-    c = cl3(mix(iR, mix(uHotAnchor, wB * .88, sW), hot * .24) + gr * .022);
-    dc = cl3(mix(wB * .86, pI * .92, clamp(.26 + dPM * .68, 0., .9)));
-    a = clamp(fd * .66 * mix(1.02, 1.62, cl(uIntensity)) * ePr, 0., .84);
-    da = clamp(dA * (.52 + .44 * sqrt(a)) * ePr, 0., .88);
-  }
-  highp float outAlpha=clamp(a+da*(1.-a),0.,1.);
-  highp vec3 premulRgb=clamp(c,0.,1.)*a*(1.-da)+clamp(dc,0.,1.)*da;
-  // 3-channel decorrelated triangular PDF dither to prevent 8-bit banding
-  if(outAlpha>.0006){
-    highp vec2 dp = gl_FragCoord.xy + fract(t * 1.7) * vec2(37., 19.);
-    highp vec3 d3=vec3(ign(dp)-ign(dp.yx+vec2(11.3,27.1)),ign(dp+vec2(17.1,31.7))-ign(dp.yx+vec2(43.9,7.3)),ign(dp+vec2(53.3,13.9))-ign(dp.yx+vec2(29.7,61.1)));
-    highp float dF=smoothstep(.0006,.008,outAlpha);
-    outAlpha = clamp(outAlpha + d3.x * (.85 / 255.) * dF, 0., 1.);
-    premulRgb=clamp(premulRgb+d3*(1.15/255.)*dF,vec3(0.),vec3(outAlpha));
-  }
-  outColor = clamp(vec4(premulRgb, outAlpha), 0., 1.);
+highp vec2 uv = gl_FragCoord.xy / max(uRes, vec2(1.));
+float reach = max(uReach, .01), stretch = uPre1.w, sU = max(uSurge, 0.);
+bool dk=uDark>.5,cv=dk&&uPre1.x>4.,isP=uSpecModes.w>.5;
+highp float y=uv.y/reach,yCut=y-.25*stretch;
+if (yCut > (cv ? 1.78 : 1.6) + .22 * sU) { outColor = vec4(0.); return; }
+highp float t = uTime;
+float fc = cv ? ss(.06, .52, uPresence) : 1.;
+highp float topFeather = 1. - ss((cv ? 1.08 : 1.15) + .14 * sU, (cv ? 1.72 : 1.58) + .22 * sU, yCut);
+if (cv) topFeather *= 1. - ss(.68, .99, uv.y);
+highp float wA = sin(uv.x * 5.2 - t * .68), wB = sin(uv.x * 8.6 + t * .46 + 1.4);
+highp float cu = .5 + .32 * wA + .18 * wB;
+highp float xD=(abs(uv.x-.5)-.33)/.14;
+highp float xE = cv
+? mix(.56, 1., ss(0., .16, uv.x) * (1. - ss(.84, 1., uv.x))) * (1. + .16 * exp(-xD*xD))
+: mix(.35, 1., ss(0., .3, uv.x) * (1. - ss(.7, 1., uv.x)));
+highp float jW = (wA * .65 + wB * .35) * .24;
+highp float hMin = max(y + stretch * (.36 * (-.2975 + jW) - .048125), 0.);
+highp float glowUpper = (cv
+? (.76 * exp(-hMin * hMin * 2.75) + .24 * exp(-hMin * 2.15)) * (.78 + .4 * cu) + exp(-uv.y * 4.5) * .18 * (1. - ss(.6, 1.3, y))
+: exp(-hMin * hMin * 4.) * (.76 + .42 * cu)) * xE;
+if (glowUpper * topFeather < 0.0008 && abs(uSurge) < 1e-4) { outColor = vec4(0.); return; }
+highp vec2 px = gl_FragCoord.xy / max(uDpr, .5), res = uRes / max(uDpr, .5), p = (px - res * .5) / max(res.y, 1.);
+highp vec2 q = p + .09 * vec2(fbm3(p * 2.0 + vec2(t * .16, 0.)), fbm3(p * 2.0 + vec2(3.1, -t * .13))) - .045;
+highp float jut = (fbm3(vec2(px.x / 220. + t * .18, t * .11)) - .5) * .68 + jW;
+highp float h = max(y + stretch * (.36 * jut + .11 * (fbm3(vec2(px.x / 90. - t * .21, t * .14 + 3.)) - .5)), 0.);
+highp float glow=cv?((.76*exp(-h*h*mix(2.75,3.45,fc))+.24*exp(-h*mix(2.25,2.15,fc)))*(.78+.4*cu)+exp(-uv.y*4.5)*.18*(.15+.85*fc)*(1.-ss(.6,1.3,y))*ss(.02,.25,uPre1.z+uPresence*.35))*xE:exp(-h*h*4.)*(.76+.42*cu)*xE;
+if (glow * topFeather < 0.0008 && abs(uSurge) < 1e-4) { outColor = vec4(0.); return; }
+highp float xQ=uv.x+.055*sin(uv.x*PI2),basePhase=cv ? xQ * .85 + t * .11 + .18 * fbm3(q * 1.45) : px.x / max(res.x, 1.) * .9 + t * .15 + .22 * fbm3(q * 1.5);
+float sW = uPre1.y, eP = uPre1.z, pP = 0., dPM = 0., dB = 0., sA = 0., sDy = 0., cW = 0., cPh = 0.;
+highp vec3 base=sm(evalBaseDark(basePhase),basePhase);
+highp float n = fbm(q * 3. + t * .16), fd = (1. - exp(-1.8 * glow * (.75 + .45 * n))) * INV_FIELD_NORM;
+if (!dk || eP > 1e-4 || abs(uSurge) > 1e-4) {
+pP = cv
+? xQ * (isP ? .78 : 1.05) - t * .11 + (isP ? .06 : 0.) + .31 * fbm3(q * 1.75 + vec2(t * .06, -t * .1)) + .24 * y + .1 * jut
+: uv.x * 1.18 - t * .18 + .28 * fbm3(q * 2.1 + vec2(0., t * .12)) + .14 * y;
+}
+vec3 dPT = vec3(0.);
+if (eP > 1e-4 || abs(uSurge) > 1e-4) {
+vec3 pC = sm(evalPrismDark(pP), pP);
+if (eP > 1e-4) {
+float ca = .62 + .38 * ss(-.24, .26, jut);
+if (cv) {
+highp vec3 pL = pC * pC, cL = base * base;
+float pm = ss(0., 1., eP), bL = lu(cL);
+float pu = .82 + .14 * ss(.25, .92, uPresence * .55 + eP * .45);
+float wM = cl((pL.r - max(pL.b, isP ? pL.g * .82 : 0.)) * 1.65);
+cL = mix(mix(cL, bL * vec3(1.14, .94, .66), wM * ss(.04, .52, pm)), mix(vec3(lu(pL)), pL, pu), pm);
+base = sqrt(max(cL, vec3(0.)));
+} else if (dk) {
+float wing = ss(.04, .34, fd) * (1. - .18 * ss(.76, .99, fd));
+base = mix(base, pC, cl(eP * 1.45)) * (.86 + .28 * wing * ca);
+}
+dPT = pC;
+dPM = clamp(eP * 1.25 * (.45 + .55 * ca), 0., .78);
+}
+if (uSurge > 1e-4) {
+float sp = cl(uSurge), xR = (uv.x - .5) * 2., dy = y - (uPre0.y - .15 * xR * xR + .06 * jut);
+float arc = (dy >= 0. ? exp(-dy * dy * 24.) : exp(-dy * dy * 5.2)) * uPre0.x * ss(0., .22, uv.x) * (1. - ss(.78, 1., uv.x));
+sA = arc; sDy = dy - sp * .35;
+vec3 sC = mix(sm(uSurgeLead, pP + .2), sm(evalPrismDark(pP + sDy * 1.3), pP + sDy * 1.3), .62);
+fd = cl(fd + arc * (cv ? .4 : .52));
+if (dk) base = cv ? lmix(base, min(sC * 1.12, 1.), clamp(arc * .68, 0., .78)) : mix(base, sC, clamp(arc * .78, 0., .85));
+dB += arc * .58;
+dPT = mix(dPT, sC, cl(arc * .85));
+dPM = max(dPM, clamp(arc * .82, 0., .85));
+} else if (uSurge < -1e-4) {
+float cp = cl(-uSurge), rx = abs(uv.x - .5), dr = (rx - uPre0.y) / .135, ds = y - uPre0.z;
+float ch = (exp(-dr * dr) + .32 * (1. - cp) * exp(-rx * rx * 18.)) * exp(-ds * ds * 13.5) * (1. - ss(1.05, 1.35, y)) * uPre0.x;
+cW = ch; cPh = uv.x * 1.5 + rx * 2. - cp * .35;
+vec3 cL = sm(uChimeLead, cPh), cC = mix(mix(cL, evalPrismDark(cPh), .22), cL, sW);
+fd = cl(fd + ch * .46);
+if (dk) base = cv ? lmix(base, min(cC * 1.08, 1.), clamp(ch * .78, 0., .86)) : mix(base, cC, clamp(ch * .82, 0., .88));
+dB += ch * .42;
+dPT = mix(dPT, cC, cl(ch * .8));
+dPM = max(dPM, clamp(ch * .75, 0., .82));
+}
+}
+float hot = .75 * ss(.65, 1., fd);
+fd *= topFeather; dB *= topFeather;
+float dotMsk = cl((cv
+? ss(.18, .44, fd) * (1. - ss(.74, .99, fd)) * (.88 * (.45 + .55 * fc)) * (.34 + .66 * ss(-.1, .24, -jut))
+: ss(.3, .55, fd) * (1. - ss(.7, .98, fd)) * .8 * ss(.12, .32, -jut)) + dB);
+float dA = dotMsk > 0.001 ? halftone(px,res,uv.y,t,cv?10.5:7.,dotMsk) : 0.;
+float gr = hash(px + fract(t * 7.) * 91.) - .5, a, da;
+vec3 c, dc;
+if (cv) {
+highp vec3 fl = base * base * (1.18 + .24 * ss(-.22, .26, jut) * ss(.06, .38, fd) * (1. - .14 * ss(.76, .99, fd)) * (.45 + .55 * fc))
+* (1. + .24 * hot * (.5 + .5 * fc)) * mix(.94, 1.18, cl(uIntensity));
+fl /= (1. + .26 * fl);
+c = cl3(sqrt(max(fl, vec3(0.))) + gr * .015);
+dc = cl3(sqrt(max(fl * 1.72 + vec3(.048), vec3(0.))));
+if (dPM > 1e-4) dc = mix(dc, cl3(dPT * 1.24 + .1), dPM * .74);
+a = clamp(fd * .7 * mix(.78, 1.18, cl(uIntensity)) * uPresence, 0., .86);
+da = clamp(dA * sqrt(a) * .74, 0., .7);
+} else if (dk) {
+vec3 fill = base * (1. + .28 * hot) * mix(.92, 1.24, uIntensity);
+c = fill + gr * .024;
+dc = min(fill * 1.6, 1.);
+if (dPM > 1e-4) dc = mix(dc, cl3(dPT * 1.22 + .08), dPM);
+a = clamp(fd * .56 * mix(.68, 1.24, cl(uIntensity)) * uPresence, 0., 1.);
+da = clamp(dA * sqrt(a) * .78, 0., 1.);
+} else {
+float wP = uv.x * 3.1 + t * .48 + 1.3 * n;
+float dW = clamp((.48 + .46 * eP) * (.58 + .42 * (.48 + .52 * ss(-.24, .26, jut))), 0., .94), ePr = uPre0.w;
+vec3 pI = sm(evalInkLight(pP, wP), pP);
+vec3 wB = sm(isP ? mix(DAY_COBALT, DAY_CERULEAN, .5 + .5 * sin(wP)) : evalInkLight(basePhase, wP), basePhase);
+vec3 iR = mix(wB, pI, dW);
+if (sA > 1e-4) iR = mix(iR, sm(mix(wB, evalInkLight(pP + sDy * 1.3, wP), .68), pP + sDy * 1.3), clamp(sA * .85, 0., .9));
+else if (cW > 1e-4) iR = mix(iR, sm(mix(wB, evalInkLight(cPh, wP), .45), cPh), clamp(cW * .86, 0., .9));
+c = cl3(mix(iR, mix(uHotAnchor, wB * .88, sW), hot * .24) + gr * .022);
+dc = cl3(mix(wB * .86, pI * .92, clamp(.26 + dPM * .68, 0., .9)));
+a = clamp(fd * .66 * mix(1.02, 1.62, cl(uIntensity)) * ePr, 0., .84);
+da = clamp(dA * (.52 + .44 * sqrt(a)) * ePr, 0., .88);
+}
+highp float outAlpha=clamp(a+da*(1.-a),0.,1.);
+highp vec3 premulRgb=clamp(c,0.,1.)*a*(1.-da)+clamp(dc,0.,1.)*da;
+if(outAlpha>.0006){
+highp vec2 dp = gl_FragCoord.xy + fract(t * 1.7) * vec2(37., 19.);
+highp vec3 d3=vec3(ign(dp)-ign(dp.yx+vec2(11.3,27.1)),ign(dp+vec2(17.1,31.7))-ign(dp.yx+vec2(43.9,7.3)),ign(dp+vec2(53.3,13.9))-ign(dp.yx+vec2(29.7,61.1)));
+highp float dF=smoothstep(.0006,.008,outAlpha);
+outAlpha = clamp(outAlpha + d3.x * (.85 / 255.) * dF, 0., 1.);
+premulRgb=clamp(premulRgb+d3*(1.15/255.)*dF,vec3(0.),vec3(outAlpha));
+}
+outColor = clamp(vec4(premulRgb, outAlpha), 0., 1.);
 }`;
   const GLOW_FRAG_SHADER = HORIZON_FRAGMENT_SHADER;
   let U;
@@ -1809,17 +1800,16 @@ void main() {
   const _HG3 = 'baseA,baseB,prismA,prismB,lightA,lightB,surgeLead,chimeLead,hotAnchor,semA,semB'.split(',');
   const _uCap = (k) => 'u' + k[0].toUpperCase() + k.slice(1);
   let _wp = null, _convMode = false;
-  const _c01 = (v) => M.max(0, M.min(1, v));
   const _n3 = (v) => {
-    const a = Array.isArray(v) ? v : typeof v === 'string' && (v = v.trim()) ? (parseCssColorToRgb(v) || v.split(',').map(Number)) : 0;
-    if (!a || a.length < 3 || !a.every(Number.isFinite)) return 0;
+    const a = isA(v) ? v : typeof v === 'string' && (v = v.trim()) ? (parseCssColorToRgb(v) || v.split(',').map(Number)) : 0;
+    if (!a || a.length < 3 || !a.every(isFin)) return 0;
     const k = a[0] > 1 || a[1] > 1 || a[2] > 1 ? 1 / 255 : 1;
     return [_c01(a[0] * k), _c01(a[1] * k), _c01(a[2] * k)];
   };
   const _wpN = (r) => {
     if (!r) return null;
     if (r.mono) return { m: 1 };
-    const c = (Array.isArray(r) ? r : r.colors || []).map(_n3).filter(Boolean);
+    const c = (isA(r) ? r : r.colors || []).map(_n3).filter(Boolean);
     while (c.length && c.length < 4) c.push(c[c.length - 1]);
     return c.length ? { c } : null;
   };
@@ -1828,7 +1818,7 @@ void main() {
     const wp = _wpN(cp0) || _wp, isConv = convMode !== U ? !!convMode : _convMode;
     const sp = surge > 1e-4 ? _c01(surge) : 0, cp = surge < -1e-4 ? _c01(-surge) : 0;
     const p1m = sp > 0 ? M.pow(1 - sp, 1.45) : cp > 0 ? M.pow(1 - cp, 1.35) : 1;
-    const sc = wp?.m ? 5 : M.max(0, M.min(6, M.round(Number(spectrumCode) || 0))), semId = M.floor((Number(semanticCode) || 0) + .001);
+    const sc = wp?.m ? 5 : clamp(M.round(Number(spectrumCode) || 0), 0, 6), semId = M.floor((Number(semanticCode) || 0) + .001);
     const bd = _H_BASE_D[sc] || _H_BASE_D[0], pd = _H_PRISM_D[sc] || _H_PRISM_D[0], ld = _H_LIGHT[sc] || _H_LIGHT[0];
     const semPair = (dark ? _H_SEM_D : _H_SEM_L)[semId < 1.5 ? 1 : semId < 2.5 ? 2 : 3];
     const hu = {
@@ -1840,7 +1830,7 @@ void main() {
       semA: semPair[0], semB: semPair[1],
     };
     if (wp?.c) {
-      const [a, b, c, d] = wp.c, mul = (v, k) => v.map((x) => M.min(1, x * k)), mw = (v, w) => v.map((x) => x + (1 - x) * w);
+      const cs = wp.c, a = cs[0], b = cs[1], c = cs[2], d = cs[3], mul = (v, k) => v.map((x) => M.min(1, x * k)), mw = (v, w) => v.map((x) => x + (1 - x) * w);
       const lk = a[0] * .2126 + a[1] * .7152 + a[2] * .0722 > .76 ? .76 : 1;
       hu.pre1[2] = M.max(prism, .36);
       hu.modes = [1, 1, 4, 0]; hu.baseA = mul(a, .86); hu.baseB = mul(b, .92); hu.prismA = c; hu.prismB = d;
@@ -1875,9 +1865,9 @@ void main() {
         u1(u.uSpeed, speed); u1(u.uSpectrum, spectrumCode); u1(u.uSemantic, semanticCode);
         u4(u.uPre0, hu.pre0); u4(u.uPre1, hu.pre1); u4(u.uSpecModes, hu.modes);
         for (const k of _HG3) u3(u[_uCap(k)], hu[k]);
-        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        glClearDraw(gl);
       },
-      dispose(keep) { free(); if (!keep) try { gl.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {} },
+      dispose(keep) { glDispose(gl, free, keep); },
     };
   }
   const _T2D_LA = [217, 119, 6, -37, -36, 3];
@@ -2009,7 +1999,7 @@ void main() {
   function parseAmbientScale(raw) {
     if (raw == null || raw === '') return 1;
     const n = Number(raw);
-    return !Number.isFinite(n) ? 1 : n <= 0 ? 0 : M.max(0, M.min(1, n > 1 ? n / 100 : n));
+    return !isFin(n) ? 1 : _c01(n > 1 ? n / 100 : n);
   }
 
   function mountBrandHorizonGlow(canvas, opts = {}) {

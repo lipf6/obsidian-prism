@@ -517,7 +517,7 @@ test('pulse-vial-bridge & static skins sync wallpaper prism vars, 3-layer .pv-se
   sr.appendChild(pct);
   sr.appendChild(card);
 
-  const host = makeEl('div', { id: 'ag-pulse-status-bar', 'data-ag-pulse-bar': 'true', 'data-scope': 'main' });
+  const host = makeEl('div', { id: 'ag-prism-pulse-bar', 'data-ag-prism-pulse-bar': 'true', 'data-scope': 'main' });
   host.shadowRoot = sr;
 
   const docEl = {
@@ -569,8 +569,8 @@ test('pulse-vial-bridge & static skins sync wallpaper prism vars, 3-layer .pv-se
     defaultView: win,
     createElement: (tag) => makeEl(tag),
     getElementById: (id) => (id === host.id ? host : null),
-    querySelector: (sel) => (sel.includes('ag-pulse') ? host : null),
-    querySelectorAll: (sel) => (sel.includes('ag-pulse') ? [host] : []),
+    querySelector: (sel) => (sel.includes('ag-prism-pulse') ? host : null),
+    querySelectorAll: (sel) => (sel.includes('ag-prism-pulse') ? [host] : []),
     addEventListener() {},
     removeEventListener() {},
   };

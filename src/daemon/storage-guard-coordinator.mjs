@@ -403,6 +403,8 @@ export async function checkStorageGuardAndNotify(upd, _testOverrides = null) {
     fr: 'Fermer',
     de: 'Schließen',
     tr: 'Kapat',
+    vi: 'Đóng',
+    'pt-BR': 'Fechar',
   };
   const pressureLevel = Number(health.memoryPressureLevel || 0) || 0;
   const gomemlimitCurrent = typeof health.gomemlimitCurrent === 'string' ? health.gomemlimitCurrent : '';

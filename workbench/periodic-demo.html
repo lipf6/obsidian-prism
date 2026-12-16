@@ -917,11 +917,6 @@
         { label: 'Gemini 4 Neon (High)', value: 'gemini-4-neon-high', modelId: 'gemini-4-neon-high' },
         { label: 'Gemini 4 Neon Extra', value: 'gemini-4-neon-xhigh', modelId: 'gemini-4-neon-xhigh' },
 
-        /* 18 Ar · Argon (3 tiers — allowed Orchestrator planner) */
-        { label: 'Gemini 4 Argon (Low)', value: 'gemini-4-argon-low', modelId: 'gemini-4-argon-low' },
-        { label: 'Gemini 4 Argon (Medium)', value: 'gemini-4-argon-medium', modelId: 'gemini-4-argon-medium' },
-        { label: 'Gemini 4 Argon (High)', value: 'gemini-4-argon-high', modelId: 'gemini-4-argon-high' },
-
         /* 5 Non-Element Host Models -> Right 2x3 Aux Macro Pad (#0 Orchestrator Latching Switch) */
         { label: 'Orchestrator', value: 'orchestrator', modelId: 'antigravity-orchestrator' },
         { label: 'Gemini 3.8 Flash (Low)', value: 'gemini-3.8-flash-low', modelId: 'gemini-3.8-flash-low' },
@@ -937,13 +932,12 @@
         { label: 'GPT-OSS 120B (High)', value: 'gpt-oss-120b-high', modelId: 'gpt-oss-120b-high' }
       ];
 
-      /* Authentic Host orchestratorPlanners Whitelist (10Ne, 6C, 18Ar, Claude Opus 5.5 ONLY) */
+      /* Authentic Host orchestratorPlanners Whitelist (10Ne, 6C, Claude Opus 5.5) */
       var MOCK_ORCH_PLANNERS = MOCK_OPTIONS.filter(function (opt) {
         var id = opt.modelId || '';
         return (
           id.indexOf('gemini-4-neon-') === 0 ||
           id.indexOf('gemini-4-carbon-') === 0 ||
-          id.indexOf('gemini-4-argon-') === 0 ||
           id.indexOf('claude-opus-') === 0
         );
       });
@@ -1385,7 +1379,6 @@
         carbonHighOption,
         findOptionByModelIdPrefix('gemini-4-hydrogen-high'),
         findOptionByModelIdPrefix('gemini-4-neon-high'),
-        findOptionByModelIdPrefix('gemini-4-argon-high'),
         orchestratorOption,
         flashOption,
         claudeOption,

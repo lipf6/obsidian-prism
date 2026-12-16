@@ -22,8 +22,8 @@ const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 const motionEngine = require(path.join(ROOT, 'motion-engine.js'));
 const pulseVialBridge = require(path.join(ROOT, 'pulse-vial-bridge.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -101,20 +101,36 @@ function createFakeDom(initialHtmlAttrs = {}) {
         for (const fn of [...(listeners.get(ev.type) || [])]) fn(ev);
         return true;
       },
+      click() {
+        return el.dispatchEvent({ type: 'click', target: el, stopPropagation() {}, preventDefault() {} });
+      },
       querySelectorAll(sel) {
         const parts = String(sel || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const matchOne = (ch, p) => {
+          if (p.startsWith('#')) return ch.id === p.slice(1);
+          let rest = p;
+          let matched = false;
+          const tm = rest.match(/^[a-zA-Z0-9-]+/);
+          if (tm) {
+            if (ch.tagName !== tm[0].toUpperCase()) return false;
+            rest = rest.slice(tm[0].length);
+            matched = true;
+          }
+          const cls = String(ch.className || '').split(/\s+/).filter(Boolean);
+          for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+            if (!cls.includes(m[1])) return false;
+            matched = true;
+          }
+          for (const m of rest.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)) {
+            if (!(m[2] !== undefined ? ch.getAttribute(m[1]) === m[2] : ch.hasAttribute(m[1]))) return false;
+            matched = true;
+          }
+          return matched;
+        };
         const out = [];
         const walk = (n) => {
           for (const ch of n.children || []) {
-            const hit = parts.some((p) => {
-              if (p.startsWith('#')) return ch.id === p.slice(1);
-              if (p.startsWith('[') && p.endsWith(']')) {
-                const m = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(p);
-                return Boolean(m && (m[2] !== undefined ? ch.getAttribute(m[1]) === m[2] : ch.hasAttribute(m[1])));
-              }
-              return false;
-            });
-            if (hit) out.push(ch);
+            if (parts.some((p) => matchOne(ch, p))) out.push(ch);
             walk(ch);
           }
         };
@@ -393,13 +409,13 @@ test('Issue #101 in-page ignoreReducedMotion honors motionLevel="off" top priori
   }
 });
 
-test('9-locale i18n-ext-beta4 completeness: 0 CJK leakage in non-CJK locales, 0 yue, 0 forbidden terms', () => {
+test('11-locale i18n-ext-beta4 completeness: 0 CJK leakage in non-CJK locales, 0 yue, 0 forbidden terms', () => {
   assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9_LOCALES);
   const keys = Object.keys(i18nExt.TABLE);
   assert.ok(keys.length >= 16);
 
   for (const k of keys) {
-    assert.equal(i18nExt.TABLE[k].length, 9, `Key ${k} must have exactly 9 locale entries`);
+    assert.equal(i18nExt.TABLE[k].length, 11, `Key ${k} must have exactly 11 locale entries`);
   }
 
   for (const loc of CANONICAL_9_LOCALES) {
@@ -414,12 +430,14 @@ test('9-locale i18n-ext-beta4 completeness: 0 CJK leakage in non-CJK locales, 0 
   }
   assert.equal(i18nExt.normalizeLocale('yue'), 'zh-CN');
   assert.equal(i18nExt.normalizeLocale('tr-TR'), 'tr');
+  assert.equal(i18nExt.normalizeLocale('vi-VN'), 'vi');
+  assert.equal(i18nExt.normalizeLocale('pt-BR'), 'pt-BR');
 });
 
-test('Settings panel beta.4 extension mounts ignoreReducedMotion, chatFont & codeFont custom controls with opt-in local font probe and live persistence', async () => {
-  const { doc } = createSettingsMiniDom();
+test('Settings extension & Dock Appearance mount ignoreReducedMotion, chatFont & codeFont custom controls with opt-in local font probe and live persistence', async () => {
+  const { doc, body } = createFakeDom();
   const state = {
-    ...settingsPanel.getDefaultSettingsPatch(),
+    ...cdp.DEFAULT_CONFIG,
     language: 'zh-CN',
     ignoreReducedMotion: false,
     chatFont: 'default',
@@ -456,17 +474,35 @@ test('Settings panel beta.4 extension mounts ignoreReducedMotion, chatFont & cod
   globalThis.__agPrismApplyIgnoreReducedMotion = fakeWin.__agPrismApplyIgnoreReducedMotion;
 
   try {
+    // Build lightweight host container matching settings-ext-beta4 group hooks + verify Ch20 dock-tab-appearance controls
+    const appSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8');
+    assert.ok(appSrc.includes('ignoreReducedMotion') && appSrc.includes('chatFontCustom') && appSrc.includes('codeFontCustom'));
+
+    const sec = doc.createElement('section');
+    sec.id = 'ag-cs-settings-sec';
+    sec.setAttribute('data-body-built', '1');
+    const grpInter = doc.createElement('div');
+    grpInter.className = 'ag-cs-settings-group';
+    grpInter.setAttribute('data-ag-cs-group', 'interaction');
+    const motionRow = doc.createElement('div');
+    motionRow.setAttribute('data-ag-cs-row', 'motionLevel');
+    const codeRow = doc.createElement('div');
+    codeRow.setAttribute('data-ag-cs-row', 'codeFont');
+    const codeSeg = doc.createElement('div');
+    codeSeg.className = 'ag-cs-seg-group';
+    codeRow.appendChild(codeSeg);
+    grpInter.appendChild(motionRow);
+    grpInter.appendChild(codeRow);
+    sec.appendChild(grpInter);
+    body.appendChild(sec);
+
     const syncPanel = () => {
-      settingsPanel.mountOrSyncSettingsSection({
-        version: cdp.PLUGIN_VERSION,
-        lazyFold: false,
-        getLang: () => state.language,
-        uiText: (l) => i18nLocales.getUiStrings(l),
-        isZh: () => state.language === 'zh-CN' || state.language === 'zh-TW',
-        i18nCore,
-        formatSettingsSummary: () => 'summary',
-        resolveSettingRowActiveValue: (k) => state[k],
-        isSettingButtonMatch: (k, valJson, cur) => JSON.stringify(cur) === valJson,
+      settingsExt.sync(sec, {
+        doc,
+        win: fakeWin,
+        lang: state.language,
+        ui: i18nLocales.getUiStrings(state.language),
+        effVal: (k) => state[k],
         saveSetting: (k, v) => {
           state[k] = v;
           savedCalls.push([k, v]);
@@ -475,23 +511,18 @@ test('Settings panel beta.4 extension mounts ignoreReducedMotion, chatFont & cod
           Object.assign(state, patch);
           savedCalls.push(['batch', { ...patch }]);
         },
-        getThoughtTranslateMode: () => 'off',
-        handledGroupClicks: new WeakSet(),
-        runSettingsGroupGlide: () => {},
         runGuardedMut: (fn) => fn(),
       });
     };
 
     syncPanel();
-    const sec = doc.getElementById('ag-cs-settings-sec');
-    assert.ok(sec, 'Settings section must mount');
     // Must NEVER auto-probe local fonts on panel mount
     assert.equal(localFontCalls, 0, 'Must never call queryLocalFonts() automatically on mount');
 
     // 1) ignoreReducedMotion row exists and toggles live + persists
     const rmRow = sec.querySelector('[data-ag-cs-row="ignoreReducedMotion"]');
     assert.ok(rmRow, 'ignoreReducedMotion row must mount in motion group');
-    const rmOnBtn = rmRow.querySelector('button[data-ag-cs-ext-role="on"]');
+    const rmOnBtn = rmRow.querySelector('[data-ag-cs-ext-role="on"]');
     assert.ok(rmOnBtn);
     rmOnBtn.click();
     assert.equal(state.ignoreReducedMotion, true);
@@ -500,37 +531,36 @@ test('Settings panel beta.4 extension mounts ignoreReducedMotion, chatFont & cod
     // 2) chatFont select + custom input + opt-in local font button + reset
     const chatRow = sec.querySelector('[data-ag-cs-row="chatFont"]');
     assert.ok(chatRow, 'chatFont row must mount in typography/interaction group');
-    const chatSel = chatRow.querySelector('select[data-ag-cs-ext-select="chatFont"]');
+    const chatSel = chatRow.querySelector('[data-ag-cs-ext-select="chatFont"]');
     assert.ok(chatSel);
     chatSel.value = 'custom';
     chatSel.dispatchEvent({ type: 'change' });
     assert.equal(state.chatFont, 'custom');
 
-    const chatLoadBtn = chatRow.querySelector('button[data-ag-cs-ext-action="load-local-fonts"]');
+    const chatLoadBtn = chatRow.querySelector('[data-ag-cs-ext-action="load-local-fonts"]');
     assert.ok(chatLoadBtn);
     chatLoadBtn.click();
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(localFontCalls, 1, 'queryLocalFonts() must trigger only when user clicks load button');
 
-    const chatInp = chatRow.querySelector('input[data-ag-cs-ext-input="chatFontCustom"]');
+    const chatInp = chatRow.querySelector('[data-ag-cs-ext-input="chatFontCustom"]');
     chatInp.value = 'LXGW WenKai';
     chatInp.dispatchEvent({ type: 'change' });
     assert.equal(state.chatFontCustom, 'LXGW WenKai');
     assert.ok(doc.getElementById(fontCustomizer.STYLE_ID)?.textContent.includes('"LXGW WenKai"'));
 
-    const chatResetBtn = chatRow.querySelector('button[data-ag-cs-ext-action="reset-chat-font"]');
+    const chatResetBtn = chatRow.querySelector('[data-ag-cs-ext-action="reset-chat-font"]');
     chatResetBtn.click();
     assert.equal(state.chatFont, 'default');
     assert.equal(state.chatFontCustom, '');
 
     // 3) codeFont custom button + custom input + reset
-    const codeRow = sec.querySelector('[data-ag-cs-row="codeFont"]');
-    const codeCustomBtn = codeRow.querySelector('button[data-ag-cs-code-custom="1"]');
+    const codeCustomBtn = codeRow.querySelector('[data-ag-cs-code-custom="1"]');
     assert.ok(codeCustomBtn, 'codeFont row must have Custom button appended');
     codeCustomBtn.click();
     assert.equal(state.codeFont, 'custom');
 
-    const codeInp = codeRow.querySelector('input[data-ag-cs-ext-input="codeFontCustom"]');
+    const codeInp = codeRow.querySelector('[data-ag-cs-ext-input="codeFontCustom"]');
     codeInp.value = 'Maple Mono';
     codeInp.dispatchEvent({ type: 'change' });
     assert.equal(state.codeFontCustom, 'Maple Mono');
@@ -573,8 +603,8 @@ test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown
   assert.ok(ch1AutoBytes < 450000, `Ch1 auto (${ch1AutoBytes} B) must stay < 450,000 B`);
   const ch9Expr = cdp.buildSettingsChannelExpression(null, { noDiskCache: true });
   const ch9Bytes = Buffer.byteLength(ch9Expr, 'utf8');
-  assert.ok(ch9Bytes < 512000, `Ch9 settings (${ch9Bytes} B) must stay < 512,000 B`);
-  assert.ok(ch9Expr.includes('__agPrismI18nExtBeta4') && ch9Expr.includes('__agPrismSettingsExtBeta4'));
+  assert.ok(ch9Bytes > 0 && ch9Bytes < 8192, `Ch9 settings bridge (${ch9Bytes} B) must stay < 8,192 B`);
+  assert.ok(ch9Expr.includes('ag-cs-settings-sec') && ch9Expr.includes('__agPrismSettingsPanel'));
 
   const refreshExpr = cdp.buildConfigRefreshExpression({
     ignoreReducedMotion: true,

@@ -1,5 +1,6 @@
 // Obsidian Prism 行内 Diff 敏感路径过滤、URI 解析与安全 Unified Diff 解析器（Tier 1）
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { isBlockedUncPath } from '../../vendor/omni-viewer/omni-server.mjs';
 
@@ -52,6 +53,30 @@ export function hasBlockedInlineDiffUnc(rawInput) {
     )
   ) {
     return true;
+  }
+  return false;
+}
+
+export function isWindowsShortNameSegment(seg) {
+  const idx = seg.lastIndexOf('~');
+  if (idx < 0 || idx === seg.length - 1) return false;
+  for (let i = idx + 1; i < seg.length; i += 1) {
+    const code = seg.charCodeAt(i);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
+export function hasWindowsShortNameSegment(candidatePath) {
+  const s = String(candidatePath || '');
+  if (process.platform !== 'win32' && !/^\/?[a-zA-Z]:[\\/]/.test(s)) {
+    return false;
+  }
+  const segs = s.replace(/\\/g, '/').toLowerCase().split('/');
+  for (let i = 0; i < segs.length; i += 1) {
+    if (segs[i] && isWindowsShortNameSegment(segs[i])) {
+      return true;
+    }
   }
   return false;
 }
@@ -269,8 +294,31 @@ export function resolveInlineDiffCandidatePath(rawUri) {
     if (candidatePath.slice(2).includes(':')) {
       return { ok: false, error: 'invalid_uri' };
     }
-  } else if (!candidatePath.startsWith('/')) {
-    return { ok: false, error: 'invalid_uri' };
+  } else {
+    if (hasWindowsShortNameSegment(candidatePath)) {
+      return { ok: false, error: 'blocked_sensitive' };
+    }
+    if (!candidatePath.startsWith('/')) {
+      return { ok: false, error: 'invalid_uri' };
+    }
+  }
+  let skipShortCheck = false;
+  if (process.platform === 'win32' && hasWindowsShortNameSegment(candidatePath)) {
+    try {
+      const tmp = path.resolve(os.tmpdir()).replace(/[\\/]+$/, '');
+      const resolved = path.resolve(candidatePath);
+      if (
+        tmp &&
+        hasWindowsShortNameSegment(tmp) &&
+        (resolved.toLowerCase() === tmp.toLowerCase() ||
+          resolved.toLowerCase().startsWith(tmp.toLowerCase() + path.sep))
+      ) {
+        skipShortCheck = !hasWindowsShortNameSegment(resolved.slice(tmp.length));
+      }
+    } catch {}
+  }
+  if (!skipShortCheck && hasWindowsShortNameSegment(candidatePath)) {
+    return { ok: false, error: 'blocked_sensitive' };
   }
   return { ok: true, candidatePath };
 }

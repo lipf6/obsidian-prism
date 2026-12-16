@@ -17,13 +17,14 @@ const {
 const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
 const { minifySingleSource } = require('../compiler/js-string-pool.cjs');
 const { packTextJsExpr } = require('../compiler/js-serializer.cjs');
+const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
 const {
   CHANNEL_OMNI_SIDEBAR_HOST_GUARD,
   CHANNEL_MAIN_FRAME_HOST_GUARD,
 } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 
-const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
+const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   let s = String(raw || '').trim();
   if (!s || s.toLowerCase() === 'auto') {
@@ -38,6 +39,8 @@ function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   if (lo.startsWith('fr')) return 'fr';
   if (lo.startsWith('de')) return 'de';
   if (lo.startsWith('tr') || lo === 'turkish' || lo === 'türkçe') return 'tr';
+  if (lo.startsWith('vi') || lo === 'vietnamese' || lo === 'tiếng việt' || lo === 'tieng viet') return 'vi';
+  if (lo === 'pt' || lo.startsWith('pt-') || lo === 'portuguese' || lo === 'português' || lo === 'portugues') return 'pt-BR';
   if (lo.startsWith('en')) return 'en';
   return SIDEBAR_LOCALES_9.has(s) ? s : 'en';
 }
@@ -52,11 +55,20 @@ function isSafeV2SidebarClientSource(src) {
 
 function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleCache, detectSystemUiLocale }) {
   function readCompiledOmniClient(opts = null) {
+    const urlPathPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-url-path.js');
+    const auxOverlayPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-aux-overlay.js');
+    const polishPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-artifact-polish.js');
     const omniPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-client.js');
     if (!fs.existsSync(omniPath)) {
       return { minCode: '', codeHash: '' };
     }
-    const sig = getFileSig(omniPath);
+    const fileEntries = [
+      ...(fs.existsSync(urlPathPath) ? [{ rel: 'vendor/omni-viewer/omni-url-path.js', fullPath: urlPathPath }] : []),
+      ...(fs.existsSync(auxOverlayPath) ? [{ rel: 'vendor/omni-viewer/omni-aux-overlay.js', fullPath: auxOverlayPath }] : []),
+      ...(fs.existsSync(polishPath) ? [{ rel: 'vendor/omni-viewer/omni-artifact-polish.js', fullPath: polishPath }] : []),
+      { rel: 'vendor/omni-viewer/omni-client.js', fullPath: omniPath },
+    ];
+    const sig = fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|');
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('omni');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -65,10 +77,11 @@ function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleC
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'omni',
       sig,
-      fileEntries: [{ rel: 'vendor/omni-viewer/omni-client.js', fullPath: omniPath }],
+      fileEntries,
       opts,
       compileFn: () => {
-        const minCode = minifySingleSource(fs.readFileSync(omniPath, 'utf8'), { allowMemberProps: false });
+        const rawCombined = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
+        const minCode = minifySingleSource(rawCombined, { allowMemberProps: true });
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
       },
@@ -230,7 +243,10 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
       const kStr = keys.join(',');
       const lang = targetLang && dict[targetLang] ? targetLang : 'en';
       const langVals = keys.map((k) => dict[lang][k]);
-      const packed = packTextJsExpr(JSON.stringify([kStr, langVals]));
+      const langJson = serializeJsonForEval([kStr, langVals]);
+      const ptExpr = packTextJsExpr(langJson) || serializeJsonForEval(langJson);
+      const b91Expr = packDeflateBase91Expr(langJson, { lzThreshold: 1, sharedGlobal: false });
+      const packed = b91Expr && Buffer.byteLength(b91Expr, 'utf8') < Buffer.byteLength(ptExpr, 'utf8') ? b91Expr : ptExpr;
       return `window.__agPrismSidebarI18n=(()=>{const[k,v]=JSON.parse(${packed});return{l:${serializeJsonForEval(lang)},k,v};})();`;
     } catch {
       return '';
@@ -266,7 +282,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
           return { minCode: '', codeHash: '' };
         }
         const i18nPrefix = buildSidebarI18nPrefix(i18nPath, targetLang);
-        const minClient = minifySingleSource(rawText, { allowMemberProps: false });
+        const minClient = minifySingleSource(rawText, { allowMemberProps: true });
         const minCode = i18nPrefix ? `${i18nPrefix}${minClient}` : minClient;
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
@@ -448,7 +464,19 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     if (!fs.existsSync(clientPath)) {
       return { sig: '', minCode: '', codeHash: '' };
     }
-    const sig = getFileSig(clientPath);
+    const candidates = [
+      'src/runtime/host-ls-bridge.js',
+      'src/runtime/annotation-basket.js',
+      'vendor/inline-diff/inline-diff-i18n.js',
+      'vendor/inline-diff/inline-diff-styles.js',
+      'vendor/inline-diff/inline-diff-syntax.js',
+      'vendor/inline-diff/inline-diff-renderer.js',
+      'vendor/inline-diff/inline-diff-client.js',
+    ];
+    const fileEntries = candidates
+      .map((rel) => ({ rel, fullPath: path.join(rootDir, ...rel.split('/')) }))
+      .filter((e) => fs.existsSync(e.fullPath));
+    const sig = fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|');
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('inlineDiff');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -457,10 +485,11 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'inlineDiff',
       sig,
-      fileEntries: [{ rel: 'vendor/inline-diff/inline-diff-client.js', fullPath: clientPath }],
+      fileEntries,
       opts,
       compileFn: () => {
-        const minCode = minifySingleSource(fs.readFileSync(clientPath, 'utf8'), { allowMemberProps: false });
+        const rawCombined = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
+        const minCode = minifySingleSource(rawCombined, { allowMemberProps: true });
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
       },
@@ -518,6 +547,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       try { delete globalThis.__agPrismInlineDiff; } catch {}
       try { delete window.__agPrismInlineDiffFactory; } catch {}
       try { delete globalThis.__agPrismInlineDiffFactory; } catch {}
+      try { delete window.__agPrismInlineDiffI18n; } catch {}
+      try { delete window.__agPrismInlineDiffCss; } catch {}
+      try { delete window.__agPrismInlineDiffSyntax; } catch {}
+      try { delete window.__agPrismInlineDiffRenderer; } catch {}
       try { delete window.__agPrismInlineDiffResolve; } catch {}
     };
     const getLiveCfg = () => {
@@ -591,6 +624,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 }
 
 module.exports = {
+  normalizeCanonicalLocale: normalizeSidebarLocale9,
   isSafeV2SidebarClientSource,
   createCoreChannelBuilders,
 };

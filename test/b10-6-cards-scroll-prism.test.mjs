@@ -206,3 +206,168 @@ test('B10-6: ui-runtime wires all composer-top cards (skipping inline-permission
   // Anti-double-prism guard stays intact for nested inline-permission-card inside takeover-frame
   assert.match(src, /if\s*\(q\[K_PE\]\s*&&\s*cl\(q\[K_PE\],\s*`\$\{_ts\(T_TK\)\},\.agy-takeover-frame`\)\)\s*\{\s*if\s*\(ha\(q,\s*A_TC\)\)\s*ra\(q,\s*A_TC\);\s*continue;\s*\}/);
 });
+
+test('Issue #419: ui-runtime syncQueuedPrismBoxes marks only bottom .agy-scroll-bottom and skips/cleans top-4 Scroll to Top', () => {
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+
+  const makeNode = (tag, attrs = {}) => {
+    const attrMap = new Map();
+    const styleMap = new Map();
+    const clSet = new Set();
+    const syncCls = (s) => { clSet.clear(); for (const c of String(s || '').split(/\s+/).filter(Boolean)) clSet.add(c); };
+    const node = {
+      nodeType: 1,
+      tagName: String(tag).toUpperCase(),
+      parentNode: null,
+      parentElement: null,
+      children: [],
+      childNodes: [],
+      isConnected: true,
+      _text: '',
+      style: {
+        setProperty(k, v) { styleMap.set(k, String(v)); },
+        getPropertyValue(k) { return styleMap.get(k) || ''; },
+        removeProperty(k) { styleMap.delete(k); },
+      },
+      classList: {
+        contains: (c) => clSet.has(c),
+        add: (...cs) => { for (const c of cs) if (c) clSet.add(c); attrMap.set('class', [...clSet].join(' ')); },
+        remove: (...cs) => { for (const c of cs) clSet.delete(c); attrMap.set('class', [...clSet].join(' ')); },
+      },
+      get className() { return attrMap.get('class') || ''; },
+      set className(v) { const s = String(v || ''); if (s) attrMap.set('class', s); else attrMap.delete('class'); syncCls(s); },
+      get id() { return attrMap.get('id') || ''; },
+      set id(v) { attrMap.set('id', String(v || '')); },
+      get textContent() { return this.childNodes.length ? this.childNodes.map((c) => (c.nodeType === 3 ? c.data : c.textContent)).join('') : this._text; },
+      set textContent(v) { this.children = []; this.childNodes = []; this._text = String(v ?? ''); },
+      get firstChild() { return this.childNodes[0] || null; },
+      get firstElementChild() { return this.children[0] || null; },
+      getAttribute: (k) => (attrMap.has(k) ? attrMap.get(k) : null),
+      setAttribute: (k, v) => { const s = String(v); attrMap.set(k, s); if (k === 'class') syncCls(s); },
+      hasAttribute: (k) => attrMap.has(k),
+      removeAttribute: (k) => { attrMap.delete(k); if (k === 'class') clSet.clear(); },
+      appendChild(ch) {
+        if (!ch) return ch;
+        if (ch.parentNode) ch.parentNode.removeChild(ch);
+        ch.parentNode = this; ch.parentElement = this;
+        this.childNodes.push(ch);
+        if (ch.nodeType === 1) this.children.push(ch);
+        return ch;
+      },
+      insertBefore(ch, ref) {
+        if (!ref) return this.appendChild(ch);
+        if (ch.parentNode) ch.parentNode.removeChild(ch);
+        ch.parentNode = this; ch.parentElement = this;
+        const ci = this.childNodes.indexOf(ref);
+        if (ci >= 0) this.childNodes.splice(ci, 0, ch); else this.childNodes.push(ch);
+        if (ch.nodeType === 1) {
+          const ei = this.children.indexOf(ref);
+          if (ei >= 0) this.children.splice(ei, 0, ch); else this.children.push(ch);
+        }
+        return ch;
+      },
+      removeChild(ch) {
+        const ci = this.childNodes.indexOf(ch); if (ci >= 0) this.childNodes.splice(ci, 1);
+        const ei = this.children.indexOf(ch); if (ei >= 0) this.children.splice(ei, 1);
+        ch.parentNode = null; ch.parentElement = null;
+        return ch;
+      },
+      remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+      contains(other) { let c = other; while (c) { if (c === this) return true; c = c.parentNode; } return false; },
+      matches(sel) {
+        return sel.split(',').some((part) => {
+          const s = part.trim();
+          if (!s) return false;
+          if (s.startsWith('.')) return clSet.has(s.slice(1));
+          const m = s.match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/);
+          if (m) return attrMap.has(m[1]) && (m[2] === undefined || attrMap.get(m[1]) === m[2]);
+          return this.tagName.toLowerCase() === s.toLowerCase();
+        });
+      },
+      closest(sel) { let c = this; while (c) { if (c.matches?.(sel)) return c; c = c.parentElement; } return null; },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => { for (const ch of n.children) { if (ch.matches?.(sel)) out.push(ch); walk(ch); } };
+        walk(this);
+        return out;
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 32, height: 32, right: 32, bottom: 32 }),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    return node;
+  };
+
+  const html = makeNode('html');
+  const head = makeNode('head');
+  const body = makeNode('body', { class: 'theme-dark' });
+  html.appendChild(head);
+  html.appendChild(body);
+
+  const conv = makeNode('div', { 'data-testid': 'conversation-view' });
+  const topBtn = makeNode('button', {
+    class: 'agy-scroll-bottom top-4',
+    'aria-label': 'Scroll to Top',
+    'data-ag-cs-prism-box': '1',
+    'data-ag-cs-prism-reflect': 'bottom',
+  });
+  const bottomBtn = makeNode('button', {
+    class: 'agy-scroll-bottom bottom-4',
+    'aria-label': '滚动到底部',
+  });
+  conv.appendChild(topBtn);
+  conv.appendChild(bottomBtn);
+  body.appendChild(conv);
+
+  const doc = {
+    documentElement: html,
+    head,
+    body,
+    hidden: false,
+    readyState: 'complete',
+    createElement: (tag) => makeNode(tag),
+    getElementById: (id) => html.querySelectorAll(`[id="${id}"]`)[0] || null,
+    querySelector: (sel) => html.querySelector(sel),
+    querySelectorAll: (sel) => html.querySelectorAll(sel),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const timers = new Set();
+  const sandbox = {
+    window: null,
+    globalThis: null,
+    document: doc,
+    navigator: { language: 'zh-CN' },
+    location: { pathname: '/' },
+    localStorage: { _m: {}, getItem(k) { return this._m[k] || null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
+    getComputedStyle: () => ({ getPropertyValue: () => '', colorScheme: 'dark', backgroundColor: 'rgb(18,18,22)', borderTopLeftRadius: '9px' }),
+    matchMedia: () => ({ matches: false }),
+    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    setTimeout: (fn, ms) => { const id = setTimeout(fn, ms); timers.add(id); return id; },
+    clearTimeout: (id) => { timers.delete(id); clearTimeout(id); },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    performance: { now: () => Date.now() },
+    Math, Date, JSON, Map, Set, Array, Object, String, Number, Boolean, Promise, Uint8Array, Float32Array, Intl,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  try {
+    const res = vm.runInNewContext(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG), sandbox);
+    assert.equal(res.status, 'ok');
+    assert.equal(bottomBtn.getAttribute('data-ag-cs-prism-box'), '1', 'Bottom .agy-scroll-bottom must receive prism box attr');
+    assert.equal(bottomBtn.getAttribute('data-ag-cs-prism-reflect'), 'bottom', 'Bottom .agy-scroll-bottom must receive reflect=bottom');
+    assert.equal(topBtn.getAttribute('data-ag-cs-prism-box'), null, 'Top-4 Scroll to Top button must NOT receive data-ag-cs-prism-box');
+    assert.equal(topBtn.getAttribute('data-ag-cs-prism-reflect'), null, 'Top-4 Scroll to Top button must NOT receive data-ag-cs-prism-reflect');
+  } finally {
+    try { sandbox.__agPrism?.destroy?.(); } catch {}
+    for (const id of timers) clearTimeout(id);
+  }
+});

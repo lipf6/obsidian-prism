@@ -208,7 +208,11 @@ function updateConfigBatch(entriesObj) {
   }
   if (count === 0) return false;
   const reconciledPatch = typeof reconcileConfigAliases === 'function' ? reconcileConfigAliases(patch) : patch;
-  const next = { ...readConfig(), ...reconciledPatch };
+  const current = readConfig();
+  if (Object.prototype.hasOwnProperty.call(reconciledPatch, 'compatSeeded') && reconciledPatch.compatSeeded === true && current?.compatSeeded !== false) {
+    return true;
+  }
+  const next = { ...current, ...reconciledPatch };
   writeConfig(next);
   return true;
 }
@@ -216,6 +220,8 @@ function updateConfigBatch(entriesObj) {
 function updateConfigSetting(key, value) {
   return updateConfigBatch({ [key]: value });
 }
+
+const isLegacyHostI18nOff = (cfg) => cfg?.hostLocalization === 'off' && cfg?.compatSeeded !== true;
 
 async function syncIsolatedHostI18nOnEntry(entry, shouldPause) {
   if (!entry || !entry.session || entry.session.closed) return { pausedAny: false, newlyPaused: false };
@@ -355,7 +361,7 @@ function createFastConfigRefreshBroadcaster({
       try {
         await ensureSidebarBinding(entry.session, entry, cfgNow);
         await ensurePartitionsBinding(entry.session, entry, cfgNow);
-        const hostI18nOffNow = cfgNow?.hostLocalization === 'off';
+        const hostI18nOffNow = isLegacyHostI18nOff(cfgNow);
         const isoPauseRes = hostI18nOffNow ? await syncIsolatedHostI18nOnEntry(entry, true) : null;
         const entryAck = perEntryAck.get(entry) || 0;
         const refreshExpr =
@@ -398,6 +404,7 @@ function createFastConfigRefreshBroadcaster({
             if (omniEnabled && omniExpr) await entry.session.evaluate(omniExpr).catch(() => {});
             if (sidebarEnabled && sidebarExpr) await entry.session.evaluate(sidebarExpr).catch(() => {});
             await evalOptionalOnEntry(entry, hostI18nEnabled, hostI18nExpr, hostI18nRemoveExpression, 'hostI18nScriptId', 'hostI18nMounted');
+            if (!hostI18nOffNow && entry.isolatedHostI18nPaused) await syncIsolatedHostI18nOnEntry(entry, false);
           }
           if (!isRef || !fast.skippedStale) {
             await evalOptionalOnEntry(entry, thoughtEnabled, thoughtExpr, thoughtRemoveExpr, 'thoughtScriptId', 'thoughtMounted');
@@ -808,7 +815,8 @@ async function watch() {
     await syncEntryNewDocScript(entry, 'sidebarScriptId', sidebarEnabled && sidebarExpr ? sidebarExpr : '');
     if (sidebarEnabled && sidebarExpr) await entry.session.evaluate(sidebarExpr).catch(() => {});
 
-    if (cfgNow?.hostLocalization === 'off') await syncIsolatedHostI18nOnEntry(entry, true);
+    const hostI18nOffNow = isLegacyHostI18nOff(cfgNow);
+    if (hostI18nOffNow) await syncIsolatedHostI18nOnEntry(entry, true);
     const hadHostI18n = Boolean(entry.hostI18nScriptId || entry.hostI18nMounted);
     const hostI18nEnabledNow = typeof shouldEnableHostI18n === 'function' ? shouldEnableHostI18n(cfgNow) : Boolean(hostI18nExpr);
     await syncEntryNewDocScript(entry, 'hostI18nScriptId', hostI18nExpr && hostI18nEnabledNow ? hostI18nExpr : '');
@@ -819,7 +827,7 @@ async function watch() {
       if (HOST_I18N_REMOVE_EXPRESSION) await entry.session.evaluate(HOST_I18N_REMOVE_EXPRESSION).catch(() => {});
       entry.hostI18nMounted = false;
     }
-    if (cfgNow?.hostLocalization !== 'off' && entry.isolatedHostI18nPaused) await syncIsolatedHostI18nOnEntry(entry, false);
+    if (!hostI18nOffNow && entry.isolatedHostI18nPaused) await syncIsolatedHostI18nOnEntry(entry, false);
 
     const hadThought = Boolean(entry.thoughtScriptId || entry.thoughtMounted);
     const thoughtEnabledNow = isThoughtEnabledForConfig(readConfig(), activeShouldEnableThought);
@@ -963,24 +971,23 @@ async function watch() {
       session.on('Runtime.executionContextDestroyed', (params) => {
         if (typeof params?.executionContextId === 'number') entry.contextFrames.delete(params.executionContextId);
       });
-      session.on('Runtime.executionContextsCleared', () => {
-        entry.contextFrames.clear();
+      const resetDocEntryState = () => {
         entry.docGen += 1;
         entry.probedDocGen = -1;
         entry.pendingAckEpoch = 0;
         entry.sidebarHostVerified = false;
         entry.inlineDiffSkipped = false;
+      };
+      session.on('Runtime.executionContextsCleared', () => {
+        entry.contextFrames.clear();
+        resetDocEntryState();
       });
       session.on('Page.frameNavigated', (params) => {
         const frame = params?.frame;
         if (frame && !frame.parentId && typeof frame.id === 'string' && frame.id) {
           entry.mainFrameId = frame.id;
           entry.hasFrameTree = true;
-          entry.docGen += 1;
-          entry.probedDocGen = -1;
-          entry.pendingAckEpoch = 0;
-          entry.sidebarHostVerified = false;
-          entry.inlineDiffSkipped = false;
+          resetDocEntryState();
         }
       });
       await session.send('Page.enable');
@@ -990,6 +997,12 @@ async function watch() {
         entry.mainFrameId = topFrameId;
         entry.hasFrameTree = true;
       }
+      const resolveChannelRpc = (bridgeName, legacyName, reqId, result, executionContextId) => {
+        const resolveExpr = `(() => { const r = ${formatJsonArgForEval(result)}; const b = window.${bridgeName}; if (b && typeof b.resolve === 'function') b.resolve(${reqId}, r); if (typeof window.${legacyName} === 'function' && (!b || window.${legacyName} !== b.resolve)) window.${legacyName}(${reqId}, r); })()`;
+        const evalParams = { expression: resolveExpr, returnByValue: true };
+        if (executionContextId) evalParams.contextId = executionContextId;
+        return session.send('Runtime.evaluate', evalParams).catch(() => {});
+      };
       session.on('Runtime.bindingCalled', async ({ name, payload, executionContextId }) => {
         if (!isTrustedMainFrameContext(entry, executionContextId)) return;
         if (name === OMNI_BINDING && omniServer) {
@@ -1016,12 +1029,7 @@ async function watch() {
             result = { ok: false, error: sanitizeSecretText(err && err.message ? err.message : err) };
           }
           if (!session.closed) {
-            const safeId = Number(reqId) | 0;
-            const jsonRes = formatJsonArgForEval(result);
-            const resolveExpr = `(() => { const r = ${jsonRes}; const b = window.__agPrismOmniBridge; if (b && typeof b.resolve === 'function') b.resolve(${safeId}, r); if (typeof window.__agPrismOmniResolve === 'function' && (!b || window.__agPrismOmniResolve !== b.resolve)) window.__agPrismOmniResolve(${safeId}, r); })()`;
-            const evalParams = { expression: resolveExpr, returnByValue: true };
-            if (executionContextId) evalParams.contextId = executionContextId;
-            await session.send('Runtime.evaluate', evalParams).catch(() => {});
+            await resolveChannelRpc('__agPrismOmniBridge', '__agPrismOmniResolve', Number(reqId) | 0, result, executionContextId);
           }
           return;
         }
@@ -1066,11 +1074,7 @@ async function watch() {
             }
           }
           if (isCurrentHost()) {
-            const jsonRes = formatJsonArgForEval(result);
-            const resolveExpr = `(() => { const r = ${jsonRes}; const b = window.__agPrismSidebarBridge; if (b && typeof b.resolve === 'function') b.resolve(${reqId}, r); if (typeof window.__agPrismSidebarResolve === 'function' && (!b || window.__agPrismSidebarResolve !== b.resolve)) window.__agPrismSidebarResolve(${reqId}, r); })()`;
-            const evalParams = { expression: resolveExpr, returnByValue: true };
-            if (executionContextId) evalParams.contextId = executionContextId;
-            await session.send('Runtime.evaluate', evalParams).catch(() => {});
+            await resolveChannelRpc('__agPrismSidebarBridge', '__agPrismSidebarResolve', reqId, result, executionContextId);
           }
           return;
         }

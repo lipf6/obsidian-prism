@@ -5,7 +5,7 @@
   if (!G) return;
 
   const UI_STYLE_ID = 'ag-prism-wallpaper-ui-css';
-  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '']];
+  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true']];
   const i18nMod = G.__agPrismWallpaperSettingsI18n || (typeof require === 'function' ? (() => { try { return require('./settings-ui-i18n.js'); } catch { return null; } })() : null);
   const FB = { title: 'Custom Static / Live Wallpaper (Beta)', desc: 'Beta experimental feature.', on: 'On', off: 'Off', stIdle: 'Disabled (Beta).', stOffline: 'Daemon offline.', errGeneric: 'Action failed.' };
   const WALLPAPER_I18N = i18nMod?.WALLPAPER_I18N || { en: FB };

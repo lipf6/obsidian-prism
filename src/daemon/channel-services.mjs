@@ -7,7 +7,7 @@ import { OmniServer } from '../../vendor/omni-viewer/omni-server.mjs';
 import { PKG_VERSION, SIDEBAR_BINDING } from './constants.mjs';
 import { detectActiveThemeFromConfig } from './wallpaper-theme-rpc.mjs';
 import registry from '../channels/registry.cjs';
-import { refreshLegacyLlmState } from './prism-dock-actions.mjs';
+import { getSharedLlmProfilesService, refreshLegacyLlmState } from './prism-dock-actions.mjs';
 
 async function disposeService(service) {
   const dispose = service?.dispose || service?.close || service?.stop;
@@ -58,10 +58,14 @@ export class ChannelServiceManager {
     this._lazySuggesterService = suggesterService;
     this._suggesterServicePromise = null;
     this._suggesterStopped = false;
+    this._llmProfilesService = null;
     this._lazyPromptEnhancerService = promptEnhancerService;
     this._promptEnhancerServicePromise = null;
     this._promptEnhancerStopped = false;
     this._composerDraftsStopped = false;
+    this._lazyCodexMediaService = null;
+    this._codexMediaServicePromise = null;
+    this._codexMediaStopped = false;
     this._disposing = false;
   }
 
@@ -94,6 +98,7 @@ export class ChannelServiceManager {
     this._suggesterStopped = false;
     this._promptEnhancerStopped = false;
     this._composerDraftsStopped = false;
+    this._codexMediaStopped = false;
     if (this._rootDir) {
       try { refreshLegacyLlmState({ channelServices: this }, this._rootDir); } catch {}
     }
@@ -107,6 +112,7 @@ export class ChannelServiceManager {
     this._suggesterStopped = true;
     this._promptEnhancerStopped = true;
     this._composerDraftsStopped = true;
+    this._codexMediaStopped = true;
   }
 
   getSidebarServerMeta() {
@@ -205,6 +211,7 @@ export class ChannelServiceManager {
         : Boolean(aiEnabled && (cfg?.promptEnhancer === 'on' || cfg?.promptEnhancer === true));
     this._promptEnhancerStopped = !peEnabled;
     this._composerDraftsStopped = !(cfg?.composerDrafts === 'on' || cfg?.composerDrafts === true);
+    this._codexMediaStopped = cfg?.codexFlow === 'off' || cfg?.codexFlow === false;
     this._sidebarStopped = cfg.sidebarStudio !== 'on';
     const hiddenTabs = Array.isArray(cfg?.hiddenDockTabs)
       ? cfg.hiddenDockTabs.map((s) => String(s || '').trim())
@@ -225,6 +232,7 @@ export class ChannelServiceManager {
       this._thoughtStopped && this.stopThoughtService(),
       this._suggesterStopped && this.stopSuggesterService(),
       this._promptEnhancerStopped && this.stopPromptEnhancerService(),
+      this._codexMediaStopped && this.stopCodexMediaService(),
       this._sidebarStopped && this.stopSidebarService(),
       wallpaperDisabled && this.stopWallpaperService(),
       shouldStartWallpaper && this.startWallpaperStudioServer(),
@@ -269,6 +277,13 @@ export class ChannelServiceManager {
     }
   }
 
+  resolveSharedLlmProfilesService() {
+    if (this._llmProfilesService) return this._llmProfilesService;
+    if (!this._rootDir) return null;
+    this._llmProfilesService = getSharedLlmProfilesService({ channelServices: this }, this._rootDir);
+    return this._llmProfilesService;
+  }
+
   async ensureSuggesterService() {
     if (this._suggesterStopped) return null;
     if (this._lazySuggesterService) return this._lazySuggesterService;
@@ -279,7 +294,11 @@ export class ChannelServiceManager {
       const mod = await import(pathToFileURL(svcPath).href);
       const factory = mod?.createPromptSuggesterService || mod?.default;
       if (this._suggesterStopped || typeof factory !== 'function') return null;
-      const svc = factory({ getTranslatorService: () => this.resolveSuggesterTranslator() });
+      const sharedLlm = this.resolveSharedLlmProfilesService();
+      const svc = factory({
+        getTranslatorService: () => this.resolveSuggesterTranslator(),
+        ...(sharedLlm ? { llmProfilesService: sharedLlm } : {}),
+      });
       if (this._suggesterStopped) {
         try {
           if (typeof svc?.dispose === 'function') await svc.dispose();
@@ -437,10 +456,37 @@ export class ChannelServiceManager {
     await disposeService(translator);
   }
 
+  async ensureCodexMediaService() {
+    if (this._codexMediaStopped || this._disposing) return null;
+    if (this._lazyCodexMediaService) return this._lazyCodexMediaService;
+    if (this._codexMediaServicePromise) return this._codexMediaServicePromise;
+    this._codexMediaServicePromise = (async () => {
+      const { CodexMediaService } = await import('./codex-media-service.mjs');
+      if (this._codexMediaStopped || this._disposing) return null;
+      const svc = new CodexMediaService({ logger: (m) => this._log(m) });
+      this._lazyCodexMediaService = svc;
+      return svc;
+    })();
+    try {
+      return await this._codexMediaServicePromise;
+    } finally {
+      this._codexMediaServicePromise = null;
+    }
+  }
+
+  async stopCodexMediaService() {
+    this._codexMediaStopped = true;
+    await this._codexMediaServicePromise?.catch(() => null);
+    const service = this._lazyCodexMediaService;
+    this._lazyCodexMediaService = null;
+    await disposeService(service);
+  }
+
   async disposeAll() {
     this.markStopping();
     await this.stopThoughtService();
     await this.stopOmniServer();
+    await this.stopCodexMediaService();
     await this.stopWallpaperStudioServer();
     await this.stopSidebarService();
     await this._wallpaperServicePromise?.catch(() => null);

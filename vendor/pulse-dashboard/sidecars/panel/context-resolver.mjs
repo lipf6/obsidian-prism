@@ -275,6 +275,12 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
     modelEnum: routingMeta.modelEnum ?? null,
     routeMismatch: routingMeta.routeMismatch === true,
   } : {};
+  const rawIndices =
+    response?.compactedAtStepIndices ??
+    response?.compactionInfo?.compactedAtStepIndices ??
+    trajectory?.compactedAtStepIndices ??
+    trajectory?.compactionInfo?.compactedAtStepIndices;
+  const compactedStepCount = Array.isArray(rawIndices) ? rawIndices.length : 0;
   const buildCtx = (meta, extra = {}) => contextMetrics(meta, { model, ...routeFields, ...extra });
   const modelRefMax = modelContextCapacity(model);
   const hostFallbackMax =
@@ -382,6 +388,7 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
           sampledAt: latestCompaction?.timeIso || lastActiveAt || lastChatInfo?.createdAt || null,
           compacted: isCompacted,
           estimatedAfterCompaction: isCompacted,
+          compactedCount: isCompacted ? Math.max(1, compactedStepCount) : compactedStepCount,
           source: 'Antigravity context window usage',
         }
       );
@@ -402,6 +409,7 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
           sampledAt: latestCompaction.timeIso || lastActiveAt || lastChatInfo?.createdAt || null,
           compacted: true,
           estimatedAfterCompaction: true,
+          compactedCount: Math.max(1, compactedStepCount),
           source: 'Antigravity context window usage',
         }
       );
@@ -414,6 +422,7 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
         sampledAt: latestCompaction.timeIso || lastActiveAt || lastChatInfo?.createdAt || null,
         compacted: true,
         estimatedAfterCompaction: true,
+        compactedCount: Math.max(1, compactedStepCount),
         source: 'Antigravity post-compaction estimate',
       }
     );

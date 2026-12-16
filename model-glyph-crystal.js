@@ -148,17 +148,17 @@
     const ensurePanelCtl = () => {
       const mod = G.__agOrchCrystalPanel || (typeof window !== 'undefined' && window.__agOrchCrystalPanel) || (typeof module === 'object' && module.exports && typeof require === 'function' ? (() => { try { return require('./src/runtime/orch-crystal-panel.js'); } catch { return null; } })() : null);
       if (!mod?.createOrchCrystalPanelController) {
-        if (panelCtl) { try { panelCtl.teardownCrystalMount?.(); } catch {} panelCtl = panelModRef = null; }
+        if (panelCtl) { try { panelCtl.teardownCrystalMount?.(); panelCtl.disposePool?.(); } catch {} panelCtl = panelModRef = null; }
         return null;
       }
       if (panelCtl && panelModRef === mod) return panelCtl;
-      try { panelCtl?.teardownCrystalMount?.(); } catch {}
+      try { panelCtl?.teardownCrystalMount?.(); panelCtl?.disposePool?.(); } catch {}
       panelModRef = mod;
       return (panelCtl = mod.createOrchCrystalPanelController({ ...opts, readButtonLabelWithoutGlyph, stripTranslatedEffortSuffix, syncModelMenuAttrs, clearPanelRowGlyphs }));
     };
 
     const teardownCrystalMount = () => {
-      try { panelCtl?.teardownCrystalMount?.(); } catch {}
+      try { panelCtl?.teardownCrystalMount?.(); panelCtl?.disposePool?.(); } catch {}
       panelCtl = panelModRef = mOv = null;
       clearPanelRowGlyphs();
       syncModelMenuAttrs(null);
@@ -187,6 +187,9 @@
       readButtonLabelWithoutGlyph, stripTranslatedEffortSuffix, normalizeModelEffortLabel, parseModelLabelInfo, resolveMascotCamp,
       parseModelTriggerInfo, renderSparkSvg, buildBrandMarkSvg, parseSvgElement, mountNode, cloneCachedSvgElement,
       syncModelGlyphOnButton, syncPanelRowGlyphs, clearPanelRowGlyphs, teardownCrystalMount, syncModelSelectorPanel,
+      disposePool: () => { panelCtl?.disposePool?.(); },
+      parkCrystalMount: () => { panelCtl?.parkCrystalMount?.(); },
+      getLifecycleState: () => panelCtl?.getLifecycleState?.() || 'disposed',
       getActiveCrystalTrack: () => panelCtl?.getActiveCrystalTrack?.() || null,
       setCrystalPointerClient: (x, y) => { panelCtl?.setCrystalPointerClient?.(x, y); },
     };

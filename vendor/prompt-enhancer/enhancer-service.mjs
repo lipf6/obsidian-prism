@@ -1,4 +1,4 @@
-// Obsidian Prism — Ch23 Prompt Enhancer Service (0 deps, llm-profiles.json + SSRF-hardened outbound)
+// Obsidian Prism — Ch23 Prompt Enhancer Service (0 deps, llm-profiles.json + SSRF-hardened outbound + SSE stream)
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -32,13 +32,28 @@ import {
   extractAssistantResult,
   cleanEnhancedOutput,
   restoreMissingUrls,
+  preservesProtectedTokens,
   detectOutputIssue,
   buildModelsReq,
   buildChatReq,
   adaptBody,
+  recordRejectedParams,
   pinnedDirectReq,
   readBoundedText,
 } from './enhancer-helpers.mjs';
+import {
+  DEFAULT_PRESET_ID,
+  PROMPT_ENHANCER_PRESETS,
+  getPresetSpec,
+  normalizePresetId,
+} from './enhancer-presets.mjs';
+import {
+  buildStreamChatReq,
+  classifyStreamError,
+  isRemoteInsecureHttpWithCredentials,
+  streamEnhancementRequest,
+} from './enhancer-stream.mjs';
+
 export {
   PROMPT_ENHANCER_ACTIONS,
   DEFAULT_PROMPT_ENHANCER_CONFIG,
@@ -46,6 +61,7 @@ export {
   MAX_ENHANCED_CHARS,
   MAX_RESPONSE_BYTES,
   isReasoningModel,
+  buildNoThinkingParams,
   classifyEnhancementTask,
   buildEnhancementSystemPrompt,
   compactContextText,
@@ -60,6 +76,8 @@ export {
   preservesProtectedTokens,
   detectOutputIssue,
 } from './enhancer-helpers.mjs';
+export { DEFAULT_PRESET_ID, PROMPT_ENHANCER_PRESETS, getPresetSpec, normalizePresetId } from './enhancer-presets.mjs';
+
 export class PromptEnhancerService {
   constructor(o = {}) {
     const exp = o.configDir ? path.resolve(o.configDir) : o.configFile ? path.dirname(path.resolve(o.configFile)) : '';
@@ -68,6 +86,7 @@ export class PromptEnhancerService {
     this.configFile = o.configFile ? path.resolve(o.configFile) : path.join(this.configDir, 'obsidian-prism-prompt-enhancer.json');
     this._fetchImpl = typeof o.fetchImpl === 'function' ? o.fetchImpl : null;
     this._requestImpl = typeof o.requestImpl === 'function' ? o.requestImpl : null;
+    this._streamTransport = typeof o.streamTransport === 'function' ? o.streamTransport : null;
     this._dnsLookup = typeof o.dnsLookup === 'function' ? o.dnsLookup : null;
     this._networkInterfacesFn = typeof o.networkInterfacesFn === 'function' ? o.networkInterfacesFn : null;
     this._env = o.env || null;
@@ -82,7 +101,12 @@ export class PromptEnhancerService {
       ...(exp && { configDir: exp }), ...(o.legacyConfigDir && { legacyConfigDir: o.legacyConfigDir }),
       ...(this._fetchImpl && { fetchImpl: this._fetchImpl }), ...(this._dnsLookup && { dnsLookup: this._dnsLookup }), ...(this._logger && { logger: this._logger }),
     });
-    this._config = null; this._configRev = undefined; this._inflight = new Map(); this._seq = 0;
+    this._config = null;
+    this._configRev = undefined;
+    this._activeControllers = new Map();
+    this._inflight = this._activeControllers;
+    this._cancelledRequestIds = new Set();
+    this._seq = 0;
   }
 
   _secrets(extra = []) {
@@ -147,7 +171,7 @@ export class PromptEnhancerService {
     return { ok: true, enabled: this._isEnabled(store), config: { ...cfg }, binding: { ...(store?.bindings?.promptEnhancer || { enabled: false, profileId: '', modelOverride: '' }) }, profiles: san.profiles, backend: { ready: b.ready, profileId: b.profileId, profileName: b.profileName, protocol: b.protocol, model: b.model, ...(b.ready ? {} : { code: b.code }) } };
   }
 
-  async _sendOutbound(targetUrl, init, profile, opts = {}) {
+  async _prepareOutboundTarget(targetUrl, profile, opts = {}) {
     const secrets = opts.secrets || this._secrets(profile?.apiKey), allowHttp = Boolean(profile?.allowInsecureHttp);
     const blk = (code, error, ex) => ({ ok: false, blocked: true, code, error, latencyMs: 0, ...ex });
     const blkErr = (e, pxy = null, netFb = false) => {
@@ -167,62 +191,75 @@ export class PromptEnhancerService {
 
     const customFetch = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : this._fetchImpl;
     const customReq = typeof opts.requestImpl === 'function' ? opts.requestImpl : this._requestImpl;
+    const customTransport = typeof opts.transport === 'function' ? opts.transport : null;
     const timeoutMs = clampMs(opts.timeoutMs ?? this._requestTimeoutMs ?? profile?.timeoutMs);
     const maxBytes = Number(opts.maxResponseBytes) > 0 ? Number(opts.maxResponseBytes) : MAX_RESPONSE_BYTES;
     const dnsLookup = opts.dnsLookup || this._dnsLookup || undefined;
+    const pOpts = {
+      configDir: this.configDir,
+      legacyConfigDir: this.legacyConfigDir,
+      proxyResolver: this._proxyResolver || undefined,
+      proxyFetch: this._proxyFetch || undefined,
+      dnsLookup,
+      signal: opts.signal,
+      env: opts.env ?? this._env ?? undefined,
+      platform: opts.platform ?? this._platform ?? undefined,
+      execFileAsyncFn: opts.execFileAsyncFn ?? this._execFileAsyncFn ?? undefined,
+      tlsOptions: opts.tlsOptions,
+      maxResponseBytes: maxBytes,
+    };
+    const useProxy = profile?.useProxy !== false;
+    const proxy = !customFetch && !customReq && !customTransport && useProxy ? await resolveConfiguredProxy(cleanUrl, pOpts) : null;
+    const effectiveProxyMode = !useProxy ? 'direct' : await resolveConfiguredProxyMode(pOpts);
+    const opaque = !customFetch && !customReq && !customTransport && useProxy && this._proxyFetch && typeof this._proxyFetch.resolveProxyForUrl !== 'function';
+    if ((proxy || opaque) && (isExplicitLoopbackHost(host) || (net.isIP(host) && isPrivateOrReservedIp(host)))) {
+      this._log('outbound-blocked', 'Blocked proxy target (SSRF protection)', secrets, proxy);
+      return blk('ssrf_blocked', 'Blocked proxy target (SSRF protection)');
+    }
+    const skipDns = Boolean(opts.skipDnsLookup || (customTransport && !dnsLookup));
+    let safety;
+    try {
+      safety = await validateOutboundProfileUrl(cleanUrl, {
+        dnsLookup,
+        skipDnsLookup: skipDns,
+        allowUnresolvedForProxy: Boolean(opts.allowUnresolvedForProxy || proxy),
+        proxyMode: effectiveProxyMode,
+        networkInterfacesFn: opts.networkInterfacesFn || this._networkInterfacesFn || undefined,
+        platform: opts.platform ?? this._platform ?? undefined,
+        allowInsecureHttp: allowHttp,
+      });
+    } catch (e) {
+      const out = blkErr(e, proxy, true);
+      this._log('outbound-blocked', out.error, secrets, proxy);
+      return out;
+    }
+
+    const addrs = (Array.isArray(safety?.resolvedAddresses) ? safety.resolvedAddresses : []).map((a) => String(a || '').trim().replace(/^\[|\]$/g, '')).filter(Boolean);
+    const ip = (proxy ? addrs.filter((a) => !isClashFakeIp(a)) : addrs)[0] || '', fam = net.isIP(ip);
+    if (!customFetch && !customTransport && !opaque && !opts.allowUnresolvedForProxy && !proxy && fam !== 4 && fam !== 6 && !skipDns) {
+      this._log('outbound-blocked', 'Blocked outbound request: no validated IP for DNS pinning', secrets);
+      return blk('ssrf_blocked', 'Blocked outbound request: no validated IP for DNS pinning');
+    }
+    return { ok: true, cleanUrl, host, proxy, opaque, ip, fam, safety, pOpts, secrets, allowHttp, timeoutMs, maxBytes, customFetch, customReq, skipDnsLookup: skipDns };
+  }
+
+  async _sendOutbound(targetUrl, init, profile, opts = {}) {
+    const timeoutMs = clampMs(opts.timeoutMs ?? this._requestTimeoutMs ?? profile?.timeoutMs);
     const ctl = new AbortController(), ext = opts.signal || init?.signal || null;
     const onExt = () => ctl.abort(ext?.reason || mkErr('Request aborted', { name: 'AbortError' }));
     if (ext) { if (ext.aborted) onExt(); else ext.addEventListener('abort', onExt, { once: true }); }
     const timer = setTimeout(() => ctl.abort(mkErr(`Request timed out after ${timeoutMs}ms`, { name: 'TimeoutError' })), timeoutMs);
     timer.unref?.();
 
-    const t0 = performance.now(); let proxy = null;
+    const t0 = performance.now();
+    let prep = null;
     try {
-      const pOpts = {
-        configDir: this.configDir,
-        legacyConfigDir: this.legacyConfigDir,
-        proxyResolver: this._proxyResolver || undefined,
-        proxyFetch: this._proxyFetch || undefined,
-        dnsLookup,
-        signal: ctl.signal,
-        env: opts.env ?? this._env ?? undefined,
-        platform: opts.platform ?? this._platform ?? undefined,
-        execFileAsyncFn: opts.execFileAsyncFn ?? this._execFileAsyncFn ?? undefined,
-        tlsOptions: opts.tlsOptions,
-        maxResponseBytes: maxBytes,
-      };
-      const useProxy = profile?.useProxy !== false;
-      proxy = !customFetch && !customReq && useProxy ? await resolveConfiguredProxy(cleanUrl, pOpts) : null;
-      const effectiveProxyMode = !useProxy ? 'direct' : await resolveConfiguredProxyMode(pOpts);
-      const opaque = !customFetch && !customReq && useProxy && this._proxyFetch && typeof this._proxyFetch.resolveProxyForUrl !== 'function';
-      if ((proxy || opaque) && (isExplicitLoopbackHost(host) || (net.isIP(host) && isPrivateOrReservedIp(host)))) {
-        this._log('outbound-blocked', 'Blocked proxy target (SSRF protection)', secrets, proxy);
-        return blk('ssrf_blocked', 'Blocked proxy target (SSRF protection)');
-      }
-      let safety;
-      try {
-        safety = await validateOutboundProfileUrl(cleanUrl, {
-          dnsLookup,
-          skipDnsLookup: Boolean(opts.skipDnsLookup),
-          allowUnresolvedForProxy: Boolean(opts.allowUnresolvedForProxy || proxy),
-          proxyMode: effectiveProxyMode,
-          networkInterfacesFn: opts.networkInterfacesFn || this._networkInterfacesFn || undefined,
-          platform: opts.platform ?? this._platform ?? undefined,
-          allowInsecureHttp: allowHttp,
-        });
-      }
-      catch (e) { const out = blkErr(e, proxy, true); this._log('outbound-blocked', out.error, secrets, proxy); return out; }
-
-      const addrs = (Array.isArray(safety?.resolvedAddresses) ? safety.resolvedAddresses : []).map((a) => String(a || '').trim().replace(/^\[|\]$/g, '')).filter(Boolean);
-      const ip = (proxy ? addrs.filter((a) => !isClashFakeIp(a)) : addrs)[0] || '', fam = net.isIP(ip);
-      if (!customFetch && !opaque && !opts.allowUnresolvedForProxy && !proxy && fam !== 4 && fam !== 6 && !opts.skipDnsLookup) {
-        this._log('outbound-blocked', 'Blocked outbound request: no validated IP for DNS pinning', secrets);
-        return blk('ssrf_blocked', 'Blocked outbound request: no validated IP for DNS pinning');
-      }
-
+      prep = await this._prepareOutboundTarget(targetUrl, profile, { ...opts, timeoutMs, signal: ctl.signal });
+      if (!prep.ok) return prep;
+      const { cleanUrl, proxy, opaque, ip, fam, pOpts, secrets, allowHttp, maxBytes, customFetch, customReq } = prep;
       const reqInit = { ...init, redirect: 'error', signal: ctl.signal };
       const res = customFetch ? await customFetch(cleanUrl, reqInit)
-        : proxy ? (await requestModelsViaProxy(cleanUrl, reqInit, ip, { ...pOpts, proxy, allowInsecureHttp: allowHttp, allowPrivateIp: false }) || await createProxyFetch({ env: {}, config: { proxyMode: 'custom', customProxyUrl: proxy.href || `${proxy.protocol}//${proxy.hostname}:${proxy.port}/` }, dnsLookup, tlsOptions: opts.tlsOptions, maxResponseBytes: maxBytes, allowInsecureHttp: allowHttp, allowPrivateIp: false, directFetchFn: () => { throw new Error('Proxy unavailable'); } })(cleanUrl, reqInit))
+        : proxy ? (await requestModelsViaProxy(cleanUrl, reqInit, ip, { ...pOpts, proxy, allowInsecureHttp: allowHttp, allowPrivateIp: false }) || await createProxyFetch({ env: {}, config: { proxyMode: 'custom', customProxyUrl: proxy.href || `${proxy.protocol}//${proxy.hostname}:${proxy.port}/` }, dnsLookup: pOpts.dnsLookup, tlsOptions: opts.tlsOptions, maxResponseBytes: maxBytes, allowInsecureHttp: allowHttp, allowPrivateIp: false, directFetchFn: () => { throw new Error('Proxy unavailable'); } })(cleanUrl, reqInit))
         : opaque ? await this._proxyFetch(cleanUrl, reqInit)
         : await pinnedDirectReq(cleanUrl, reqInit, ip, fam, { timeoutMs, signal: ctl.signal, requestImpl: customReq, maxResponseBytes: maxBytes });
 
@@ -231,7 +268,7 @@ export class PromptEnhancerService {
         try { await res.body?.cancel?.(); } catch {}
         const msg = `Blocked redirect response (HTTP ${res.status})`;
         this._log('outbound-redirect', msg, secrets, proxy);
-        return blk('ssrf_blocked', msg, { status: res.status, latencyMs });
+        return { ok: false, blocked: true, code: 'ssrf_blocked', error: msg, status: res.status, latencyMs };
       }
       const text = await readBoundedText(res, res.ok ? maxBytes : Math.min(maxBytes, 16384));
       if (!res.ok) {
@@ -241,11 +278,12 @@ export class PromptEnhancerService {
       }
       return { ok: true, status: res.status, latencyMs, text, endpoint: redactAll(cleanUrl, secrets, proxy) };
     } catch (e) {
+      const secrets = prep?.secrets || opts.secrets || this._secrets(profile?.apiKey), proxy = prep?.proxy || null;
       const latencyMs = Math.max(0, Math.round(performance.now() - t0)), raw = e?.message || String(e || 'Request failed');
       const safe = redactAll(e?.cause?.message ? `${raw} (${e.cause.message})` : raw, secrets, proxy);
       if (ext?.aborted && e?.name !== 'TimeoutError') return { ok: false, cancelled: true, reason: 'cancelled', latencyMs, error: 'cancelled' };
       if (e?.name === 'TimeoutError' || /timed out/i.test(safe)) return { ok: false, code: 'timeout', reason: 'timeout', latencyMs, error: safe };
-      if (/redirect/i.test(safe)) return blk('ssrf_blocked', safe, { latencyMs });
+      if (/redirect/i.test(safe)) return { ok: false, blocked: true, code: 'ssrf_blocked', error: safe, latencyMs };
       if (e?.code === 'response_too_large') return { ok: false, code: 'response_too_large', reason: 'response-too-large', latencyMs, error: safe };
       this._log('outbound-error', safe, secrets, proxy);
       return { ok: false, code: e?.code === 'proxy_error' ? 'proxy_error' : 'network_unreachable', latencyMs, error: safe };
@@ -256,8 +294,12 @@ export class PromptEnhancerService {
     const req = buildChatReq(params), extraKeys = params.extraBody && typeof params.extraBody === 'object' ? Object.keys(params.extraBody) : [];
     let res = await this._sendOutbound(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body) }, profile, opts);
     if (!res.ok && (res.status === 400 || res.status === 422)) {
-      const adapted = adaptBody(req.body, req.protocol, res.rawText || res.error, extraKeys);
-      if (adapted) res = await this._sendOutbound(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(adapted) }, profile, opts);
+      const errText = res.rawText || res.error || '';
+      const adapted = adaptBody(req.body, req.protocol, errText, extraKeys);
+      if (adapted) {
+        res = await this._sendOutbound(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(adapted) }, profile, opts);
+        if (res.ok) recordRejectedParams(params.baseUrl, params.model, req.body, adapted, errText);
+      }
     }
     return { res, protocol: req.protocol };
   }
@@ -306,75 +348,315 @@ export class PromptEnhancerService {
     const id = String((typeof requestId === 'object' && requestId !== null ? requestId.requestId : requestId) || '').trim();
     if (!id) {
       let count = 0;
-      for (const ctl of this._inflight.values()) { try { ctl.abort(mkErr('Request cancelled', { name: 'AbortError' })); count += 1; } catch {} }
-      this._inflight.clear();
-      return { ok: true, cancelled: count > 0, count };
+      for (const [key, ctl] of this._activeControllers.entries()) {
+        this._cancelledRequestIds.add(key);
+        try { ctl.abort(mkErr('Request cancelled', { name: 'AbortError' })); count += 1; } catch {}
+      }
+      this._activeControllers.clear();
+      return { ok: true, cancelled: true, count };
     }
-    const ctl = this._inflight.get(id);
+    this._cancelledRequestIds.delete(id);
+    const ctl = this._activeControllers.get(id);
     if (!ctl) return { ok: true, cancelled: false };
-    this._inflight.delete(id);
+    this._cancelledRequestIds.add(id);
+    this._activeControllers.delete(id);
     try { ctl.abort(mkErr('Request cancelled', { name: 'AbortError' })); } catch {}
     return { ok: true, cancelled: true };
   }
   cancelRequest(id = '') { return this.cancel(id); }
 
-  async enhance(payload = {}) {
-    const store = this._llmProfilesService.loadStore();
-    if (!this._isEnabled(store, payload)) return { ok: false, reason: 'disabled', error: 'prompt_enhancer_disabled' };
-    const raw = payload?.prompt ?? payload?.text ?? payload?.input ?? '', original = typeof raw === 'string' ? raw : String(raw ?? '');
-    if (!original.trim()) return { ok: false, reason: 'empty-prompt', error: 'prompt_empty' };
-    if (original.length > MAX_PROMPT_CHARS) return { ok: false, reason: 'input-too-long', error: 'prompt_too_long', maxChars: MAX_PROMPT_CHARS, actualChars: original.length };
-    const r = this._resolveBackend(payload);
-    if (!r.ready) return { ok: false, code: r.code, reason: r.reason, error: r.error };
+  _finalizeEnhancedOutput(rawText, original, r, meta) {
+    const { taskType, preset, reqId, protocol, latencyMs, streamed, finishReason = '', streamTruncated = false, hasRecentContext = false, maxExpansionRatio } = meta;
+    const fail = (reason, error, ex = {}) => ({ ok: false, errorCode: 'provider_error', reason, error, latencyMs, requestId: reqId, ...ex });
+    let enhanced = cleanEnhancedOutput(rawText);
+    if (!streamTruncated && enhanced.length > MAX_ENHANCED_CHARS) {
+      return fail('truncated', 'prompt_enhancement_truncated');
+    }
+    enhanced = restoreMissingUrls(original, enhanced);
+    if (!streamTruncated && enhanced.length > MAX_ENHANCED_CHARS) {
+      return fail('truncated', 'prompt_enhancement_truncated');
+    }
+    if (streamTruncated && enhanced.length > MAX_ENHANCED_CHARS) {
+      enhanced = enhanced.slice(0, MAX_ENHANCED_CHARS);
+    }
+    enhanced = redactAll(enhanced, r.secrets, null);
+    const contentIssue = detectOutputIssue(original, enhanced, { truncated: false, blocked: false, preset, maxExpansionRatio, hasRecentContext: Boolean(hasRecentContext) });
+    if (contentIssue && ISSUE_MAP[contentIssue] && (!streamTruncated || contentIssue !== 'truncated')) {
+      return fail(ISSUE_MAP[contentIssue][0], ISSUE_MAP[contentIssue][1]);
+    }
+    const SOFT_WARNINGS = new Set(['has-placeholder', 'over-expanded', 'missing-tokens', 'language-mismatch']);
+    const warnings = [];
+    if (streamTruncated) warnings.push('truncated');
+    if (SOFT_WARNINGS.has(contentIssue) && !warnings.includes(contentIssue)) warnings.push(contentIssue);
+    const warning = streamTruncated ? 'truncated' : (warnings[0] || '');
+    const tokensPreserved = contentIssue !== 'missing-tokens' && preservesProtectedTokens(original, enhanced);
+    return {
+      ok: true,
+      requestId: reqId,
+      preset,
+      enhanced,
+      original,
+      taskType,
+      streamed: Boolean(streamed),
+      ...(streamTruncated ? { truncated: true } : {}),
+      durationMs: latencyMs,
+      latencyMs,
+      model: r.model,
+      protocol,
+      profileId: r.profileId,
+      profileName: r.profileName,
+      tokensPreserved,
+      ...(warning && { warning, warnings }),
+      ...(finishReason && { finishReason }),
+    };
+  }
 
-    const incCtx = payload?.includeRecentContext !== undefined ? Boolean(payload.includeRecentContext) : Boolean(r.cfg.includeRecentContext);
-    const ctxCnt = Number.isFinite(Number(payload?.recentContextCount)) ? Math.max(1, Math.min(10, Math.round(Number(payload.recentContextCount)))) : r.cfg.recentContextCount;
+  async enhance(payload = {}, hooks = {}) {
+    const store = this._llmProfilesService.loadStore();
+    if (!this._isEnabled(store, payload)) return { ok: false, errorCode: 'provider_error', reason: 'disabled', error: 'prompt_enhancer_disabled' };
+    const raw = payload?.prompt ?? payload?.text ?? payload?.input ?? '', original = typeof raw === 'string' ? raw : String(raw ?? '');
+    if (!original.trim()) return { ok: false, errorCode: 'empty_prompt', reason: 'empty-prompt', error: 'prompt_empty' };
+    if (original.length > MAX_PROMPT_CHARS) return { ok: false, errorCode: 'prompt_too_long', reason: 'input-too-long', error: 'prompt_too_long', maxChars: MAX_PROMPT_CHARS, actualChars: original.length };
+    const r = this._resolveBackend(payload);
+    if (!r.ready) return { ok: false, errorCode: 'no_profile', code: r.code, reason: r.reason, error: r.error };
+
+    const incCtx = typeof payload?.includeRecentContext === 'boolean' ? payload.includeRecentContext : Boolean(r.cfg.includeRecentContext);
+    const rawCtxCnt = payload?.recentContextCount !== undefined && payload?.recentContextCount !== null && payload?.recentContextCount !== '' ? Number(payload.recentContextCount) : Number(r.cfg.recentContextCount);
+    const ctxCnt = Number.isFinite(rawCtxCnt) ? Math.max(1, Math.min(5, Math.round(rawCtxCnt))) : 3;
     const rawTurns = payload?.turns ?? payload?.recentContext ?? payload?.contextTurns;
     const turns = incCtx && Array.isArray(rawTurns) && rawTurns.length ? sanitizeEnhancerTurns(rawTurns, { secretKeys: r.secrets, maxTurns: ctxCnt * 2 }) : [];
+    const rawChanged = incCtx
+      ? (Array.isArray(payload?.changedFiles)
+        ? payload.changedFiles.filter((x) => typeof x === 'string').join(', ')
+        : typeof payload?.changedFiles === 'string'
+          ? payload.changedFiles
+          : '')
+      : '';
+    const cleanChangedFiles = incCtx && rawChanged
+      ? redactAll(
+          rawChanged.replace(/\r\n?/g, '\n').replace(/<\/?(?:raw_prompt|recent_context|changed_files|conversation_transcript|workspace_context|current_draft)\b[^>]*>/gi, ''),
+          r.secrets,
+          null
+        ).trim().slice(0, 480)
+      : '';
+    const hasRecentContext = Boolean(turns.length || cleanChangedFiles);
+    const preset = normalizePresetId(payload?.preset ?? r.cfg.defaultPreset, DEFAULT_PRESET_ID);
+    const presetSpec = getPresetSpec(preset);
     const taskType = classifyEnhancementTask(original);
-    const systemPrompt = buildEnhancementSystemPrompt(taskType, { lang: payload?.lang, includeRecentContext: turns.length > 0 });
+    const systemPrompt = buildEnhancementSystemPrompt(preset, {
+      preset,
+      lang: payload?.lang,
+      languageHint: payload?.lang,
+      includeRecentContext: hasRecentContext,
+      hasRecentContext,
+      draftLength: original.length,
+    });
     const safeOutboundPrompt = redactAll(original, r.secrets, null);
-    const userMessage = `${turns.length ? `<recent_context>\n${turns.map((t) => `[${t.role}]\n${t.text}`).join('\n\n')}\n</recent_context>\n\n` : ''}<raw_prompt>\n${safeOutboundPrompt}\n</raw_prompt>`;
+    const msgParts = [];
+    if (turns.length) msgParts.push(`<recent_context>\n${turns.map((t) => `[${t.role}]\n${t.text}`).join('\n\n')}\n</recent_context>`);
+    if (cleanChangedFiles) msgParts.push(`<changed_files>\n${cleanChangedFiles}\n</changed_files>`);
+    msgParts.push(`<raw_prompt>\n${safeOutboundPrompt}\n</raw_prompt>`);
+    const userMessage = msgParts.join('\n\n');
 
     const reqId = String(payload?.requestId || `enh_${Date.now()}_${++this._seq}`).trim();
-    this._inflight.get(reqId)?.abort?.(mkErr('Replaced', { name: 'AbortError' }));
-    const ctl = new AbortController(); this._inflight.set(reqId, ctl);
+    this._cancelledRequestIds.delete(reqId);
+    this._activeControllers.get(reqId)?.abort?.(mkErr('Replaced', { name: 'AbortError' }));
+    const ctl = new AbortController();
+    this._activeControllers.set(reqId, ctl);
     const ext = payload?.signal || null, onExt = () => ctl.abort(ext?.reason || mkErr('Request cancelled', { name: 'AbortError' }));
     if (ext) { if (ext.aborted) onExt(); else ext.addEventListener('abort', onExt, { once: true }); }
 
     try {
-      const maxTokens = isReasoningModel(r.model) ? Math.min(8192, Math.max(2048, Math.ceil(original.length * 2))) : Math.min(4096, Math.max(1024, Math.ceil(original.length * 1.5)));
-      const { res, protocol } = await this._sendChat({ baseUrl: r.profile.baseUrl, apiKey: r.profile.apiKey, protocol: r.protocol, model: r.model, systemPrompt, messages: [{ role: 'user', content: userMessage }], temperature: 0.3, maxTokens, extraBody: payload?.extraBody || null }, r.profile, { secrets: r.secrets, signal: ctl.signal, timeoutMs: r.profile.timeoutMs });
-      const fail = (reason, error, ex) => ({ ok: false, reason, error, latencyMs: res.latencyMs, ...ex });
-      if (!res.ok) return res.cancelled ? { ok: false, cancelled: true, reason: 'cancelled', error: 'cancelled' } : res.blocked ? fmtFail(res) : res.reason === 'timeout' ? fail('timeout', res.error, { code: 'timeout' }) : fmtFail(res, { reason: 'upstream-error' });
+      const maxTokens = isReasoningModel(r.model) ? Math.min(8192, Math.max(2048, Math.ceil(original.length * 2))) : Math.min(4096, Math.max(1536, Math.ceil(original.length * 1.5)));
+      const useStream = payload?.stream === true;
+
+      if (useStream) {
+        const transport = typeof hooks?.transport === 'function' ? hooks.transport : this._streamTransport;
+        const streamReq = buildStreamChatReq({
+          baseUrl: r.profile.baseUrl,
+          apiKey: r.profile.apiKey,
+          protocol: r.protocol,
+          model: r.model,
+          systemPrompt,
+          messages: [{ role: 'user', content: userMessage }],
+          temperature: presetSpec.temperature,
+          maxTokens,
+          extraBody: payload?.extraBody || null,
+        });
+        let parsedStreamUrl = null;
+        try { parsedStreamUrl = new URL(normUrl(streamReq.url)); } catch {}
+        if (parsedStreamUrl) {
+          const sHost = parsedStreamUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+          const sPort = parsedStreamUrl.port ? Number(parsedStreamUrl.port) : parsedStreamUrl.protocol === 'https:' ? 443 : 80;
+          if (!BLOCKED_AI_PORTS.has(sPort) && !isBlockedSsrfHost(sHost) && isRemoteInsecureHttpWithCredentials(parsedStreamUrl, r.profile?.apiKey, streamReq.headers, Boolean(r.profile?.allowInsecureHttp))) {
+            return {
+              ok: false,
+              blocked: true,
+              errorCode: 'insecure_http_blocked',
+              code: 'insecure_http_blocked',
+              reason: 'insecure_http_blocked',
+              error: 'Refused to send credentials over remote non-loopback HTTP',
+              requestId: reqId,
+              latencyMs: 0,
+            };
+          }
+        }
+        const prep = await this._prepareOutboundTarget(streamReq.url, r.profile, {
+          secrets: r.secrets,
+          signal: ctl.signal,
+          timeoutMs: r.profile.timeoutMs,
+          transport,
+        });
+        if (!prep.ok) {
+          const cls = classifyStreamError({ status: prep.status, error: prep.error, reason: prep.reason, secrets: r.secrets });
+          return { ...prep, errorCode: prep.errorCode || cls.errorCode, requestId: reqId };
+        }
+        const extraKeys = payload?.extraBody && typeof payload.extraBody === 'object' ? Object.keys(payload.extraBody) : [];
+        let emittedChunks = false;
+        const runStream = (bodyObj) => streamEnhancementRequest({
+          url: prep.cleanUrl,
+          init: { method: 'POST', headers: streamReq.headers, body: JSON.stringify(bodyObj) },
+          protocol: streamReq.protocol,
+          profile: r.profile,
+          proxyInfo: prep.proxy,
+          pinnedIp: prep.ip,
+          allowTunFakeIp: Boolean(prep.safety?.tunFakeIp),
+          validateUrlFn: (u, o) => validateOutboundProfileUrl(u, o),
+          signal: ctl.signal,
+          firstByteTimeoutMs: clampMs(payload?.firstByteTimeoutMs ?? prep.timeoutMs, prep.timeoutMs),
+          totalTimeoutMs: clampMs(payload?.totalTimeoutMs ?? (this._requestTimeoutMs !== null ? this._requestTimeoutMs : (prep.timeoutMs >= 5000 ? Math.max(55000, prep.timeoutMs) : prep.timeoutMs)), prep.timeoutMs),
+          maxChars: MAX_ENHANCED_CHARS,
+          secrets: r.secrets,
+          transport,
+          fetchImpl: this._fetchImpl,
+          dnsLookup: this._dnsLookup,
+          networkInterfacesFn: this._networkInterfacesFn,
+          env: this._env,
+          platform: this._platform,
+          execFileAsyncFn: this._execFileAsyncFn,
+          proxyResolver: this._proxyResolver,
+          proxyFetch: this._proxyFetch,
+          configDir: this.configDir,
+          legacyConfigDir: this.legacyConfigDir,
+          skipDnsLookup: prep.skipDnsLookup,
+          onDelta: (delta, text) => {
+            emittedChunks = true;
+            if (typeof hooks?.onChunk === 'function') {
+              hooks.onChunk({
+                requestId: reqId,
+                delta: redactAll(delta, r.secrets, null),
+                text: redactAll(text, r.secrets, null),
+              });
+            }
+          },
+        });
+        let sRes = await runStream(streamReq.body);
+        if (!sRes.ok && !emittedChunks && (sRes.status === 400 || sRes.status === 422)) {
+          const errText = sRes.rawText || sRes.error || '';
+          const adapted = adaptBody(streamReq.body, streamReq.protocol, errText, extraKeys);
+          if (adapted) {
+            sRes = await runStream(adapted);
+            if (sRes.ok) recordRejectedParams(r.profile.baseUrl, r.model, streamReq.body, adapted, errText);
+          }
+        }
+        if (sRes.aborted || sRes.cancelled || this._cancelledRequestIds.has(reqId)) {
+          return { ok: false, cancelled: true, errorCode: 'cancelled', reason: 'cancelled', error: 'cancelled', requestId: reqId };
+        }
+        if (!sRes.ok) {
+          const safePartial = sRes.partialText !== undefined ? redactAll(sRes.partialText, r.secrets, null) : undefined;
+          return {
+            ok: false,
+            errorCode: sRes.errorCode || 'provider_error',
+            reason: sRes.reason || (sRes.errorCode === 'timeout' ? 'timeout' : 'upstream-error'),
+            error: sRes.error,
+            ...(sRes.incomplete ? { incomplete: true } : {}),
+            ...(sRes.finishReason ? { finishReason: sRes.finishReason } : {}),
+            ...(safePartial !== undefined ? { partialText: safePartial } : {}),
+            ...(sRes.status ? { status: sRes.status } : {}),
+            ...(sRes.blocked ? { blocked: true, code: sRes.code } : {}),
+            latencyMs: sRes.latencyMs,
+            requestId: reqId,
+          };
+        }
+        return this._finalizeEnhancedOutput(sRes.text, original, r, {
+          taskType,
+          preset,
+          reqId,
+          protocol: streamReq.protocol,
+          latencyMs: sRes.latencyMs,
+          streamed: true,
+          streamTruncated: Boolean(sRes.truncated),
+          hasRecentContext,
+          maxExpansionRatio: presetSpec.maxExpansionRatio,
+        });
+      }
+
+      const { res, protocol } = await this._sendChat({
+        baseUrl: r.profile.baseUrl,
+        apiKey: r.profile.apiKey,
+        protocol: r.protocol,
+        model: r.model,
+        systemPrompt,
+        messages: [{ role: 'user', content: userMessage }],
+        temperature: presetSpec.temperature,
+        maxTokens,
+        extraBody: payload?.extraBody || null,
+      }, r.profile, { secrets: r.secrets, signal: ctl.signal, timeoutMs: r.profile.timeoutMs });
+      const fail = (reason, error, ex) => ({ ok: false, errorCode: 'provider_error', reason, error, latencyMs: res.latencyMs, requestId: reqId, ...ex });
+      if (!res.ok) {
+        if (res.cancelled || this._cancelledRequestIds.has(reqId)) {
+          return { ok: false, cancelled: true, errorCode: 'cancelled', reason: 'cancelled', error: 'cancelled', requestId: reqId };
+        }
+        const cls = classifyStreamError({
+          status: res.status,
+          error: res.error,
+          timedOut: res.reason === 'timeout' || res.code === 'timeout',
+          reason: res.reason,
+          secrets: r.secrets,
+        });
+        if (res.blocked) return fmtFail(res, { errorCode: cls.errorCode, requestId: reqId });
+        if (res.reason === 'timeout') return fail('timeout', res.error, { code: 'timeout', errorCode: 'timeout' });
+        return fmtFail(res, { reason: 'upstream-error', errorCode: cls.errorCode, requestId: reqId });
+      }
       let parsed;
       try { parsed = JSON.parse(res.text); } catch { return fail('invalid_response', 'Invalid JSON response', { code: 'invalid_response', status: res.status }); }
       const ex = extractAssistantResult(parsed, protocol);
       if (ex.truncated) return fail('truncated', 'prompt_enhancement_truncated', { finishReason: ex.finishReason });
       if (ex.blocked) return fail('safety-blocked', ex.blockReason || 'prompt_enhancement_blocked', { finishReason: ex.finishReason });
-      let enhanced = cleanEnhancedOutput(ex.text);
-      if (enhanced.length > MAX_ENHANCED_CHARS) return fail('truncated', 'prompt_enhancement_truncated');
-      enhanced = restoreMissingUrls(original, enhanced);
-      if (enhanced.length > MAX_ENHANCED_CHARS) return fail('truncated', 'prompt_enhancement_truncated');
-      enhanced = redactAll(enhanced, r.secrets, null);
-      const issue = detectOutputIssue(original, enhanced, ex);
-      if (issue && ISSUE_MAP[issue]) return fail(ISSUE_MAP[issue][0], ISSUE_MAP[issue][1]);
-      const tokensPreserved = issue !== 'missing-tokens';
-      const warning = issue === 'missing-tokens' || issue === 'language-mismatch' ? issue : '';
-      return { ok: true, enhanced, original, taskType, model: r.model, protocol, profileId: r.profileId, profileName: r.profileName, latencyMs: res.latencyMs, tokensPreserved, ...(warning && { warning }), ...(ex.finishReason && { finishReason: ex.finishReason }) };
+      return this._finalizeEnhancedOutput(ex.text, original, r, {
+        taskType,
+        preset,
+        reqId,
+        protocol,
+        latencyMs: res.latencyMs,
+        streamed: false,
+        finishReason: ex.finishReason,
+        hasRecentContext,
+        maxExpansionRatio: presetSpec.maxExpansionRatio,
+      });
     } finally {
       if (ext) try { ext.removeEventListener('abort', onExt); } catch {}
-      if (this._inflight.get(reqId) === ctl) this._inflight.delete(reqId);
+      this._cancelledRequestIds.delete(reqId);
+      if (this._activeControllers.get(reqId) === ctl) this._activeControllers.delete(reqId);
     }
   }
 
-  async handleAction(action, payload = {}) {
-    if (!PROMPT_ENHANCER_ACTIONS.has(action)) return { ok: false, error: `Unsupported prompt enhancer action: ${String(action || '')}` };
-    const map = { 'get-config': () => this.getPublicState(), 'save-config': () => (this.saveConfig(payload), this.getPublicState()), 'fetch-models': () => this.fetchModels(payload), 'test-connection': () => this.testConnection(payload), enhance: () => this.enhance(payload), cancel: () => this.cancel(payload) };
+  async handleAction(action, payload = {}, hooks = {}) {
+    if (!PROMPT_ENHANCER_ACTIONS.has(action)) {
+      return { ok: false, error: `Unsupported prompt enhancer action: ${String(action || '')}` };
+    }
+    const map = {
+      'get-config': () => this.getPublicState(),
+      'save-config': () => (this.saveConfig(payload), this.getPublicState()),
+      'fetch-models': () => this.fetchModels(payload),
+      'test-connection': () => this.testConnection(payload),
+      enhance: () => this.enhance(payload, hooks),
+      cancel: () => this.cancel(payload),
+    };
     return map[action]();
   }
 
-  dispose() { this.cancel(); }
+  dispose() { this.cancel(); this._cancelledRequestIds.clear(); }
 }
 
 export function createPromptEnhancerService(options = {}) { return new PromptEnhancerService(options); }

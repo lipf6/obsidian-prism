@@ -818,7 +818,7 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
     '.ag-cs-code-fold-btn',
     'data-ag-cs-code-folded="1"',
     '.agy-md-table.md-table-frame',
-    ':not([data-testid="entity-pill"])',
+    ':not([data-testid="entity-pill"],.inline-pill,[data-testid="resource-link"],.ag-prism-thought-file-pill)',
     '[data-testid="running-items-panel"]',
     '[data-testid="background-task-command"]',
     '[data-testid="subagent-node"]',
@@ -852,10 +852,10 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
     '[data-ag-cs-accent="cobalt"]>body',
     '[data-ag-cs-accent="mono"]>body',
     '[data-ag-cs-palette="host"]>body',
-    '[data-ag-cs-telemetry="off"] :is(#ag-pulse-status-bar,[data-ag-pulse-bar="true"]){display:none !important;}',
-    '[data-ag-cs-composer="on"]:not([data-ag-cs-telemetry="off"]) .agy-composer-footer>:is(#ag-pulse-status-bar,',
+    '[data-ag-cs-telemetry="off"] :is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],[data-ag-prism-fallback="1"]){display:none !important;}',
+    '[data-ag-cs-composer="on"]:not([data-ag-cs-telemetry="off"]) .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([hidden]):not([data-ag-prism-hidden="1"])',
     ':is(.agy-composer-footer,[data-testid="input-box-bottom-toolbar"]){position:relative !important;z-index:32 !important;}',
-    ':is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar):not([data-layout="blocked"]){z-index:36 !important;}',
+    ':is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([data-layout="blocked"]){z-index:36 !important;}',
     '[data-ag-cs-composer="off"] .surface-composer-card>.ag-cs-prism-rim-cv{display:none !important;',
     '&:not([data-ag-cs-home="off"]) .agy-home{',
     '[data-ag-cs-sidebar="on"][data-ag-cs-sidebar-compact="on"]',
@@ -868,6 +868,11 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
   ]) {
     assert.ok(css.includes(contract), `Expected style.css to enforce #153 fix contract: ${contract}`);
   }
+  assert.equal(
+    css.includes('[data-ag-cs-telemetry="off"] :is(#ag-pulse-status-bar'),
+    false,
+    'telemetry="off" must never hide external #ag-pulse-status-bar'
+  );
 
   // 5) D11 dead-rule purge, high-frequency 5 native surfaces & hard redlines
   for (const dead of [
@@ -894,13 +899,14 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
   }
   for (const ch6Sel of [
     '[data-ag-diff-chip="1"]',
-    '.ag-cs-diff-ctx-menu',
     '.ag-cs-inline-diff-loading',
   ]) {
     const hasOwnRule = ch6Sel.startsWith('.') ? css.includes(`${ch6Sel}{`) : css.includes(ch6Sel);
     assert.equal(hasOwnRule, false, `Channel 1 style.css must decouple Inline Diff rule ${ch6Sel} into Channel 6`);
     assert.ok(inlineDiffMod.INLINE_DIFF_CSS.includes(ch6Sel), `Channel 6 inline-diff-client.js CSS must cover ${ch6Sel}`);
   }
+  assert.equal(css.includes('.ag-cs-diff-ctx-menu{'), false);
+  assert.equal(inlineDiffMod.INLINE_DIFF_CSS.includes('.ag-cs-diff-ctx-menu'), false, 'M3 removes legacy .ag-cs-diff-ctx-menu');
   for (const d11Sel of [
     '[data-ag-perm-selected="1"]',
     '[data-testid="permissions-sandbox-hint"]',
@@ -1398,24 +1404,12 @@ test('D11: vertical flex-row->flex-col inline diff (no header bar + floating SVG
     assert.ok(box.querySelectorAll('.ag-cs-inline-diff-line.is-add').length >= 2);
     assert.ok(box.querySelectorAll('.ag-cs-inline-diff-line.is-del').length >= 1);
 
-    // Right-click on merged chip or diff box opens Obsidian context menu; clicking "Open in Sidebar" triggers native badge click
-    let ctxPrevented = false;
-    env.win.dispatchEvent({
-      type: 'contextmenu',
-      target: fileChip,
-      clientX: 120,
-      clientY: 160,
-      preventDefault() { ctxPrevented = true; },
-      stopPropagation() {},
-    });
-    assert.equal(ctxPrevented, true, 'Right-click on merged diff chip must open custom Obsidian menu');
-    const ctxMenu = env.body.querySelector('.ag-cs-diff-ctx-menu');
-    assert.ok(ctxMenu, 'Must mount .ag-cs-diff-ctx-menu on right-click');
-    const ctxItems = ctxMenu.querySelectorAll('.ag-cs-diff-ctx-item');
-    assert.ok(ctxItems.length >= 2, 'Context menu must provide toggle + open in sidebar');
-    ctxItems[1].dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {} });
-    assert.equal(nativeSidebarClicks, 1, 'Sidebar menu item must trigger native diff click');
-    assert.equal(env.body.querySelector('.ag-cs-diff-ctx-menu'), null, 'Context menu must close after click');
+    // Clicking [Open in Sidebar] button inside M3 32px topbar triggers native badge click; Ch6 leaves contextmenu to Ch16
+    const openSbBtn = box.querySelector('[data-ag-diff-act="sidebar"]');
+    assert.ok(openSbBtn, 'M3 topbar must mount [data-ag-diff-act="sidebar"] button');
+    openSbBtn.dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {} });
+    assert.equal(nativeSidebarClicks, 1, 'Sidebar button must trigger native diff click');
+    assert.equal(env.body.querySelector('.ag-cs-diff-ctx-menu'), null, 'M3 removes legacy .ag-cs-diff-ctx-menu');
 
     // Toggling again closes inline diff cleanly
     assert.equal(ctl.toggleInlineDiffPreview(diffBadge), true);
@@ -1424,7 +1418,8 @@ test('D11: vertical flex-row->flex-col inline diff (no header bar + floating SVG
     assert.equal(diffBadge.hasAttribute('data-ag-inline-diff-open'), false);
     assert.equal(spanWrap.hasAttribute('data-ag-inline-diff-open'), false);
 
-    // Fast inertial scroll-to-bottom glide
+    // Fast inertial scroll-to-bottom glide (clear prior inline-diff syncOverflow rAF first)
+    rafQueue.length = 0;
     assert.equal(ctl.runFastScrollToBottom(scrollBtn), true);
     assert.equal(scrollBtn.getAttribute('data-ag-scrolling'), '1');
     nowMs = 200;
@@ -1685,9 +1680,9 @@ test('D13: inline diff escapes narrow 255px inner block to full-width 754px step
 
     const addLines = diffBox.querySelectorAll('.ag-cs-inline-diff-line.is-add');
     assert.equal(addLines.length, 3);
-    assert.equal(addLines[0].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'First row in contiguous add group shows +');
-    assert.equal(addLines[1].querySelector('.ag-cs-inline-diff-sign')?.textContent, '┆', 'Continuation row shows ┆ merged connector');
-    assert.equal(addLines[2].querySelector('.ag-cs-inline-diff-sign')?.textContent, '┆', 'End row shows ┆ merged connector');
+    assert.equal(addLines[0].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'First row in add group shows +');
+    assert.equal(addLines[1].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'M3 renders clean + without jagged dashes');
+    assert.equal(addLines[2].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'End row renders clean + without jagged dashes');
     assert.ok(addLines[2].querySelector('.ag-cs-inline-diff-wrap-tag'), 'Truncated single long line renders wrap indicator tag');
 
     const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
@@ -1696,7 +1691,7 @@ test('D13: inline diff escapes narrow 255px inner block to full-width 754px step
     const bqBaseRule = css.split('\n').find((l) => l.includes(':is(blockquote,.markdown-alert){')) || '';
     const bqRule = css.split('\n').find((l) => l.includes('& blockquote{')) || '';
     assert.ok(
-      /border:(?:none|0)\s*!important/.test(bqBaseRule + bqRule) && bqRule.includes('transparent 98%') && bqRule.includes('box-shadow:0 0 4px'),
+      /border:(?:none|0)\s*!important/.test(bqBaseRule + bqRule) && /(?:transparent|#0000)\s+98%/.test(bqRule) && bqRule.includes('box-shadow:0 0 4px'),
       'Blockquote must use calm flat wash with gentle right fade (98%) and subtle left glow'
     );
     assert.equal(bqRule.includes('radial-gradient'), false, 'Blockquote must not have harsh radial spotlight on multi-line expanded blocks');
@@ -1803,7 +1798,7 @@ test('Wave D18.5 / D19: [data-sash-handle] stays transparent at rest, nested scr
   assert.match(fixedScrollRule, /width:9px\s*!important;/, 'Floating vertical sub-scrollbar hitbox must narrow from 12px to 9px');
   assert.match(
     fixedScrollRule,
-    /:not\(:hover\):not\(\[data-hovered="true"\]\):not\(\[data-dragging="true"\]\):not\(\[data-expanded="true"\]\) \[data-testid="overlay-scrollbar-thumb"\]\{width:3\.5px\s*!important;opacity:\.38\s*!important;?\}/,
+    /:not\(:hover,\[data-hovered="true"\],\[data-dragging="true"\],\[data-expanded="true"\]\) \[data-testid="overlay-scrollbar-thumb"\]\{width:3\.5px\s*!important;opacity:\.38\s*!important;?\}/,
     'Floating sub-scrollbar thumb must shrink to 3.5px / 0.38 filament when pointer is not interacting with track'
   );
   assert.match(
@@ -2004,7 +1999,7 @@ test('Wave D20: ui-runtime mounts bottom prism-reflect on interaction-takeover-c
   const artifactFacetLine =
     css.split('\n').find((l) => l.includes(':is([data-testid="artifact-card"],[data-testid="bubble-artifact-card"],.artifact-card')) || '';
   assert.ok(
-    /background-color:var\(--_k0\)\s*!important/.test(artifactFacetLine) &&
+    /background(?:-color)?:var\(--_k0\)\s*!important/.test(artifactFacetLine) &&
       /border:1px solid var\(--_kb\)\s*!important/.test(artifactFacetLine) &&
       /box-shadow:var\(--_ks2\)\s*!important/.test(artifactFacetLine),
     'Artifact cards must adopt smoked-obsidian facet tokens (--_k0 / --_kb / --_ks2)'
@@ -2022,14 +2017,14 @@ test('Wave D20: ui-runtime mounts bottom prism-reflect on interaction-takeover-c
     css.split('\n').find((l) => l.includes('[data-testid="artifact-card"]>div.mt-1{')) || '';
   assert.ok(
     artifactFooterDividerLine.includes('&::before{') &&
-      artifactFooterDividerLine.includes('linear-gradient(90deg,transparent,var(--_kd) 12%,var(--_kd) 88%,transparent)'),
+      /linear-gradient\(90deg,(?:transparent|#0000),var\(--_kd\) 12%,var\(--_kd\) 88%,(?:transparent|#0000)\)/.test(artifactFooterDividerLine),
     'Artifact card action footer div.mt-1 must render an inset fade hairline divider'
   );
 
   // 3) .proceed-button raised graphite keycap (--_k2, zero plastic primary-16% tint) & ghost secondary buttons
   const proceedLine = css.split('\n').find((l) => l.startsWith('& .proceed-button{')) || '';
   assert.ok(
-    /background-color:var\(--_k2\)\s*!important/.test(proceedLine) && /border-radius:8px\s*!important/.test(proceedLine),
+    /background(?:-color)?:var\(--_k2\)\s*!important/.test(proceedLine) && /border-radius:8px\s*!important/.test(proceedLine),
     '.proceed-button must use raised graphite keycap token var(--_k2)'
   );
   assert.equal(
@@ -2083,7 +2078,7 @@ test('Wave D20: ui-runtime mounts bottom prism-reflect on interaction-takeover-c
     /& \.surface-composer-card\{z-index:auto\s*!important;?\}/,
     '.surface-composer-card must set z-index:auto !important to unseal Tailwind z-[1] stacking context'
   );
-  const pulseZMatch = css.match(/:is\(#ag-prism-pulse-bar,\[data-ag-prism-pulse-bar\],#ag-pulse-status-bar\):not\(\[data-layout="blocked"\]\)\{z-index:(\d+)\s*!important;?\}/);
+  const pulseZMatch = css.match(/:is\(#ag-prism-pulse-bar,\[data-ag-prism-pulse-bar\]\):not\(\[data-layout="blocked"\]\)\{z-index:(\d+)\s*!important;?\}/);
   const takeoverZMatch = css.match(/\[data-testid="interaction-takeover-card"[^\n{]*\{[^}]*z-index:(\d+)\s*!important;?/);
   assert.ok(pulseZMatch && takeoverZMatch, 'Both #ag-prism-pulse-bar and interaction-takeover-card z-index rules must exist');
   const pulseZ = Number(pulseZMatch[1]);
@@ -2552,14 +2547,13 @@ test('inline-diff narrow-pane chip overflow guard & CJK action-verb exclusion', 
     'diff chip file pill must truncate long filenames with ellipsis'
   );
   assert.ok(
-    chipLine.includes('& [data-testid="diff-line-count"]{flex-shrink:0 !important;white-space:nowrap;') &&
+    chipLine.includes('& [data-testid="diff-line-count"]{flex-shrink:0;white-space:nowrap;') &&
       css.includes('[data-testid="diff-line-count"]{display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap;'),
     'diff-line-count badge must remain flex-shrink:0 so +N -M never clips offscreen'
   );
-  const lightChipLine = css.split('\n').slice(25).find((l) => l.includes('[data-ag-diff-chip="1"]{')) || '';
   assert.ok(
-    lightChipLine.includes('[data-ag-diff-chip-file="1"] :is([data-testid="entity-pill"],.inline-pill){background:transparent !important;border-color:transparent !important;box-shadow:none !important;}'),
-    'light theme must clear inner entity-pill box chrome inside merged diff chip'
+    chipLine.includes('[data-ag-diff-chip-file="1"] :is([data-testid="entity-pill"],.inline-pill){background:transparent !important;border-color:transparent !important;border-width:0 !important;box-shadow:none !important;'),
+    'Merged diff chip must clear inner entity-pill box chrome using theme-adaptive tokens'
   );
 
   const env = createMockEnv();
@@ -2783,4 +2777,93 @@ test('profile-live-perf.mjs 600ms 1+1 liveness probe skips hung target 0, select
     /WebSocket IO 握手成功.*V8 主线程阻塞.*1\+1 探活超时/
   );
   assert.deepEqual(closed, ['ws://127.0.0.1:9222/0', 'ws://127.0.0.1:9222/1'], 'all hung sessions must close without leak');
+});
+
+test('Issue #419: AGY 2.40.0 dual .agy-scroll-bottom lets top-4 Scroll to Top pass natively while bottom-4 glides to bottom', () => {
+  const env = createMockEnv();
+  const conv = env.createElement('div', { 'data-testid': 'conversation-view' });
+  const overlayHost = env.createElement('div', { 'data-autoscroll-overlay-host': 'true', class: 'relative flex flex-col flex-1 grow h-full w-full min-h-0' });
+  const vp = env.createElement('div', { 'data-testid': 'autoscroll-viewport' });
+  vp.scrollHeight = 2400;
+  vp.clientHeight = 600;
+  vp.scrollTop = 400;
+
+  // DOM idx 0: AGY 2.40.0 top-4 "Scroll to Top" button
+  const topBtn = env.createElement('button', { class: 'agy-scroll-bottom top-4', 'aria-label': 'Scroll to Top' });
+  const topSvg = env.createElement('svg');
+  const topPath = env.createElement('path', { d: 'M450-180V-665.08L480-780' });
+  topSvg.appendChild(topPath);
+  topBtn.appendChild(topSvg);
+
+  // DOM idx 1: AGY 2.40.0 bottom-4 "Scroll to Bottom" button
+  const bottomBtn = env.createElement('button', { class: 'agy-scroll-bottom bottom-4', 'aria-label': '滚动到底部' });
+  const botSvg = env.createElement('svg');
+  const botPath = env.createElement('path', { d: 'M450-780v485.08L480-180' });
+  botSvg.appendChild(botPath);
+  bottomBtn.appendChild(botSvg);
+
+  // Fallback-only top button (no top-4 class, detected via aria-label / style.top / SVG path)
+  const labelTopBtn = env.createElement('button', { class: 'agy-scroll-bottom', 'aria-label': 'Back to Top' });
+  const styleTopBtn = env.createElement('button', { class: 'agy-scroll-bottom' });
+  styleTopBtn.style.top = '16px';
+  const pathTopBtn = env.createElement('button', { class: 'agy-scroll-bottom' });
+  const pSvg = env.createElement('svg');
+  pSvg.appendChild(env.createElement('path', { d: 'M450-180V-665L480-780' }));
+  pathTopBtn.appendChild(pSvg);
+
+  overlayHost.appendChild(vp);
+  overlayHost.appendChild(topBtn);
+  overlayHost.appendChild(bottomBtn);
+  overlayHost.appendChild(labelTopBtn);
+  overlayHost.appendChild(styleTopBtn);
+  overlayHost.appendChild(pathTopBtn);
+  conv.appendChild(overlayHost);
+  env.body.appendChild(conv);
+
+  const rafQueue = [];
+  let nowMs = 0;
+  env.win.performance = { now: () => nowMs };
+  env.win.requestAnimationFrame = (cb) => { rafQueue.push(cb); return rafQueue.length; };
+  env.win.cancelAnimationFrame = () => {};
+
+  const ctl = enhancerMod.createHostEnhancerController({
+    doc: env.doc,
+    win: env.win,
+    getLang: () => 'zh-CN',
+    getConfig: () => ({ scrollBottomMotion: 'smooth', motionLevel: 'standard' }),
+  });
+
+  try {
+    for (const tb of [topBtn, labelTopBtn, styleTopBtn, pathTopBtn]) {
+      assert.equal(ctl.runFastScrollToBottom(tb), false, 'Top scroll button must never run fast scroll-to-bottom');
+    }
+
+    let topPrevented = false;
+    let topStopped = false;
+    env.win.dispatchEvent({
+      type: 'click',
+      target: topPath,
+      preventDefault() { topPrevented = true; },
+      stopPropagation() { topStopped = true; },
+    });
+    assert.equal(topPrevented, false, 'Clicking top button must not call preventDefault');
+    assert.equal(topStopped, false, 'Clicking top button must not call stopPropagation');
+    assert.equal(vp.scrollTop, 400, 'Clicking top button must not alter scrollTop');
+
+    let botPrevented = false;
+    let botStopped = false;
+    env.win.dispatchEvent({
+      type: 'click',
+      target: botPath,
+      preventDefault() { botPrevented = true; },
+      stopPropagation() { botStopped = true; },
+    });
+    assert.equal(botPrevented, true, 'Clicking bottom button must engage smooth scroll-to-bottom');
+    assert.equal(botStopped, true);
+    nowMs = 800;
+    while (rafQueue.length) rafQueue.shift()();
+    assert.equal(vp.scrollTop, 1800, 'Bottom button glide must scroll viewport to bottom');
+  } finally {
+    ctl.destroy();
+  }
 });

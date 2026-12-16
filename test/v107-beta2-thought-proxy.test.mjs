@@ -29,6 +29,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
+const THOUGHT_DEPS_SRC = ['thought-markdown-pills.js', 'thought-stream-dom.js'].map((f) => fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
 
 function mkRealTempDir(prefix) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -1036,7 +1037,7 @@ test('4) Issue #27 five root-cause regressions: streaming wakeup without flags.l
   });
   docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
   docEl.setAttribute('data-ag-cs-motion', 'off');
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
 
   try {
@@ -1275,7 +1276,7 @@ test('5) Issue #27 tool execution summaries: default OFF, merged single batch re
     },
   });
   docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
 
   try {
@@ -1855,7 +1856,7 @@ test('10) Red-team #192 [P1-2, P1-3 & P2-4]: detached DOM pruning, React TextNod
     },
   });
   docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
 
   try {
@@ -2275,7 +2276,7 @@ test('14) Conversation titles auto-translation: config persistence, safe filteri
     });
     docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
     docEl.setAttribute('data-ag-prism-sidebar-studio', 'on');
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     const api = sandbox.__agPrismThought;
 
     // Sidebar row 1: English title + timestamp + child button + badge
@@ -2912,7 +2913,7 @@ test('16) Red-team #229 regressions: full secret redaction (URL-encoded/Base64/e
       },
     });
     cEnv.docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
-    vm.runInNewContext(clientSrc, cEnv.sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, cEnv.sandbox);
     const cApi = cEnv.sandbox.__agPrismThought;
 
     const trig = cEnv.doc.createElement('button', { 'data-testid': 'thinking-collapsible-trigger', 'aria-expanded': 'true' });
@@ -2980,7 +2981,7 @@ test('17) Red-team #230 regressions: sidebarStudio attr, breadcrumb last-segment
     });
     docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
     docEl.setAttribute('data-ag-prism-sidebar-studio', 'on');
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     const api = sandbox.__agPrismThought;
 
     // 1) Sidebar Studio node without data-ag-prism-sidebar-owned but with .ag-prism-sb-* class -> must be skipped via data-ag-prism-sidebar-studio="on"
@@ -3104,7 +3105,7 @@ test('17) Red-team #230 regressions: sidebarStudio attr, breadcrumb last-segment
       },
     });
     raceEnv.docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
-    vm.runInNewContext(clientSrc, raceEnv.sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, raceEnv.sandbox);
     const raceApi = raceEnv.sandbox.__agPrismThought;
     const raceRow = raceEnv.doc.createElement('div', { 'data-testid': 'conversation-row-sidebar' });
     const raceTitle = raceEnv.doc.createElement('span');

@@ -78,7 +78,7 @@ export function createWallpaperStateSnapshots(deps = {}) {
       mediaRecipes: recipes,
       mediaPresets: getConfigPresets().cloneMediaPresetsMap(config.mediaPresets),
       rev: streamCtrl.getRev(), serverRunning: streamCtrl.isRunning(), mediaError: getMediaError(),
-      configMutSeq: deps.getMutationSeq(), switchEpoch: deps.getSwitchEpoch(),
+      configMutSeq: deps.getMutationSeq(), configMutEpoch: typeof deps.getMutationEpoch === 'function' ? deps.getMutationEpoch() : '', switchEpoch: deps.getSwitchEpoch(),
     };
   }
 
@@ -87,7 +87,7 @@ export function createWallpaperStateSnapshots(deps = {}) {
     return {
       ok: true, config, activeTheme: 'dark', ...getSlotFields(config), steam: getSteamSummary(),
       diagnostics: getDiagnostics(), serverRunning: config.serverRunning,
-      configMutSeq: deps.getMutationSeq(), switchEpoch: deps.getSwitchEpoch(),
+      configMutSeq: deps.getMutationSeq(), configMutEpoch: typeof deps.getMutationEpoch === 'function' ? deps.getMutationEpoch() : '', switchEpoch: deps.getSwitchEpoch(),
     };
   }
 

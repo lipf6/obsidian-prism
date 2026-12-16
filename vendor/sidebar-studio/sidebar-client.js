@@ -8,7 +8,7 @@
   const SIDEBAR_STUDIO_CLIENT_V2 = '2.4.0';
   const STYLE_ID = 'ag-prism-sidebar-studio-css';
   const ROOT_ATTR = 'data-ag-prism-sidebar-owned';
-  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1']];
+  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-agi18n-ignore', 'true']];
   function markOwnedRoot(n) {
     if (n && n.setAttribute) { n.setAttribute(ROOT_ATTR, '1'); for (const [k, v] of NO_TR_ATTRS) n.setAttribute(k, v); }
     return n;
@@ -93,11 +93,10 @@
     ':host([data-ag-chat-minimal="1"]) .pv-qt{margin-top:4px!important;padding-top:8px!important;border-top:1px solid var(--ag-chat-pulse-bd,rgba(255,255,255,.08))!important}',
   ].join('');
 
-  // 可用的 5 款 Gemini 对话模型（简洁日常说明）
+  // 可用的 4 款 Gemini 对话模型（简洁日常说明）
   const DEFAULT_GEMINI_MODELS = [
     { id: 'Gemini 4 Neon', descKey: 'modelDescNeon', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
     { id: 'Gemini 4 Carbon', descKey: 'modelDescCarbon', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'High' },
-    { id: 'Gemini 4 Argon', descKey: 'modelDescArgon', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'High' },
     { id: 'Gemini 4 Hydrogen', descKey: 'modelDescHydrogen', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
     { id: 'Gemini 3.8 Flash', descKey: 'modelDescFlash', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'Medium' },
   ];
@@ -113,7 +112,7 @@
 
   const EFFORT_RANK = { Low: 0, Medium: 1, High: 2, XHigh: 3 };
 
-  // 9 语中性双层居中问候词库
+  // 11 语中性双层居中问候词库
   const HERO_GREETINGS = {
     'zh-CN': { eyeUser: ['你好，{user}', '嗨，{user}', '欢迎回来，{user}', '{user}，很高兴见到你'], eyeAnon: ['你好', '欢迎回来', '随时开始'], heads: ['今天需要我为你做些什么？', '想从哪里开始探索？', '随时聊聊你的新想法。', '有什么我可以帮你的？'] },
     'zh-TW': { eyeUser: ['你好，{user}', '嗨，{user}', '歡迎回來，{user}'], eyeAnon: ['你好', '歡迎回來', '隨時開始'], heads: ['今天需要我為你做些什麼？', '想從哪裡開始探索？', '隨時聊聊你的新想法。'] },
@@ -124,6 +123,8 @@
     fr: { eyeUser: ['Bonjour, {user}', 'Bon retour, {user}'], eyeAnon: ['Bonjour', 'Bon retour', 'Prêt quand vous l’êtes'], heads: ['Par où commençons-nous ?', 'Comment puis-je vous aider aujourd’hui ?', 'Que souhaitez-vous explorer ?'] },
     de: { eyeUser: ['Hallo, {user}', 'Willkommen zurück, {user}'], eyeAnon: ['Hallo', 'Willkommen zurück', 'Bereit, wann immer du bist'], heads: ['Womit sollen wir anfangen?', 'Wie kann ich dir heute helfen?', 'Was möchtest du erkunden?'] },
     tr: { eyeUser: ['Merhaba, {user}', 'Tekrar hoş geldin, {user}'], eyeAnon: ['Merhaba', 'Tekrar hoş geldin', 'Hazır olduğunda başla'], heads: ['Nereden başlayalım?', 'Bugün sana nasıl yardımcı olabilirim?', 'Neyi keşfetmek istersin?'] },
+    vi: { eyeUser: ['Chào {user}', 'Chào mừng trở lại, {user}'], eyeAnon: ['Xin chào', 'Chào mừng trở lại', 'Sẵn sàng bất cứ lúc nào'], heads: ['Chúng ta bắt đầu từ đâu nhé?', 'Hôm nay tôi có thể giúp gì cho bạn?', 'Bạn muốn khám phá điều gì nào?'] },
+    'pt-BR': { eyeUser: ['Olá, {user}', 'Que bom ver você de volta, {user}'], eyeAnon: ['Olá', 'Bem-vindo de volta', 'Quando estiver pronto, comece'], heads: ['Por onde começamos?', 'Como posso ajudar você hoje?', 'O que você gostaria de explorar?'] },
   };
 
   // M3 Expressive styles
@@ -380,7 +381,7 @@
     '.ag-prism-spark-files-pop{width:300px;max-height:360px}',
     '.ag-prism-spark-files-list{overflow-y:auto;max-height:220px;display:flex;flex-direction:column;gap:2px}',
     '.ag-prism-spark-file-size{font-size:10.5px;color:var(--ag-sb-dim);font-variant-numeric:tabular-nums;flex-shrink:0}',
-    'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="model-selector-trigger"]{height:32px!important;padding:0 12px!important;border-radius:999px!important;border:none!important;background:transparent!important;box-shadow:none!important;color:var(--ag-sb-muted)!important;font-size:12.5px!important}',
+    'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="model-selector-trigger"]{height:32px!important;padding:0 12px!important;border-radius:999px!important;border:none!important;background:transparent!important;box-shadow:none!important;color:var(--ag-sb-muted)!important;font-size:12.5px!important;text-box:normal!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="model-selector-trigger"]:hover{background:var(--ag-sb-hover)!important;color:var(--ag-sb-fg)!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="send-button"]{width:34px!important;height:34px!important;border-radius:999px!important;background:var(--ag-sb-send-ready-bg)!important;color:var(--ag-sb-send-ready-fg)!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="send-button"]:disabled{background:var(--ag-sb-send-idle-bg)!important;color:var(--ag-sb-send-idle-fg)!important}',
@@ -494,6 +495,8 @@
     if (s.startsWith('fr')) return 'fr';
     if (s.startsWith('de')) return 'de';
     if (s.startsWith('tr') || s === 'turkish' || s === 'türkçe') return 'tr';
+    if (s.startsWith('vi') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+    if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
     if (s.startsWith('en')) return 'en';
     return 'zh-CN';
   }

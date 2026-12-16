@@ -30,6 +30,22 @@ export function createSteamSelectionService(deps = {}) {
         lang: payload.lang || 'zh-CN', weExe: envInfo?.weExe || '', projectMeta: { projectDir: item.itemRealDir },
       });
       const common = { steamId: id, slot: slotKey, sceneSelected: true, propsHash, hasProperties: Boolean(info.hasProperties) };
+      if (!cacheHit && !payload.preferBaked && envInfo && envInfo.supported !== false) {
+        if (envInfo.weFound === false) {
+          return {
+            ok: false, code: 'we_not_found', missingDependency: 'we',
+            weFound: false, ffmpegFound: Boolean(envInfo.ffmpegFound), readyToRender: false,
+            steamId: id, error: 'Wallpaper Engine is missing', config: getConfigSync(slotKey),
+          };
+        }
+        if (envInfo.ffmpegFound === false) {
+          return {
+            ok: false, code: 'ffmpeg_not_found', missingDependency: 'ffmpeg',
+            weFound: Boolean(envInfo.weFound), ffmpegFound: false, readyToRender: false,
+            steamId: id, error: 'FFmpeg executable is missing', config: getConfigSync(slotKey),
+          };
+        }
+      }
       const runner = getWgcRunner();
       let fallbackReason = '';
       if (!payload.preferBaked && runner) {
@@ -73,6 +89,28 @@ export function createSteamSelectionService(deps = {}) {
             }, { rotateOnPathChange: true, activeTheme: hostTheme || slotKey, keepLiveScene: true });
             if (!saved?.ok) { await stopLiveScene({ closeWeWindow: true, forceCloseWeWindow: true, weExe: envInfo?.weExe || '' }); return saved; }
             return { ...saved, ...common, bakedScene: false, needsBake: false, engineMode: 'live-wgc', liveScene, previewPath: info.preview?.realPath || '' };
+          }
+          if ((liveResult?.code === 'we_not_found' || liveResult?.code === 'ffmpeg_not_found') && !cacheHit) {
+            if (willEnable || getLiveSceneState()?.slot === slotKey) {
+              await stopLiveScene({
+                closeWeWindow: true,
+                forceCloseWeWindow: true,
+                weExe: envInfo?.weExe || '',
+                standby: false,
+                reason: liveResult.code,
+              });
+            }
+            return {
+              ok: false,
+              code: liveResult.code,
+              missingDependency: liveResult.code === 'we_not_found' ? 'we' : 'ffmpeg',
+              weFound: liveResult.code !== 'we_not_found' && Boolean(envInfo?.weFound),
+              ffmpegFound: liveResult.code !== 'ffmpeg_not_found' && Boolean(envInfo?.ffmpegFound),
+              readyToRender: false,
+              steamId: id,
+              error: liveResult.error || liveResult.code,
+              config: getConfigSync(slotKey),
+            };
           }
           fallbackReason = liveResult?.code || 'wgc-rebind-fallback';
           log?.(`[wallpaper] live-wgc fallback to baked-loop for ${id}: code=${liveResult?.code || 'unknown'} error=${liveResult?.error || 'unknown'}`);

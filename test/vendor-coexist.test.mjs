@@ -258,7 +258,7 @@ test('Obsidian Prism brand compliance, GPL-3.0 LICENSE, NOTICE, CITATION.cff, TH
 
   const sidecarJson = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'sidecars', 'daemon', 'sidecar.json'), 'utf8'));
   assert.equal(sidecarJson.command, 'node');
-  assert.deepEqual(sidecarJson.args, ['main.mjs']);
+  assert.deepEqual(sidecarJson.args, ['../daemon/main.mjs']);
   assert.equal(sidecarJson.restart_policy, 'always');
   assert.equal(sidecarJson.display_name, 'Obsidian Prism Daemon');
   assert.equal(sidecarJson.has_web_ui, undefined);
@@ -304,7 +304,7 @@ test('Obsidian Prism brand compliance, GPL-3.0 LICENSE, NOTICE, CITATION.cff, TH
   const noticeSlugs = extractGithubRepoSlugs(noticesTxt);
   const readmeSlugs = extractGithubRepoSlugs(readmeTxt);
   const readmeZhSlugs = extractGithubRepoSlugs(readmeZhTxt);
-  const settingsSlugs = new Set((settingsPanelMod.UPSTREAM_CREDITS || []).map((c) => c.repo));
+  assert.ok(Buffer.byteLength(settingsPanelTxt, 'utf8') < 8192 && typeof settingsPanelMod.mountOrSyncSettingsSection === 'function', 'settings-panel.js must remain lightweight Dock bridge');
   const nineUpstreamSlugs = [
     '0DNANCY/agy-claude-style',
     'ATtacK030130/antigrative-dashboard',
@@ -321,12 +321,10 @@ test('Obsidian Prism brand compliance, GPL-3.0 LICENSE, NOTICE, CITATION.cff, TH
     assert.ok(noticeFileTxt.includes(slug), `NOTICE must credit ${slug}`);
     assert.ok(readmeSlugs.has(slug), `README.md must credit ${slug}`);
     assert.ok(readmeZhSlugs.has(slug), `docs/README.zh-CN.md must credit ${slug}`);
-    assert.ok(settingsSlugs.has(slug), `settings-panel.js must credit ${slug}`);
   }
   for (const holder of ['0DNANCY', 'AG Pulse contributors', 'LLYSH-HANNARI', 'Antigravity Chinese Localization Contributors', 'wp3171216237']) {
     assert.ok(noticesTxt.includes(holder), `THIRD_PARTY_NOTICES.md must retain MIT holder ${holder}`);
     assert.ok(noticeFileTxt.includes(holder), `NOTICE must retain MIT holder ${holder}`);
-    assert.ok(settingsPanelTxt.includes(holder), `settings-panel.js must retain MIT holder ${holder}`);
   }
   assert.ok(noticesTxt.includes('swarm-i18n-runtime.js') && noticesTxt.includes('swarm-zh-CN.json'), 'THIRD_PARTY_NOTICES.md §1.4 must document swarm-i18n-runtime.js & swarm-zh-CN.json');
   for (const contributor of ['@OyatsuSuki', '@yzd05', '@wanghaoyi216', '@Gruu6y']) {
@@ -1520,8 +1518,8 @@ test('PrismDaemon HS-1 & SEC-2: 68 rapid-fire setting updates, multi-window cros
     assert.equal(stB.vmWin.__agPrism.getState().cfg.palette, 'warm', 'Window B must receive Window A cross-window sync');
     assert.equal(stB.vmWin.__agPrism.getState().cfg.accentTone, 'cobalt');
     assert.ok(
-      totalAddScriptCalls <= 32,
-      `HS-1: Single-flight coalescing should collapse 68 rapid clicks across 2 windows × 13 dynamic channels (got ${totalAddScriptCalls})`
+      totalAddScriptCalls <= 38,
+      `HS-1: Single-flight coalescing should collapse 68 rapid clicks across 2 windows × 15+ dynamic channels (got ${totalAddScriptCalls})`
     );
 
     // Phase B (Cross-window epoch isolation): Window B (localWriteEpoch 1..12 << Window A's 68!) rapid-fires 12 updates
@@ -1591,8 +1589,8 @@ test('PrismDaemon HS-1 & SEC-2: 68 rapid-fire setting updates, multi-window cros
     assert.equal(stB.vmWin.__agPrism.getState().cfg.palette, 'obsidian', 'Window B must sync with reloaded Window A');
     assert.equal(stB.vmWin.__agPrism.getState().cfg.accentTone, 'iris');
     assert.ok(
-      activeScripts.size <= 28,
-      `HS-1: Active NewDocument script handles across 2 windows × 14 dynamic channels (main + Omni + Sidebar Studio + Inline Diff + Wallpaper + Periodic Picker + Mascot + Suggester + Home Studio + Telemetry + Effort Slider + Workbench Enhancer + Context Menu + Prism Dock) must never leak (got ${activeScripts.size})`
+      activeScripts.size <= 34,
+      `HS-1: Active NewDocument script handles across 2 windows × 15+ dynamic channels (main + Omni + Sidebar Studio + Inline Diff + Wallpaper + Periodic Picker + Mascot + Suggester + Home Studio + Telemetry + Effort Slider + Workbench Enhancer + Context Menu + Prism Dock + Codex Flow + Side Stage + Native Skin) must never leak (got ${activeScripts.size})`
     );
 
     await daemon.stop(false);
@@ -2466,7 +2464,7 @@ test('host-i18n runtime skips ag-pp- class prefix and #ag-prism-periodic-picker-
   const hostI18nMod = require(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-runtime.js'));
   const hostI18nSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-runtime.js'), 'utf8');
   assert.ok(hostI18nSrc.includes("'ag-pp-'"), "host-i18n-runtime.js must whitelist 'ag-pp-' class prefix");
-  assert.ok(hostI18nSrc.includes("'ag-prism-periodic-picker-root'"), "host-i18n-runtime.js must whitelist 'ag-prism-periodic-picker-root' ID");
+  assert.ok(hostI18nSrc.includes('ag-prism-periodic-picker-root'), "host-i18n-runtime.js must whitelist 'ag-prism-periodic-picker-root' ID");
 
   const mkNode = (tag, text) => {
     const attrs = new Map();
@@ -2717,75 +2715,67 @@ test('Battle 5: pulse-dashboard metrics.mjs BigInt/cadence drift guards & store.
     await store.refreshQuota(true);
     assert.equal(store.quota.length, 2, 'Throwing RetrieveUserQuotaSummary must fall back to GetUserStatus quotaInfo');
 
-    // When both RetrieveUserQuotaSummary throws AND GetUserStatus has no quotaInfo, propagate the error
+    // When GetUserStatus rejects with rpc_down, propagate the error cleanly
     const errStore = new MetricsStore({
+      async discover() { return { pid: 1, mode: 'renderer-proxy' }; },
       async call(method) {
-        if (method === 'GetUserStatus') return { userStatus: { email: 'none@example.com' } };
-        throw new Error('rpc_down');
+        if (method === 'GetUserStatus') throw new Error('rpc_down');
+        return {};
       },
     }, { dataDir: tmpDir, transcripts: null });
     await assert.rejects(() => errStore.refreshQuota(true), /rpc_down/);
 
-    // #335: MetricsStore.snapshot() marks fallback as connection='degraded', stale=true and recovers to live within 60s
+    // #335 & Risk #0: passive GetUserStatus quota is live when pools exist, marks empty_quota_groups as degraded, backs off 5s, and recovers to live
     const realNow = Date.now;
     let fakeClock = 1_765_000_000_000;
     Date.now = () => fakeClock;
     try {
       let mode = 'empty';
-      let quotaRpcCalls = 0;
+      let statusRpcCalls = 0;
       const degStore = new MetricsStore({
         server: { port: 0, csrf: '', pid: 7, mode: 'renderer-proxy' },
         discover: async () => ({ port: 0, csrf: '', pid: 7, mode: 'renderer-proxy' }),
-        call: async (method, body) => {
-          if (method === 'GetUserStatus') return userStatusPayload;
-          if (method === 'RetrieveUserQuotaSummary') {
-            quotaRpcCalls += 1;
-            if (mode === 'empty') return { groups: [], buckets: [] };
+        call: async (method) => {
+          if (method === 'GetUserStatus') {
+            statusRpcCalls += 1;
+            if (mode === 'empty') return { userStatus: { email: 'deg@example.test', cascadeModelConfigData: { clientModelConfigs: [] } } };
             if (mode === 'throw') throw new Error('quota_rpc_timeout');
-            return {
-              fetchedAt: fakeClock,
-              response: {
-                groups: [{
-                  displayName: 'Gemini',
-                  buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.91, resetTime: isoFuture }],
-                }],
-              },
-            };
+            return userStatusPayload;
           }
           return {};
         },
       }, { dataDir: tmpDir, transcripts: null, background: null });
 
       const deg1 = await degStore.snapshot({ selectLatest: false });
-      assert.equal(deg1.connection, 'degraded', 'Fallback snapshot must report connection="degraded", never "live"');
+      assert.equal(deg1.connection, 'degraded', 'Empty GetUserStatus quota must report connection="degraded"');
       assert.equal(deg1.stale, true);
       assert.equal(deg1.error, null);
-      assert.equal(deg1.quotaError, 'quota_fallback');
-      assert.equal(deg1.groups.length, 2);
+      assert.equal(deg1.quotaError, 'empty_quota_groups');
+      assert.equal(deg1.groups.length, 0);
 
       // Routine poll inside 5s degraded backoff does not hammer upstream, while explicit quotaRefresh=true bypasses immediately
       fakeClock += 50;
       const degWithinBackoff = await degStore.snapshot({ selectLatest: false });
       assert.equal(degWithinBackoff.connection, 'degraded');
-      assert.equal(quotaRpcCalls, 1);
+      assert.equal(statusRpcCalls, 1);
 
       mode = 'throw';
       const degForced = await degStore.snapshot({ selectLatest: false, quotaRefresh: true });
-      assert.equal(degForced.connection, 'degraded');
+      assert.equal(degForced.connection, 'stale');
       assert.equal(degForced.stale, true);
-      assert.equal(degForced.quotaError, 'quota_rpc_timeout');
-      assert.equal(quotaRpcCalls, 2);
+      assert.equal(degForced.error, 'quota_rpc_timeout');
+      assert.equal(statusRpcCalls, 2);
 
-      // After degraded backoff (still well inside 60s TTL), routine snapshot is NOT blocked by 60s cache and recovers to live
+      // After degraded backoff (still well inside 60s TTL), routine snapshot is NOT blocked and recovers to live via GetUserStatus
       mode = 'live';
       fakeClock += 11_000;
       const liveRecovered = await degStore.snapshot({ selectLatest: false });
-      assert.equal(quotaRpcCalls, 3);
+      assert.equal(statusRpcCalls, 3);
       assert.equal(liveRecovered.connection, 'live');
       assert.equal(liveRecovered.stale, false);
       assert.equal(liveRecovered.error, null);
       assert.equal(liveRecovered.quotaError, undefined);
-      assert.equal(liveRecovered.groups[0].windows['5h'].remaining, 0.91);
+      assert.equal(liveRecovered.groups.length, 2);
       degStore.dispose();
     } finally {
       Date.now = realNow;
@@ -2897,10 +2887,10 @@ test('Issue #81: inline-fallback TIER_CSS uses --pt-c instead of --c so external
   try {
     ctl.sync({ telemetryModule: 'auto' });
     const ptStyle = extStyles.find((s) => s.getAttribute('data-pt') === '1');
-    assert.ok(ptStyle, 'external bar shadowRoot must receive style[data-pt="1"]');
-    assert.equal(/--c\s*:/.test(ptStyle.textContent), false, 'injected style[data-pt="1"] must not define --c:');
-    assert.ok(ptStyle.textContent.includes('--pt-c:'), 'injected style[data-pt="1"] must define --pt-c:');
-    assert.ok(ptStyle.textContent.includes('var(--pt-c)'), 'injected style[data-pt="1"] must reference var(--pt-c)');
+    assert.equal(ptStyle, undefined, 'v1.1.0: Prism must NEVER inject style[data-pt="1"] into external #ag-pulse-status-bar shadowRoot');
+    assert.equal(extBar.getAttribute('data-t'), null, 'v1.1.0: Prism must NEVER stamp data-t on external #ag-pulse-status-bar');
+    assert.equal(ctl.getState().hasExternal, true, 'auto mode must still yield to external #ag-pulse-status-bar');
+    assert.equal(ctl.getState().mountedFallback, false, 'auto mode must not mount Prism bar over external bar');
   } finally {
     ctl.destroy();
   }
@@ -3048,9 +3038,9 @@ test('Usage & Speed Monitor coexistence: container & body-mounted #ag-usage-moni
   // 3) Static exemptions in style.css (0 :has()), slider-coexist.js, omni-client.js, ui-runtime.js, and inline-fallback.js
   const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
   assert.equal(cssSrc.includes(':has('), false, 'style.css must have strictly 0 :has(');
-  const footerExcl = ':not(#ag-pulse-status-bar):not(#ag-usage-monitor-capsule):not(#ag-usage-monitor-portal)';
-  assert.ok(cssSrc.includes(`&>div:not(:first-child):not(#ag-prism-pulse-bar):not([data-ag-prism-pulse-bar])${footerExcl}{`), 'style.css footer direct-child rule must exempt usage-monitor capsule/portal');
-  assert.ok(cssSrc.includes(`&>div:not(:first-child):not(#ag-prism-pulse-bar):not([data-ag-prism-pulse-bar])${footerExcl}>div.flex{`), 'style.css footer flex-child rule must exempt usage-monitor capsule/portal');
+  assert.ok(cssSrc.includes('&>[data-ag-cs-native-footer-right="1"]{'), 'style.css footer right-group rule must positively target [data-ag-cs-native-footer-right="1"]');
+  assert.ok(cssSrc.includes('&>[data-ag-cs-native-footer-right="1"]>div.flex{'), 'style.css footer right flex rule must positively target [data-ag-cs-native-footer-right="1"]>div.flex');
+  assert.equal(cssSrc.includes(':not(#ag-usage-monitor-capsule)'), false, 'style.css must not rely on fragile negative exclusion chains in composer footer');
 
   const sliderSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'effort-slider', 'slider-coexist.js'), 'utf8');
   assert.ok(sliderSrc.includes(',#ag-usage-monitor-capsule,#ag-usage-monitor-portal'), 'slider-coexist IGNORED_CHAT_SEL must exempt usage-monitor capsule/portal');
@@ -3168,26 +3158,25 @@ test('P1-3, P1-4, P1-5: MetricsStore preserves valid quota on empty response, pr
   Date.now = () => fakeClock;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-p1-store-'));
   try {
-    // 1) P1-3: Preserve prior valid quota & quotaUpdatedAt when RetrieveUserQuotaSummary returns empty without fallback
+    // 1) P1-3: Preserve prior valid quota & quotaUpdatedAt when passive GetUserStatus returns empty without fallback
     let p13Phase = 'live';
+    const futureReset = new Date(fakeClock + 4 * 3600_000).toISOString();
     const p13Store = new MetricsStore({
       server: { port: 0, csrf: '', pid: 101, mode: 'renderer-proxy' },
       discover: async () => ({ port: 0, csrf: '', pid: 101, mode: 'renderer-proxy' }),
       call: async (method) => {
-        if (method === 'GetUserStatus') return { userStatus: { email: 'keep@example.test' } };
-        if (method === 'RetrieveUserQuotaSummary') {
+        if (method === 'GetUserStatus') {
           if (p13Phase === 'live') {
             return {
-              fetchedAt: fakeClock,
-              response: {
-                groups: [{
-                  displayName: 'Gemini',
-                  buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.72 }],
-                }],
+              userStatus: {
+                email: 'keep@example.test',
+                cascadeModelConfigData: {
+                  clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: 0.72, window: '5h', resetTime: futureReset } }],
+                },
               },
             };
           }
-          return { response: {} };
+          return { userStatus: { email: 'keep@example.test', cascadeModelConfigData: { clientModelConfigs: [] } } };
         }
         return {};
       },
@@ -3211,7 +3200,7 @@ test('P1-3, P1-4, P1-5: MetricsStore preserves valid quota on empty response, pr
     assert.equal(snap2.quotaUpdatedAt, savedUpdatedAt);
     p13Store.dispose();
 
-    // 2) P1-4: MetricsStore.refreshQuota forwards verified GetUserStatus identity to invokeRendererLsRpc
+    // 2) P1-4: MetricsStore.refreshQuota forwards verified GetUserStatus identity to invokeRendererLsRpc without cross-account fallback
     const quotaEvalLog = [];
     let aliceQuotaOk = true;
     let candidates = [];
@@ -3222,20 +3211,20 @@ test('P1-3, P1-4, P1-5: MetricsStore preserves valid quota on empty response, pr
       detectedScopeKey: '',
       session: {
         closed: false,
-        evaluate: async (expr) => {
-          if (expr.includes('"method":"GetUserStatus"')) {
-            if (pageId === 'win-a') candidates = [winB, winA];
-            return { ok: true, data: { userStatus: { email } } };
-          }
+        evaluate: async () => {
           quotaEvalLog.push(pageId);
           if (pageId === 'win-a' && !aliceQuotaOk) {
             return { ok: false, error: 'alice_ls_down' };
           }
+          if (pageId === 'win-a') candidates = [winB, winA];
           return {
             ok: true,
             data: {
-              response: {
-                groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: rem }] }],
+              userStatus: {
+                email,
+                cascadeModelConfigData: {
+                  clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: rem, window: '5h' } }],
+                },
               },
             },
           };
@@ -3259,7 +3248,6 @@ test('P1-3, P1-4, P1-5: MetricsStore preserves valid quota on empty response, pr
     client.discover = async () => ({ port: 0, csrf: '', pid: 0, mode: 'renderer-proxy', scopeKey: 'local' });
     const p14Store = new MetricsStore(client, { dataDir: tmpDir, quotaScopeKey: 'local', transcripts: null, background: null });
 
-    // GetUserStatus hits winA (alice), then candidates flips to [winB, winA]; RetrieveUserQuotaSummary must skip winB and route strictly to winA (0.22)
     const firstAuthSnap = await p14Store.snapshot({ selectLatest: false });
     assert.equal(firstAuthSnap.groups[0].windows['5h'].remaining, 0.22);
     assert.deepEqual(quotaEvalLog, ['win-a']);
@@ -3276,9 +3264,8 @@ test('P1-3, P1-4, P1-5: MetricsStore preserves valid quota on empty response, pr
     assert.equal(quotaEvalLog.every((id) => id === 'win-a'), true);
     p14Store.dispose();
 
-    // 3) P1-5: GetUserStatus success never resets primary RetrieveUserQuotaSummary 5s->15s->30s->60s backoff, coalesces, and force=true penetrates
+    // 3) P1-5: GetUserStatus follows 5s->15s->30s->60s failure backoff, coalesces concurrent !force calls, and force=true penetrates
     let statusCount = 0;
-    let quotaCount = 0;
     let shouldRecover = false;
     const p15Store = new MetricsStore({
       server: { port: 0, csrf: '', pid: 303, mode: 'renderer-proxy' },
@@ -3286,15 +3273,13 @@ test('P1-3, P1-4, P1-5: MetricsStore preserves valid quota on empty response, pr
       call: async (method) => {
         if (method === 'GetUserStatus') {
           statusCount += 1;
-          return { userStatus: { email: 'p15@example.test' } };
-        }
-        if (method === 'RetrieveUserQuotaSummary') {
-          quotaCount += 1;
           if (!shouldRecover) throw new Error('primary_quota_down');
           return {
-            fetchedAt: fakeClock,
-            response: {
-              groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.9 }] }],
+            userStatus: {
+              email: 'p15@example.test',
+              cascadeModelConfigData: {
+                clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: 0.9, window: '5h' } }],
+              },
             },
           };
         }
@@ -3304,103 +3289,77 @@ test('P1-3, P1-4, P1-5: MetricsStore preserves valid quota on empty response, pr
 
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 1);
-    assert.equal(quotaCount, 1);
 
-    // Inside 5s backoff: 0 GetUserStatus & 0 RetrieveUserQuotaSummary calls
     fakeClock += 4999;
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 1);
-    assert.equal(quotaCount, 1);
 
-    // After 5s -> attempt 2 fails -> next backoff is 15s (NOT reset by GetUserStatus success!)
     fakeClock += 1;
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 2);
-    assert.equal(quotaCount, 2);
 
     fakeClock += 14_999;
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 2);
-    assert.equal(quotaCount, 2);
 
-    // After 15s -> attempt 3 fails -> next backoff is 30s
     fakeClock += 1;
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 3);
-    assert.equal(quotaCount, 3);
 
     fakeClock += 29_999;
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 3);
-    assert.equal(quotaCount, 3);
 
-    // After 30s -> attempt 4 fails -> next backoff is 60s
     fakeClock += 1;
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 4);
-    assert.equal(quotaCount, 4);
 
     fakeClock += 59_999;
     await assert.rejects(() => p15Store.refreshQuota(false), /primary_quota_down/);
     assert.equal(statusCount, 4);
-    assert.equal(quotaCount, 4);
 
-    // After 60s -> concurrent !force calls coalesce to 1 RPC
     fakeClock += 1;
     const concurrentRes = await Promise.allSettled([p15Store.refreshQuota(false), p15Store.refreshQuota(false)]);
     assert.equal(concurrentRes[0].status, 'rejected');
     assert.equal(concurrentRes[1].status, 'rejected');
     assert.equal(statusCount, 5);
-    assert.equal(quotaCount, 5);
 
-    // Inside 60s backoff, force=true penetrates immediately & recovery resets primary failure counters
     fakeClock += 100;
     shouldRecover = true;
     await p15Store.refreshQuota(true);
     assert.equal(statusCount, 6);
-    assert.equal(quotaCount, 6);
-    assert.equal(p15Store.quotaPrimaryFailureCount, 0);
-    assert.equal(p15Store.quotaPrimaryRetryAfter, 0);
+    assert.equal(p15Store.quotaFailureCount, 0);
+    assert.equal(p15Store.quotaRetryAfter, 0);
     assert.equal(p15Store.quota[0].windows['5h'].remaining, 0.9);
     p15Store.dispose();
 
-    // Empty-group RetrieveUserQuotaSummary without fallback also follows 5s->15s backoff cleanly
+    // Empty-pool GetUserStatus also follows 5s->15s degraded backoff cleanly
     let emptyStatusCount = 0;
-    let emptyQuotaCount = 0;
     const p15EmptyStore = new MetricsStore({
       server: { port: 0, csrf: '', pid: 304, mode: 'renderer-proxy' },
       discover: async () => ({ port: 0, csrf: '', pid: 304, mode: 'renderer-proxy' }),
       call: async (method) => {
         if (method === 'GetUserStatus') {
           emptyStatusCount += 1;
-          return { userStatus: { email: 'p15-empty@example.test' } };
-        }
-        if (method === 'RetrieveUserQuotaSummary') {
-          emptyQuotaCount += 1;
-          return { response: {} };
+          return { userStatus: { email: 'p15-empty@example.test', cascadeModelConfigData: { clientModelConfigs: [] } } };
         }
         return {};
       },
     }, { dataDir: tmpDir, transcripts: null, background: null });
     await p15EmptyStore.refreshQuota(false);
     assert.equal(emptyStatusCount, 1);
-    assert.equal(emptyQuotaCount, 1);
     fakeClock += 4999;
     await p15EmptyStore.refreshQuota(false);
     assert.equal(emptyStatusCount, 1);
-    assert.equal(emptyQuotaCount, 1);
     fakeClock += 1;
     await p15EmptyStore.refreshQuota(false);
     assert.equal(emptyStatusCount, 2);
-    assert.equal(emptyQuotaCount, 2);
     fakeClock += 14_999;
     await p15EmptyStore.refreshQuota(false);
     assert.equal(emptyStatusCount, 2);
-    assert.equal(emptyQuotaCount, 2);
     fakeClock += 1;
     await p15EmptyStore.refreshQuota(false);
     assert.equal(emptyStatusCount, 3);
-    assert.equal(emptyQuotaCount, 3);
     p15EmptyStore.dispose();
   } finally {
     Date.now = realNow;

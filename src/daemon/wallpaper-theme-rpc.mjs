@@ -167,36 +167,23 @@ async function dispatchSetThemeActionUnlocked(rpc, rawPayload = {}, { preferredE
   };
 
   let svc = null;
-  let preMutSeq = -1;
   try {
     svc = await rpc.channelOrchestrator?.ensureWallpaperService?.();
-    if (typeof svc?.getMutationSeq === 'function') preMutSeq = svc.getMutationSeq();
   } catch {}
 
   let nextOv = '';
   let effTheme = '';
-  let pausedWallpaper = false;
-  let preWallpaperTheme = '';
-  const prevCfgOv = readThemeOverrideFromConfig(cdp);
   if (picked) {
     const val = await evalToggle(picked.entry, picked.ctxId, mode, false);
     if (val && val.ok && (val.themeOverride === 'auto' || val.themeOverride === 'dark' || val.themeOverride === 'light')) {
       nextOv = val.themeOverride;
       effTheme = val.effectiveTheme === 'light' ? 'light' : 'dark';
-      pausedWallpaper = Boolean(val.pausedWallpaper);
-      if (val.preWallpaperTheme === 'auto' || val.preWallpaperTheme === 'dark' || val.preWallpaperTheme === 'light') {
-        preWallpaperTheme = val.preWallpaperTheme;
-      }
     }
   }
   if (!nextOv) {
     const cur = detectActiveThemeFromConfig(cdp);
     nextOv = mode === 'toggle' ? (cur === 'dark' ? 'light' : 'dark') : mode;
     effTheme = nextOv === 'auto' ? (rpc._lastHostTheme || cur) : nextOv;
-    if (nextOv === 'light' && typeof svc?.getConfigSync === 'function' && svc.getConfigSync('dark')?.enabled) {
-      pausedWallpaper = true;
-      preWallpaperTheme = prevCfgOv;
-    }
   }
   rpc._lastHostTheme = effTheme;
 
@@ -210,16 +197,8 @@ async function dispatchSetThemeActionUnlocked(rpc, rawPayload = {}, { preferredE
 
   try {
     if (!svc) svc = await rpc.channelOrchestrator?.ensureWallpaperService?.();
-    if (pausedWallpaper && typeof svc?.handleRpc === 'function') {
-      const curCfg = typeof svc?.getConfigSync === 'function' ? svc.getConfigSync('dark') : null;
-      const curSeq = typeof svc?.getMutationSeq === 'function' ? svc.getMutationSeq() : -1;
-      const userAlreadyRestored = Boolean(curCfg?.enabled) && preMutSeq >= 0 && curSeq > preMutSeq;
-      if (!userAlreadyRestored && curCfg?.enabled !== false) {
-        const memPre = preWallpaperTheme || curCfg?.preWallpaperTheme || prevCfgOv || 'auto';
-        await svc.handleRpc('save-config', { enabled: false, ...(memPre ? { preWallpaperTheme: memPre } : {}) }).catch(() => null);
-      }
-    } else if (!pausedWallpaper && typeof svc?.reconcileActiveLiveScene === 'function') {
-      await svc.reconcileActiveLiveScene('theme-switch', { activeTheme: 'dark' }).catch(() => null);
+    if (typeof svc?.reconcileActiveLiveScene === 'function') {
+      await svc.reconcileActiveLiveScene('theme-switch', { activeTheme: effTheme }).catch(() => null);
     }
   } catch {}
 

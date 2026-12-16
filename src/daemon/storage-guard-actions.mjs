@@ -1,4 +1,5 @@
 // Obsidian Prism 存储健康体检、目录索引信号融合与离线归档调度引擎（Tier 1，无原型 Mixin，由 UpdateStorageSubsystem 组合调用）
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -269,18 +270,29 @@ export async function snapshotUsageBeforeArchive(upd, candidateItems = [], { max
   return { fetched, flushed: true };
 }
 
-export function resolveWatcherPidFilePath({ platform = process.platform, env = process.env, homeDir = os.homedir() } = {}) {
+function resolveLocalPrismFile(name, { platform = process.platform, env = process.env, homeDir = os.homedir() } = {}) {
   if (platform === 'win32') {
-    const localAppData =
-      typeof env?.LOCALAPPDATA === 'string' && env.LOCALAPPDATA.trim()
-        ? env.LOCALAPPDATA.trim()
-        : path.join(homeDir, 'AppData', 'Local');
-    return path.join(localAppData, 'obsidian-prism', '.watch.pid');
+    const base = typeof env?.LOCALAPPDATA === 'string' && env.LOCALAPPDATA.trim() ? env.LOCALAPPDATA.trim() : path.join(homeDir, 'AppData', 'Local');
+    return path.join(base, 'obsidian-prism', name);
   }
-  if (platform === 'darwin') {
-    return path.join(homeDir, 'Library', 'Application Support', 'obsidian-prism', '.watch.pid');
-  }
-  return '';
+  return platform === 'darwin' && name === '.watch.pid' ? path.join(homeDir, 'Library', 'Application Support', 'obsidian-prism', name) : '';
+}
+
+export const resolveWatcherPidFilePath = (opts = {}) => resolveLocalPrismFile('.watch.pid', opts);
+export const resolveWatcherExePath = (opts = {}) =>
+  typeof opts?.watcherExePath === 'string' ? opts.watcherExePath.trim() : resolveLocalPrismFile('obsidian-prism-watcher.exe', opts);
+
+function resolveUsableOneShotWatcherExe(_testOverrides = null) {
+  const platform = _testOverrides?.platform || process.platform;
+  if (platform !== 'win32') return '';
+  const exePath = resolveWatcherExePath({ platform, env: _testOverrides?.env || process.env, homeDir: _testOverrides?.homeDir || os.homedir(), watcherExePath: _testOverrides?.watcherExePath });
+  if (!exePath) return '';
+  if (_testOverrides?.watcherExeExists === true) return exePath;
+  try {
+    if (!fs.existsSync(exePath)) return '';
+    const st = assertNotSymlinkSync(exePath, 'watcher exe');
+    return st && st.isFile() && st.size > 0 ? exePath : '';
+  } catch { return ''; }
 }
 
 export function isLocalWatcherAlive(_testOverrides = null) {
@@ -288,14 +300,9 @@ export function isLocalWatcherAlive(_testOverrides = null) {
   if (typeof _testOverrides?.watcherAlive === 'function') return Boolean(_testOverrides.watcherAlive());
   // 既有单测注入 spawnHook 但未显式指定 watcherAlive 时走回退 spawn，避免受本机真实 Watcher 干扰
   if (typeof _testOverrides?.spawnHook === 'function') return false;
-  const pidFile =
-    typeof _testOverrides?.watcherPidFile === 'string'
-      ? _testOverrides.watcherPidFile.trim()
-      : resolveWatcherPidFilePath({
-          platform: _testOverrides?.platform || process.platform,
-          env: _testOverrides?.env || process.env,
-          homeDir: _testOverrides?.homeDir || os.homedir(),
-        });
+  const pidFile = typeof _testOverrides?.watcherPidFile === 'string'
+    ? _testOverrides.watcherPidFile.trim()
+    : resolveWatcherPidFilePath({ platform: _testOverrides?.platform || process.platform, env: _testOverrides?.env || process.env, homeDir: _testOverrides?.homeDir || os.homedir() });
   if (!pidFile || !fs.existsSync(pidFile)) return false;
   try {
     const st = assertNotSymlinkSync(pidFile, 'watcher pid');
@@ -305,15 +312,8 @@ export function isLocalWatcherAlive(_testOverrides = null) {
     const pid = parseInt(raw, 10);
     if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
     const killFn = typeof _testOverrides?.killFn === 'function' ? _testOverrides.killFn : process.kill;
-    try {
-      killFn(pid, 0);
-      return true;
-    } catch (err) {
-      return err?.code === 'EPERM';
-    }
-  } catch {
-    return false;
-  }
+    try { killFn(pid, 0); return true; } catch (err) { return err?.code === 'EPERM'; }
+  } catch { return false; }
 }
 
 export function isWindowsHostSidecarJobObject(_testOverrides = null) {
@@ -340,6 +340,25 @@ export function scheduleOfflineArchiveTask(upd, arch, taskPayload, _testOverride
     }
   }
   if (payload.gracefulQuit && typeof _testOverrides?.spawnHook !== 'function' && isWindowsHostSidecarJobObject(_testOverrides)) {
+    const watcherExe = resolveUsableOneShotWatcherExe(_testOverrides);
+    if (watcherExe) {
+      let handed = null;
+      try {
+        handed = arch.writePendingArchiveTask(payload.archiveDir, payload);
+        arch.writeActiveArchiveTask(payload.archiveDir, { action: payload.action, pid: 0, handoff: true, id: handed.payload.id });
+        const args = ['--once-archive', '--archive-dir', path.resolve(payload.archiveDir)];
+        if (payload.pluginDir) args.push('--plugin-dir', path.resolve(payload.pluginDir));
+        const spawnFn = typeof _testOverrides?.spawnFn === 'function' ? _testOverrides.spawnFn : spawn;
+        const child = spawnFn(watcherExe, args, { cwd: path.dirname(watcherExe), detached: true, stdio: 'ignore', windowsHide: true });
+        if (!child) throw new Error('spawn returned null');
+        if (typeof child.on === 'function') child.on('error', () => {});
+        if (typeof child.unref === 'function') child.unref();
+        return { spawned: true, method: 'watcher-oneshot-handoff', taskId: handed.payload.id, pendingFile: handed.filePath, watcherExe, pid: child.pid || null };
+      } catch {
+        try { if (handed?.filePath && fs.existsSync(handed.filePath)) fs.unlinkSync(handed.filePath); } catch {}
+        if (handed) try { arch.clearActiveArchiveTask?.(payload.archiveDir); } catch {}
+      }
+    }
     const reqLang = resolveGuardActionLang(upd, { lang: payload.lang });
     return { spawned: false, code: 'WATCHER_REQUIRED_WIN32_SIDECAR', method: 'watcher-required', watcherRequired: true, error: getStorageMessage('watcherRequiredWin32Sidecar', reqLang) };
   }
@@ -349,22 +368,13 @@ export function scheduleOfflineArchiveTask(upd, arch, taskPayload, _testOverride
 
 export async function scheduleOfflineArchiveTaskAndAwaitClaim(upd, arch, taskPayload, _testOverrides = null) {
   const res = scheduleOfflineArchiveTask(upd, arch, taskPayload, _testOverrides);
-  if (!res?.spawned || res.method !== 'watcher-handoff') return res;
-  const shouldVerifyClaim =
-    !_testOverrides ||
-    _testOverrides.verifyWatcherClaim === true ||
-    Number.isFinite(_testOverrides.watcherClaimTimeoutMs) ||
-    typeof _testOverrides.onPendingWritten === 'function';
+  if (!res?.spawned || (res.method !== 'watcher-handoff' && res.method !== 'watcher-oneshot-handoff')) return res;
+  const shouldVerifyClaim = !_testOverrides || _testOverrides.verifyWatcherClaim === true || Number.isFinite(_testOverrides.watcherClaimTimeoutMs) || typeof _testOverrides.onPendingWritten === 'function';
   if (!shouldVerifyClaim || _testOverrides?.verifyWatcherClaim === false) return res;
   const claim = await awaitWatcherHandoffClaim({
-    arch,
-    archiveDir: taskPayload.archiveDir,
-    taskId: res.taskId,
-    pendingFile: res.pendingFile,
-    timeoutMs: _testOverrides?.watcherClaimTimeoutMs ?? 6500,
-    pollMs: _testOverrides?.watcherClaimPollMs ?? 100,
-    lang: resolveGuardActionLang(upd, { lang: taskPayload.lang }),
-    onPendingWritten: _testOverrides?.onPendingWritten || null,
+    arch, archiveDir: taskPayload.archiveDir, taskId: res.taskId, pendingFile: res.pendingFile,
+    timeoutMs: _testOverrides?.watcherClaimTimeoutMs ?? 6500, pollMs: _testOverrides?.watcherClaimPollMs ?? 100,
+    lang: resolveGuardActionLang(upd, { lang: taskPayload.lang }), onPendingWritten: _testOverrides?.onPendingWritten || null,
   });
   return claim.claimed ? { ...res, claimed: true } : { ...res, spawned: false, ok: false, claimed: false, code: claim.code, error: claim.error };
 }

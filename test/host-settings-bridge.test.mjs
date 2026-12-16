@@ -116,9 +116,9 @@ test('host-settings-bridge.cjs 满足 <= 320 行、0 :has(、0 innerHTML、0 禁
   assert.equal(typeof sandbox.__agPrismHostSettingsBridge.openNativeSettings, 'function');
 
   const spec = bridge.HOST_SETTINGS_BRIDGE_SPEC;
-  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   assert.deepEqual([...spec.locales], expectedLocales);
-  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   for (const group of [spec.showThinking.labelKeywords, spec.openNativeSettings.labelKeywords]) {
     for (const loc of expectedLocales) {

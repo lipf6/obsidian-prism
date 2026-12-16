@@ -54,12 +54,21 @@ function createCh1Compiler({
     return Boolean(_unifiedBundleCache.bundleCode);
   }
 
+  function getCssSig() {
+    const tPath = path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css');
+    const styleSig = getFileSig(path.join(rootDir, 'style.css'));
+    const tokSig = fs.existsSync(tPath) ? getFileSig(tPath) : '';
+    return tokSig ? `${tokSig}|${styleSig}` : styleSig;
+  }
+
   function readCss() {
     const p = path.join(rootDir, 'style.css');
-    const sig = getFileSig(p);
+    const tPath = path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css');
+    const sig = getCssSig();
     if (_cssCache.sig !== sig) {
       if (stats) stats.cssMinifyRuns += 1;
-      const minCss = minifyCss(fs.readFileSync(p, 'utf8'));
+      const rawTokens = fs.existsSync(tPath) ? `${fs.readFileSync(tPath, 'utf8')}\n` : '';
+      const minCss = minifyCss(`${rawTokens}${fs.readFileSync(p, 'utf8')}`);
       _cssCache = { sig, minCss, flatMinCss: '', packedExpr: '' };
     }
     return _cssCache.minCss;
@@ -108,6 +117,9 @@ function createCh1Compiler({
       if (partName === 'vendor/effort-slider/slider-coexist.js') {
         const upPath = path.join(rootDir, 'vendor', 'effort-slider', 'upstream-client.js');
         if (fs.existsSync(upPath)) sig += '|' + getFileSig(upPath);
+      } else if (partName === 'src/runtime/third-party-guard.js') {
+        const compatPath = path.join(rootDir, 'src', 'compat', 'third-party-compat.cjs');
+        if (fs.existsSync(compatPath)) sig += '|' + getFileSig(compatPath);
       }
       sigParts.push(`${partName}:${sig}`);
       partMeta.push({ partName, fullPath, sig });
@@ -140,7 +152,7 @@ function createCh1Compiler({
         });
       }
       const allowMemberProps = !CH1_NO_MEMBER_PROP_POOL_PARTS.has(pm.partName);
-      const units = preprocessPartToUnits(pm.partName, raw, rootDir).map((u) => {
+      const units = preprocessPartToUnits(pm.partName, raw, rootDir, { stripBrowserCjs: true }).map((u) => {
         const uSig = `${pm.sig}:${u.key}:${allowMemberProps ? 1 : 0}`;
         const mangled = getMangledUnit(u.key, uSig, u.src, allowMemberProps);
         for (const [strVal, list] of mangled.occs.entries()) {
@@ -297,6 +309,8 @@ function createCh1Compiler({
         const wrapperMin = minifySingleSource(rawSource);
         return `globalThis.__agCodexEffortSliderDisableAutoBoot=!0;if(typeof window!=="undefined")window.__agCodexEffortSliderDisableAutoBoot=!0;\n${upstreamMin}\n${wrapperMin}`;
       }
+    } else if (normName === 'src/runtime/third-party-guard.js') {
+      prepped = preprocessPartToUnits(normName, prepped, rootDir)[0].src;
     }
     const singleOpts = CH1_NO_MEMBER_PROP_POOL_PARTS.has(normName) ? { allowMemberProps: false } : null;
     return minifySingleSource(prepped, singleOpts);
@@ -343,6 +357,7 @@ function createCh1Compiler({
   return {
     clearMemCaches,
     hasCompiledUnifiedBundle,
+    getCssSig,
     readCss,
     readPackedCssExpr,
     getEffectiveBundlePartNames,

@@ -462,7 +462,7 @@ test('Task 2, 3, 4 & Invariants: Q&A selected contrast (.bg-secondary.border-bor
     'Takeover rule must not rely on collapsible child margin-bottom:6px inside non-flex block wrappers'
   );
   assert.ok(
-    css.includes('& [data-ag-cs-takeover="1"]{margin-bottom:52px !important;position:relative !important;z-index:12 !important;&:not([data-testid="interaction-takeover-card"]):not([data-testid="side-question-panel"]){padding-bottom:6px !important;}}'),
+    css.includes('& [data-ag-cs-takeover="1"]{margin-bottom:52px !important;position:relative !important;z-index:12 !important;&:not([data-testid="interaction-takeover-card"],[data-testid="side-question-panel"]){padding-bottom:6px !important;}}'),
     'Takeover rule must guarantee 52px net bottom clearance without margin collapsing in both wrapper and direct modes'
   );
   assert.ok(

@@ -76,6 +76,10 @@ export function protoTimestampToIso(val) {
     return Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
   }
   if (typeof val === 'object') {
+    if (typeof val.toISOString === 'function') {
+      const ms = typeof val.getTime === 'function' ? val.getTime() : NaN;
+      return Number.isFinite(ms) ? val.toISOString() : undefined;
+    }
     const sec = Number(val.seconds ?? 0);
     const nanos = Number(val.nanos ?? 0);
     if (!Number.isFinite(sec) || sec <= 0) return undefined;
@@ -143,6 +147,10 @@ export function extractModelLabelMap(userStatusPayload) {
     const modelVal = cfg.modelOrAlias?.choice?.value ?? cfg.modelOrAlias?.model;
     if (modelVal !== undefined && modelVal !== null) {
       map.set(String(modelVal), label);
+      const numVal = Number(modelVal);
+      if (Number.isInteger(numVal) && numVal > 1000) {
+        map.set(`MODEL_PLACEHOLDER_M${numVal - 1000}`, label);
+      }
     }
     if (typeof cfg.modelId === 'string' && cfg.modelId.trim()) {
       map.set(cfg.modelId.trim(), label);
@@ -160,8 +168,13 @@ export function extractModelEnums(userStatusPayload) {
     const modelVal = cfg.modelOrAlias?.choice?.value ?? cfg.modelOrAlias?.model;
     const rawId = typeof cfg.modelId === 'string' ? cfg.modelId.trim() : '';
     const modelId = rawId || (typeof modelVal === 'string' && /^MODEL_/i.test(modelVal.trim()) ? modelVal.trim() : '');
+    const numVal = modelVal !== undefined && modelVal !== null ? Number(modelVal) : NaN;
+    const placeholder = Number.isInteger(numVal) && numVal > 1000 ? `MODEL_PLACEHOLDER_M${numVal - 1000}` : '';
     if (modelId && modelVal !== undefined && modelVal !== null) {
       map.set(String(modelVal), modelId);
+    }
+    if (placeholder) {
+      map.set(placeholder, modelId || placeholder);
     }
     if (modelId) {
       map.set(modelId, modelId);
@@ -186,12 +199,26 @@ export function normalizeRendererUserStatus(raw) {
           : undefined,
       }))
     : [];
+  const rawSummary = raw?.quotaSummary;
+  const quotaSummary =
+    rawSummary && typeof rawSummary === 'object' && Array.isArray(rawSummary.groups) && rawSummary.groups.length > 0
+      ? normalizeRendererQuotaSummary(rawSummary).response
+      : undefined;
   return {
     userStatus: {
       email: typeof us.email === 'string' ? us.email : undefined,
       name: typeof us.name === 'string' ? us.name : undefined,
+      ...(typeof us.isUsingLocalGeminiApiKey === 'boolean' ? { isUsingLocalGeminiApiKey: us.isUsingLocalGeminiApiKey } : {}),
       cascadeModelConfigData: { clientModelConfigs: configs },
     },
+    ...(quotaSummary && Array.isArray(quotaSummary.groups) && quotaSummary.groups.length > 0
+      ? {
+          quotaSummary,
+          ...(Number.isFinite(Number(raw?.quotaSummaryAt)) && Number(raw.quotaSummaryAt) > 0
+            ? { quotaSummaryAt: Number(raw.quotaSummaryAt) }
+            : {}),
+        }
+      : {}),
   };
 }
 

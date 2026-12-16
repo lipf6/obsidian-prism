@@ -1,444 +1,113 @@
-// Obsidian Prism — Ch24 Context Guard Shield, CSS & Overlay UI Helpers
+// Obsidian Prism - Ch24 Context Guard (2/3): Fiber silent RPC, busy probe, CID guard & vial card
 (function (root) {
   'use strict';
-  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
-  if (!G) return;
+  const globalRoot = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
+  if (!globalRoot) return;
+  const safe = (fn) => { try { return fn(); } catch { return undefined; } };
+  const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  const getAttr = (el, key) => el?.getAttribute?.(key) ?? null;
+  const setAttr = (el, key, val) => { if (el && getAttr(el, key) !== val) el.setAttribute?.(key, val); };
+  const setText = (el, val) => { if (el && el.textContent !== val) el.textContent = val; };
+  const qs = (el, sel) => el?.querySelector?.(sel) || null;
+  const qsa = (el, sel) => Array.from(el?.querySelectorAll?.(sel) || []);
 
-  const THRESHOLDS = Object.freeze(['off', '75', '80', '85', '90']);
-  const SCROLL_NAV_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
-  const FALLBACK_COPY = Object.freeze({
-    title: 'Auto-Compact Threshold',
-    titleTip: 'Trigger /compact automatically when context usage reaches threshold',
-    clearBtn: 'New & Brief',
-    clearTip: 'Start a fresh conversation carrying a redacted brief (alias: /clear)',
-    off: 'Off',
-    briefHead: '[Session Brief (Redacted)]',
-    briefGoal: 'Goal',
-    briefLatest: 'Latest progress',
-    briefNext: 'Focus next',
-    briefTail: 'Continue cleanly from this state.',
-    countdownPrefix: 'Context reached',
-    countdownSuffix: 's until /compact',
-    cancelBtn: 'Cancel',
-    snoozeBtn: 'Snooze 2m',
-    compactNowBtn: 'Compact now',
-  });
+  const I18N = globalRoot.__agPrismContextGuardI18n || (typeof require === 'function' ? safe(() => require('./context-guard-i18n.js')) : null);
+  const ASSETS = I18N?.ASSETS || {};
+  const SEL = ASSETS.SELECTORS || ASSETS.SEL || {};
+  const THRESHOLDS = ASSETS.THRESHOLDS || ['off', '75', '80', '85', '90'];
+  const THRESHOLD_ORDER = ASSETS.THRESHOLD_ORDER || ['75', '80', '85', '90', 'off'];
+  const GUID_RE = ASSETS.GUID_RE || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const SCROLL_NAV_KEYS = ASSETS.SCROLL_NAV_KEYS || new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
+  const CARD_CSS = ASSETS.CARD_CSS || '';
+  const HIDDEN_RE = /(?:^|\s)(?:hidden|invisible)(?:\s|$)/;
+  const ROUTE_ATTRS = new Set(['data-cascade-id', 'data-active', 'data-focused']);
+  const NO_I18N_ATTRS = [
+    ['data-ag-prism-cg-owned', '1'], ['data-ag-no-i18n', '1'], ['translate', 'no'],
+    ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
+    ['data-antigravity-zh-skip', '1'], ['data-agi18n-ignore', 'true'],
+  ];
+  const DEFAULT_COMPACT_INFO = Object.freeze({ name: 'compact', type: 1, icon: 'collapse_all' });
+  const SERVICE_TTL_MS = 2000;
 
-  const CARD_CSS =
-    '.ag-pcg-sec{grid-column:2;margin-top:8px;padding-top:8px;border-top:1px solid var(--d,rgba(148,163,184,.18));display:flex;flex-direction:column;gap:6px;font-family:var(--ui,system-ui,sans-serif);}\n' +
-    '.ag-pcg-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;line-height:1.2;color:var(--mu,#94a3b8);}\n' +
-    '.ag-pcg-lbl{font-weight:600;color:var(--f,#eef1f7);}\n' +
-    '.ag-pcg-clr{border:1px solid var(--d,rgba(148,163,184,.24));background:var(--ct,rgba(148,163,184,.1));color:var(--f,#eef1f7);border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:500;cursor:pointer;}\n' +
-    '.ag-pcg-clr:hover,.ag-pcg-btn:hover{border-color:var(--ac,#3186ff);color:var(--f,#eef1f7);}\n' +
-    '.ag-pcg-seg{display:flex;align-items:center;gap:4px;flex-wrap:wrap;}\n' +
-    '.ag-pcg-btn{flex:1 1 auto;min-width:34px;border:1px solid var(--d,rgba(148,163,184,.22));background:var(--ct,rgba(148,163,184,.08));color:var(--mu,#94a3b8);border-radius:6px;padding:3px 6px;font-size:10.5px;font-weight:500;cursor:pointer;text-align:center;}\n' +
-    '.ag-pcg-btn[aria-pressed="true"]{background:var(--sl,rgba(49,134,255,.18));color:var(--f,#eef1f7);border-color:var(--ac,#3186ff);font-weight:600;}';
-
-  const BANNER_CSS =
-    '.ag-pcg-cd{position:fixed;right:18px;bottom:84px;z-index:2147482000;display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:min(460px,calc(100vw - 24px));padding:8px 11px;border-radius:10px;border:1px solid var(--ag-cs-border-2,rgba(148,163,184,.34));background:var(--ag-cs-menu-bg,var(--background,rgba(18,20,28,.94)));color:var(--foreground,#eef1f7);box-shadow:0 10px 28px -8px rgba(0,0,0,.48);font-family:var(--ag-cs-ui-stack,system-ui,sans-serif);font-size:12px;line-height:1.3;pointer-events:auto;}\n' +
-    '.ag-pcg-cd-msg{font-weight:500;white-space:nowrap;}\n' +
-    '.ag-pcg-cd-acts{display:inline-flex;align-items:center;gap:5px;}\n' +
-    '.ag-pcg-cd-btn{border:1px solid var(--ag-cs-border-1,rgba(148,163,184,.28));background:var(--ag-cs-pill-bg,rgba(148,163,184,.12));color:inherit;border-radius:6px;padding:3px 8px;font:inherit;font-size:11px;font-weight:500;cursor:pointer;}\n' +
-    '.ag-pcg-cd-btn:hover{border-color:var(--ag-cs-accent,#3186ff);}\n' +
-    '.ag-pcg-cd-btn[data-primary="1"]{background:var(--primary,#3186ff);color:var(--primary-foreground,#fff);border-color:transparent;}';
-
-  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-  const safe = (fn) => { try { return fn(); } catch {} };
-  const ga = (el, k) => el?.getAttribute?.(k);
-  const sa = (el, k, v) => el?.setAttribute?.(k, v);
-  const q = (el, s) => el?.querySelector?.(s) || null;
-  const qa = (el, s) => Array.from(el?.querySelectorAll?.(s) || []);
-  const i18nApi = () => G.__agPrismContextGuardI18n || (typeof window !== 'undefined' && window.__agPrismContextGuardI18n) || null;
-
-  function resolveLocaleIdx(rawLang, doc, win) {
-    const api = i18nApi();
-    if (api && typeof api.resolveLocaleIdx === 'function') return api.resolveLocaleIdx(rawLang, doc, win);
-    const raw = String((rawLang && rawLang !== 'auto' ? rawLang : '') || ga(doc?.documentElement, 'data-ag-cs-lang') || win?.navigator?.language || 'en').toLowerCase();
-    return raw.startsWith('zh-tw') || raw.startsWith('zh-hk') ? 1 : raw.startsWith('zh') || raw.startsWith('yue') ? 0 : 2;
-  }
-
-  function tCopy(k, idx) {
-    const api = i18nApi();
-    if (api && typeof api.getCopyText === 'function') return api.getCopyText(k, idx);
-    return FALLBACK_COPY[k] || '';
-  }
+  const resolveLocaleIdx = (lang, doc, win) => I18N?.resolveLocaleIdx?.(lang, doc, win) ?? 2;
+  const tCopy = (key, idx) => I18N?.getCopyText?.(key, idx) ?? '';
+  const routeKeyOf = (win) => { const loc = win?.location; return loc ? `${loc.pathname || ''}|${loc.search || ''}|${loc.hash || ''}` : ''; };
 
   function markNoTranslate(el) {
     if (!el || typeof el.setAttribute !== 'function') return el;
-    for (const [k, v] of [['data-ag-prism-cg-owned', '1'], ['data-ag-no-i18n', '1'], ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1']]) {
-      el.setAttribute(k, v);
-    }
+    for (const [key, val] of NO_I18N_ATTRS) el.setAttribute(key, val);
     return el;
   }
 
-  function redactText(input) {
-    return String(input || '')
-      .replace(/```[\s\S]*?```/g, ' [code] ')
-      .replace(/-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+PRIVATE KEY-----/g, '[REDACTED_KEY]')
-      .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
-      .replace(/([?&](?:api_?key|key|token|access_token|refresh_token|secret|password)=)[^&\s]+/gi, '$1[REDACTED]')
-      .replace(/\b((?:api_?key|access_token|refresh_token|client_secret|secret_?key|password|token)\s*[:=]\s*["']?)[^\s"',;]+/gi, '$1[REDACTED]')
-      .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, 'Bearer [REDACTED]')
-      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
-      .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{25,}|AKIA[0-9A-Z]{16})\b/g, '[REDACTED_TOKEN]')
-      .replace(/\s+/g, ' ').trim();
+  function makeEl(doc, tag, className, attrs, text, kids) {
+    const el = doc.createElement(tag);
+    if (className) el.className = className;
+    for (const key in attrs || {}) el.setAttribute?.(key, attrs[key]);
+    if (text != null) el.textContent = String(text);
+    for (const child of kids || []) if (child) el.appendChild(child);
+    return el;
   }
 
-  function parseClearCommand(raw) {
-    const m = /^\/clear(?:\s+([\s\S]+))?$/i.exec(String(raw || '').replace(/\u200B/g, '').trim());
-    if (!m) return null;
-    const arg = String(m[1] || '').trim();
-    if (!arg || arg.toLowerCase() === 'keep') return { mode: 'keep', focus: '' };
-    if (/^(?:blank|empty|fresh)$/i.test(arg)) return { mode: 'blank', focus: '' };
-    return { mode: 'keep', focus: redactText(arg).slice(0, 240) };
-  }
+  const FLOATING_MAIN_SEL = '[data-testid="aux-pane-floating-composer"],.agy-floating-composer-pill';
+  const inSidePanel = (node) => Boolean(SEL.SIDE_PANEL && !node?.closest?.(FLOATING_MAIN_SEL) && node?.closest?.(SEL.SIDE_PANEL));
 
-  function findProtoDesc(obj, prop) {
-    for (let c = obj ? Object.getPrototypeOf(obj) : null; c; c = Object.getPrototypeOf(c)) {
-      const d = Object.getOwnPropertyDescriptor(c, prop);
-      if (d) return d;
-    }
-    return null;
-  }
-
-  function isEditableTarget(t) {
-    if (!t || typeof t !== 'object') return false;
-    const tag = String(t.tagName || '').toUpperCase();
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ||
-      Boolean(t.isContentEditable || ga(t, 'contenteditable') === 'true' || t.closest?.('[contenteditable="true"], [data-lexical-editor="true"]'));
-  }
-
-  function engageScrollShield(ctx) {
-    const {
-      doc, nowFn, shieldMs, maxMs, getStartCid, detectCascadeId,
-      isStreaming, isDestroyed, onUserScrollAt, getActiveShield, setActiveShield, findConvView,
-    } = ctx;
-    const prev = getActiveShield();
-    if (prev) { safe(() => prev.release()); setActiveShield(null); }
-    const vp = q(findConvView(), '[data-testid="autoscroll-viewport"]') || q(doc, '[data-testid="autoscroll-viewport"]');
-    if (!vp || vp.isConnected === false) return { active: false, release() {} };
-
-    const startCid = getStartCid();
-    const hadTop = hasOwn(vp, 'scrollTop'), ownTop = hadTop ? Object.getOwnPropertyDescriptor(vp, 'scrollTop') : null;
-    const protoTop = findProtoDesc(vp, 'scrollTop');
-    const desc = protoTop?.get && protoTop?.set ? protoTop : (ownTop?.get && ownTop?.set ? ownTop : null);
-    let rawTop = desc ? 0 : (Number(vp.scrollTop) || 0);
-    const getTop = desc ? () => Number(desc.get.call(vp)) || 0 : () => rawTop;
-    const setTop = desc ? (v) => safe(() => desc.set.call(vp, v)) : (v) => { rawTop = Math.max(0, Number(v) || 0); };
-
-    const shieldWin = ctx.win || doc?.defaultView || (typeof window !== 'undefined' ? window : null);
-    const isMidCruise = () => Boolean(shieldWin?.__agPrismMiddleScrollActive || G?.__agPrismMiddleScrollActive);
-    let pinned = getTop(), intentUntil = 0, dy = 0, drag = false, rel = false, sawSt = false, relT = null, topOv = false;
-    const t0 = nowFn(), sL = [], ovs = [];
-    const shieldTopGet = () => getTop();
-    const isIntent = () => drag || nowFn() <= intentUntil;
-    const mark = (ms = 400) => { intentUntil = Math.max(intentUntil, nowFn() + ms); };
-    const handle = { active: true, release: () => {} };
-
-    const release = () => {
-      if (rel) return;
-      rel = true; handle.active = false;
-      if (relT) { clearTimeout(relT); relT = null; }
-      while (sL.length) safe(() => sL.pop()());
-      if (topOv) {
-        safe(() => {
-          const curDesc = Object.getOwnPropertyDescriptor(vp, 'scrollTop');
-          if (curDesc?.get === shieldTopGet) {
-            if (!hadTop) delete vp.scrollTop;
-            else if (ownTop) Object.defineProperty(vp, 'scrollTop', 'value' in ownTop ? { ...ownTop, value: getTop() } : ownTop);
-          }
-        });
-        topOv = false;
-      }
-      while (ovs.length) {
-        const it = ovs.pop();
-        safe(() => {
-          const curDesc = Object.getOwnPropertyDescriptor(vp, it.n);
-          if (curDesc?.value === it.fn) {
-            if (!it.had) delete vp[it.n];
-            else if (it.d) Object.defineProperty(vp, it.n, it.d);
-          }
-        });
-      }
-      if (getActiveShield() === handle) setActiveShield(null);
-    };
-    handle.release = release;
-
-    safe(() => {
-      if (!hadTop || ownTop?.configurable !== false) {
-        Object.defineProperty(vp, 'scrollTop', {
-          configurable: true,
-          enumerable: Boolean(ownTop?.enumerable),
-          get: shieldTopGet,
-          set: (v) => { if (isMidCruise()) { setTop(v); pinned = getTop(); mark(320); } },
-        });
-        topOv = true;
-      }
-    });
-    for (const n of ['scrollTo', 'scroll', 'scrollBy']) {
-      safe(() => {
-        const had = hasOwn(vp, n), d = had ? Object.getOwnPropertyDescriptor(vp, n) : null;
-        if (!had || d?.configurable !== false) {
-          const fn = () => {};
-          Object.defineProperty(vp, n, { configurable: true, writable: true, enumerable: Boolean(d?.enumerable), value: fn });
-          ovs.push({ n, had, d, fn });
-        }
-      });
-    }
-
-    const addSL = (t, ev, fn, o) => { if (t?.addEventListener) { t.addEventListener(ev, fn, o); sL.push(() => t.removeEventListener?.(ev, fn, o)); } };
-    const onW = (ev) => { dy = Number(ev?.deltaY) || 0; onUserScrollAt(nowFn()); mark(420); };
-    const onT = () => { dy = 0; onUserScrollAt(nowFn()); mark(480); };
-    const onPD = (ev) => {
-      if (ev?.target?.closest?.('[data-testid="conversation-row-sidebar"]')) { release(); return; }
-      const btn = ev?.target?.closest?.('button');
-      if (btn && /scroll.?to.?bottom|\u6eda\u52a8\u5230\u5e95\u90e8|\u56de\u5230\u6700\u65b0/i.test(`${ga(btn, 'aria-label') || ''} ${ga(btn, 'data-testid') || ''} ${btn.textContent || ''}`)) { release(); return; }
-      if (ev?.button === 1 && (ev?.target === vp || vp.contains?.(ev?.target))) { dy = 0; drag = true; onUserScrollAt(nowFn()); mark(600); return; }
-      if (ev?.target === vp || vp.contains?.(ev?.target)) { drag = true; mark(450); }
-    };
-    const onPM = (ev) => { if (isMidCruise() || (drag && (ev?.buttons === undefined || ev.buttons > 0))) mark(350); };
-    const onPU = () => { if (drag) { drag = false; mark(220); } };
-    const onPC = () => { drag = false; };
-    const onKD = (ev) => {
-      if (!ev || !SCROLL_NAV_KEYS.has(ev.key) || isEditableTarget(ev.target)) return;
-      dy = ev.key === 'ArrowUp' || ev.key === 'PageUp' || ev.key === 'Home' ? -1 : 1;
-      onUserScrollAt(nowFn()); mark(380);
-    };
-    const onSc = () => {
-      if (rel || isDestroyed()) return;
-      const cur = getTop();
-      if (isMidCruise()) { mark(320); pinned = cur; return; }
-      if ((!isIntent() || (dy < 0 && cur - pinned > 260)) && Math.abs(cur - pinned) > 1) { setTop(pinned); return; }
-      pinned = cur;
-      if (isIntent() && dy > 0 && (Number(vp.scrollHeight) || 0) - (Number(vp.clientHeight) || 0) - cur <= 24) release();
-    };
-    addSL(vp, 'wheel', onW, { passive: true, capture: true });
-    addSL(doc, 'wheel', onW, { passive: true, capture: true });
-    addSL(vp, 'touchstart', onT, { passive: true });
-    addSL(vp, 'touchmove', onT, { passive: true });
-    addSL(doc, 'pointerdown', onPD, true);
-    addSL(doc, 'pointermove', onPM, true);
-    addSL(doc, 'pointerup', onPU, true);
-    addSL(doc, 'pointercancel', onPC, true);
-    addSL(doc, 'keydown', onKD, true);
-    addSL(vp, 'scroll', onSc, false);
-
-    const sched = (ms) => {
-      if (rel || isDestroyed()) return;
-      relT = setTimeout(() => {
-        relT = null;
-        if (rel || isDestroyed() || vp.isConnected === false) { release(); return; }
-        const curCid = detectCascadeId();
-        if (startCid !== 'default-session' && curCid !== 'default-session' && curCid !== startCid) { release(); return; }
-        const el = nowFn() - t0, st = isStreaming();
-        if (st) sawSt = true;
-        if (el < maxMs && st) { sched(Math.min(600, maxMs - el)); return; }
-        if (sawSt && el < maxMs) { sawSt = false; sched(Math.min(900, maxMs - el)); return; }
-        release();
-      }, ms);
-      relT?.unref?.();
-    };
-    sched(shieldMs);
-    setActiveShield(handle);
-    return handle;
-  }
-
-  function renderCountdownBanner(ctx) {
-    const {
-      doc, win, cfg, nowFn, cdState, state,
-      removeBanner, cancelCountdown, snoozeCountdown, stopCountdown, getSafetyBlocker, triggerSilentCompact,
-    } = ctx;
-    if (!cdState || !doc) { removeBanner(); return; }
-    const parent = doc.getElementById?.('ag-prism-overlay-portal') || doc.body || doc.documentElement;
-    if (!parent) return;
-    const idx = resolveLocaleIdx(cfg.lang, doc, win);
-    if (!state.bannerStyleEl || state.bannerStyleEl.isConnected === false) {
-      state.bannerStyleEl = markNoTranslate(doc.createElement('style'));
-      state.bannerStyleEl.id = 'ag-prism-context-guard-cd-css';
-      state.bannerStyleEl.textContent = BANNER_CSS;
-      (doc.head || parent).appendChild(state.bannerStyleEl);
-    }
-    if (!state.bannerEl || state.bannerEl.parentNode !== parent) {
-      removeBanner();
-      state.bannerStyleEl = markNoTranslate(doc.createElement('style'));
-      state.bannerStyleEl.id = 'ag-prism-context-guard-cd-css';
-      state.bannerStyleEl.textContent = BANNER_CSS;
-      (doc.head || parent).appendChild(state.bannerStyleEl);
-      const box = markNoTranslate(doc.createElement('div'));
-      box.className = 'ag-pcg-cd';
-      sa(box, 'data-testid', 'ag-prism-context-guard-countdown');
-      sa(box, 'role', 'status');
-      sa(box, 'aria-live', 'polite');
-      const msg = doc.createElement('span');
-      msg.className = 'ag-pcg-cd-msg';
-      const acts = doc.createElement('div');
-      acts.className = 'ag-pcg-cd-acts';
-      const mkAct = (act, label, pri) => {
-        const b = doc.createElement('button');
-        b.type = 'button';
-        b.className = 'ag-pcg-cd-btn';
-        sa(b, 'data-ag-pcg-act', act);
-        if (pri) sa(b, 'data-primary', '1');
-        b.textContent = label;
-        return b;
-      };
-      const bCancel = mkAct('cancel-countdown', tCopy('cancelBtn', idx), false);
-      const bSnooze = mkAct('snooze-countdown', tCopy('snoozeBtn', idx), false);
-      const bNow = mkAct('compact-now', tCopy('compactNowBtn', idx), true);
-      bCancel.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); cancelCountdown(); });
-      bSnooze.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); snoozeCountdown(); });
-      bNow.addEventListener('click', (ev) => {
-        ev?.preventDefault?.(); ev?.stopPropagation?.();
-        if (getSafetyBlocker()) { stopCountdown(); return; }
-        triggerSilentCompact();
-      });
-      acts.append(bCancel, bSnooze, bNow);
-      box.append(msg, acts);
-      parent.appendChild(box);
-      state.bannerEl = box;
-      state.bannerMsgEl = msg;
-    }
-    const remSec = Math.max(0, Math.ceil((cdState.dueAtMs - nowFn()) / 1000));
-    if (state.bannerMsgEl) {
-      state.bannerMsgEl.textContent = `${tCopy('countdownPrefix', idx)} ${cdState.usedPct}% — ${remSec}${tCopy('countdownSuffix', idx)}`;
-    }
-    for (const b of qa(state.bannerEl, 'button[data-ag-pcg-act]')) {
-      const a = ga(b, 'data-ag-pcg-act');
-      if (a === 'cancel-countdown') b.textContent = tCopy('cancelBtn', idx);
-      else if (a === 'snooze-countdown') b.textContent = tCopy('snoozeBtn', idx);
-      else if (a === 'compact-now') b.textContent = tCopy('compactNowBtn', idx);
-    }
-  }
-
-  function renderCardSection(ctx) {
-    const {
-      doc, win, cfg, state, isDestroyed, getPulseHost, detachCardSection, triggerCleanRestart, persistThreshold,
-    } = ctx;
-    if (isDestroyed() || !cfg.enabled || !doc) { detachCardSection(); return false; }
-    const sr = getPulseHost()?.shadowRoot || null, card = sr?.getElementById?.('context-card') || q(sr, '#context-card');
-    if (!sr || !card) return false;
-    const idx = resolveLocaleIdx(cfg.lang, doc, win);
-    if (state.activeCardRoot !== sr || !state.cardStyleEl || state.cardStyleEl.isConnected === false) {
-      detachCardSection(); state.activeCardRoot = sr;
-      state.cardStyleEl = markNoTranslate(doc.createElement('style'));
-      state.cardStyleEl.textContent = CARD_CSS;
-      sr.appendChild(state.cardStyleEl);
-    }
-    if (!state.cardSectionEl || state.cardSectionEl.parentNode !== card) {
-      state.cardSig = '';
-      const sec = markNoTranslate(doc.createElement('section')), hd = doc.createElement('div'), lbl = doc.createElement('span'), clrBtn = doc.createElement('button'), seg = doc.createElement('div');
-      sec.className = 'ag-pcg-sec'; sa(sec, 'data-testid', 'ag-prism-context-guard-sec');
-      hd.className = 'ag-pcg-hd'; lbl.className = 'ag-pcg-lbl';
-      clrBtn.type = 'button'; clrBtn.className = 'ag-pcg-clr'; sa(clrBtn, 'data-ag-pcg-act', 'clear');
-      clrBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); triggerCleanRestart({ mode: 'keep' }); });
-      hd.appendChild(lbl); hd.appendChild(clrBtn); seg.className = 'ag-pcg-seg';
-      for (const val of THRESHOLDS) {
-        const b = doc.createElement('button');
-        b.type = 'button'; b.className = 'ag-pcg-btn'; sa(b, 'data-ag-pcg-th', val);
-        b.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); persistThreshold(val); });
-        seg.appendChild(b);
-      }
-      sec.appendChild(hd); sec.appendChild(seg);
-      const note = sr.getElementById?.('context-note') || q(sr, '#context-note');
-      if (note && note.parentNode === card) card.insertBefore(sec, note); else card.appendChild(sec);
-      state.cardSectionEl = sec;
-    }
-    const titleTxt = tCopy('title', idx), titleTip = tCopy('titleTip', idx);
-    const clearTxt = tCopy('clearBtn', idx), clearTip = tCopy('clearTip', idx), offTxt = tCopy('off', idx);
-    const sig = `${idx}|${cfg.threshold}|${titleTxt}|${titleTip}|${clearTxt}|${clearTip}|${offTxt}`;
-    if (state.cardSig === sig) return true;
-    state.cardSig = sig;
-    const lblEl = q(state.cardSectionEl, '.ag-pcg-lbl'), clrEl = q(state.cardSectionEl, '.ag-pcg-clr');
-    if (lblEl) {
-      if (lblEl.textContent !== titleTxt) lblEl.textContent = titleTxt;
-      if (lblEl.title !== titleTip) lblEl.title = titleTip;
-    }
-    if (clrEl) {
-      if (clrEl.textContent !== clearTxt) clrEl.textContent = clearTxt;
-      if (clrEl.title !== clearTip) clrEl.title = clearTip;
-    }
-    for (const b of qa(state.cardSectionEl, 'button[data-ag-pcg-th]')) {
-      const v = ga(b, 'data-ag-pcg-th'), nxt = v === 'off' ? offTxt : `${v}%`, pr = String(cfg.threshold === v);
-      if (b.textContent !== nxt) b.textContent = nxt;
-      if (ga(b, 'aria-pressed') !== pr) sa(b, 'aria-pressed', pr);
-    }
-    return true;
-  }
-
-  const CID_GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const SIDE_PANEL_SEL = '[data-side-panel-focus-scope="true"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"]';
-  const DIFF_SKIP_SEL = '[data-testid="changed-files-card"], .monaco-diff-editor';
-  const APPROVAL_CONTAINER_SEL = [
-    '[data-testid="ask-question-entry"]:not([data-testid="ask-question-entry-readonly"])',
-    '[data-testid="ask-question-option"]:not([aria-disabled="true"])',
-    '[data-testid="run-command-confirmation"]',
-    '[data-testid="command-approval-card"]',
-    '[data-testid="tool-approval-card"]',
-    '[data-testid="takeover-banner"]',
-    '[data-testid="takeover-dialog"]',
-    '[data-testid="user-takeover-prompt"]',
-    '[data-testid="permission-prompt"]',
-    '[data-testid="confirm-action-card"]',
-  ].join(', ');
-  const APPROVAL_BTN_SEL = [
-    '[data-testid="run-command-button"]',
-    '[data-testid="run-command-confirm-button"]',
-    '[data-testid="accept-command-button"]',
-    '[data-testid="approve-command-button"]',
-    '[data-testid="approve-tool-button"]',
-    '[data-testid="takeover-continue-button"]',
-  ].join(', ');
-  const DIALOG_SKIP_SEL = '[role="dialog"], .agy-overlay, [data-testid="overview-panel"]';
-  const STREAM_INDICATOR_SEL = '[data-testid="input-cancel-button"], [data-testid="stop-button"], [data-testid="cancel-button"], [data-is-streaming="true"], [data-streaming="true"], [aria-busy="true"]';
-  const PULSE_BAR_SEL = '#ag-prism-pulse-bar, [data-ag-prism-pulse-bar="true"], #ag-pulse-status-bar, [data-ag-pulse-bar="true"]';
-  const HIDDEN_CLASS_RE = /(?:^|\s)(?:hidden|invisible)(?:\s|$)/;
-  const inSidePanel = (n) => Boolean(n?.closest?.(SIDE_PANEL_SEL));
-  const isNodeVisible = (el) => {
-    if (!el || el.hidden === true || el.isConnected === false) return false;
-    if (ga(el, 'aria-hidden') === 'true' || ga(el, 'hidden') !== null) return false;
+  function isNodeVisible(el) {
+    if (!el || el.hidden === true || el.isConnected === false || getAttr(el, 'aria-hidden') === 'true' || getAttr(el, 'hidden') !== null) return false;
     if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
-    if (el.classList?.contains?.('hidden') || el.classList?.contains?.('invisible') || (!el.classList && HIDDEN_CLASS_RE.test(String(el.className || '')))) return false;
-    if (el.closest?.('[hidden], [inert], [aria-hidden="true"], .hidden, .invisible')) return false;
-    if (typeof el.checkVisibility === 'function') {
-      try { if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false; } catch {}
-    }
+    if (el.classList?.contains?.('hidden') || el.classList?.contains?.('invisible') || (!el.classList && HIDDEN_RE.test(String(el.className || '')))) return false;
+    if (el.closest?.('[hidden],[inert],[aria-hidden="true"],.hidden,.invisible') || (SEL.COLLAPSED && el.closest?.(SEL.COLLAPSED))) return false;
+    if (typeof el.checkVisibility === 'function' && !safe(() => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) return false;
     if (typeof el.getBoundingClientRect === 'function') {
       const rect = safe(() => el.getBoundingClientRect());
       if (rect && (rect.width <= 0 || rect.height <= 0)) return false;
     }
     return true;
-  };
-  const isClickable = (b) => Boolean(b && !inSidePanel(b) && !b.disabled && !b.hasAttribute?.('disabled') && ga(b, 'aria-disabled') !== 'true' && typeof b.click === 'function');
-
-  function readPanePulseBarPct(cid, cv, win) {
-    if (!CID_GUID_RE.test(cid) || !cv) return null;
-    const urlMatch = String(win?.location?.pathname || '').match(/\/c\/([0-9a-f-]{36})/i);
-    const urlCid = urlMatch && urlMatch[1] ? urlMatch[1].toLowerCase() : '';
-    if (urlCid && urlCid !== cid) return null;
-    for (const bar of qa(cv, PULSE_BAR_SEL)) {
-      if (!bar || inSidePanel(bar)) continue;
-      const barCv = bar.closest?.('[data-testid="conversation-view"]');
-      if (barCv && barCv !== cv) continue;
-      const barAttrCid = String(ga(bar, 'data-cascade-id') || ga(bar, 'data-conversation-id') || ga(bar, 'data-ag-prism-cid') || '').trim().toLowerCase();
-      if (barAttrCid && barAttrCid !== cid) continue;
-      const telApi = win?.__agPrismTelemetry;
-      const telSnap = telApi?.getSnapshotForBar ? safe(() => telApi.getSnapshotForBar(bar)) : null;
-      const telCid = String(telSnap?.conversationId || telSnap?.cascadeId || telSnap?.speed?.conversationId || '').trim().toLowerCase();
-      if (telCid && telCid !== cid) continue;
-      if (telSnap && (telSnap.connection === 'local-estimate' || telSnap.source === 'local-estimate')) continue;
-      const cvAttrCid = String(ga(cv, 'data-cascade-id') || ga(cv?.closest?.('[data-cascade-id]'), 'data-cascade-id') || '').trim().toLowerCase();
-      if (!(barAttrCid === cid || telCid === cid || (!telApi && cvAttrCid === cid))) continue;
-      const pm = /(\d+(?:\.\d+)?)\s*%/.exec(bar.shadowRoot?.getElementById?.('context-percent')?.textContent || '');
-      if (pm) return Math.round(Number(pm[1]));
-    }
-    return null;
   }
 
+  const findConvView = (doc) => qs(doc, `${SEL.CONV}[data-active="true"],${SEL.CONV}[data-focused="true"]`) || qs(doc, SEL.CONV);
+  const getPulseHost = (doc, scope) => {
+    const convView = scope || findConvView(doc);
+    if (convView && inSidePanel(convView)) return null;
+    const isMainBar = (bar) => Boolean(bar && !inSidePanel(bar) && (!convView || !bar.closest?.(SEL.CONV) || bar.closest?.(SEL.CONV) === convView));
+    if (convView) {
+      const inside = qsa(convView, SEL.PULSE_BAR).find(isMainBar);
+      if (inside) return inside;
+    }
+    const byId = doc?.getElementById?.('ag-prism-pulse-bar');
+    if (isMainBar(byId)) return byId;
+    return qsa(doc, SEL.PULSE_BAR).find(isMainBar) || null;
+  };
+  const noticeCount = (scope, doc) => {
+    const rootEl = scope || findConvView(doc);
+    return rootEl && SEL.NOTICE ? qsa(rootEl, SEL.NOTICE).filter((node) => !inSidePanel(node)).length : 0;
+  };
+
+  function isStreamingHelper(doc, convScope) {
+    if (getAttr(doc?.documentElement, 'data-ag-cs-stream-active') === '1') return true;
+    const scope = convScope !== undefined ? convScope : findConvView(doc);
+    if (!SEL.STREAM) return false;
+    const nodes = scope ? (scope.matches?.(SEL.STREAM) ? [scope, ...qsa(scope, SEL.STREAM)] : qsa(scope, SEL.STREAM)) : qsa(doc, SEL.STREAM);
+    return nodes.some((el) => el && !el.disabled && !el.hasAttribute?.('disabled') && getAttr(el, 'aria-disabled') !== 'true' && !inSidePanel(el) && !(SEL.DIALOG_SKIP && el.closest?.(SEL.DIALOG_SKIP)) && isNodeVisible(el));
+  }
+
+  function hasPendingApprovalHelper(doc, cvArg) {
+    const convView = cvArg !== undefined ? cvArg : findConvView(doc);
+    const scopes = convView ? [convView] : [];
+    if (doc && doc !== convView) scopes.push(doc);
+    return scopes.some((scope) =>
+      qsa(scope, SEL.APPROVAL_BOX).some((el) => el && !inSidePanel(el) && isNodeVisible(el) && !el.closest?.(`[data-testid="ask-question-entry-readonly"],${SEL.DIFF_SKIP}`) && (getAttr(el, 'data-testid') !== 'ask-question-option' || getAttr(el, 'aria-disabled') !== 'true')) ||
+      qsa(scope, SEL.APPROVAL_BTN).some((btn) => btn && !inSidePanel(btn) && isNodeVisible(btn) && !btn.disabled && getAttr(btn, 'aria-disabled') !== 'true' && !btn.closest?.(`${SEL.DIFF_SKIP},[data-testid="agent-input-box"]`))
+    );
+  }
+
+  const detectHostCompacting = (doc, scope) =>
+    qsa(scope || findConvView(doc) || doc, SEL.COMPACTING).some((el) => !inSidePanel(el) && isNodeVisible(el) && (getAttr(el, 'data-compacting') === 'true' || /compact/i.test(String(el.textContent || ''))));
+
+  // React Fiber CID locator (Optimization 4 cached slot)
   function readFiberSlot(rootFiber) {
-    for (let fiber = rootFiber, hops = 0; fiber && hops < 24; fiber = fiber.return, hops++) {
-      const props = fiber.memoizedProps;
-      const val = props?.cascadeId || props?.conversationId || props?.activeConversationId;
-      if (typeof val === 'string' && CID_GUID_RE.test(val.trim())) return val.trim().toLowerCase();
+    for (let fiber = rootFiber, hops = 0; fiber && hops < 24; fiber = fiber.return, hops += 1) {
+      const val = fiber.memoizedProps?.cascadeId || fiber.memoizedProps?.conversationId || fiber.memoizedProps?.activeConversationId;
+      if (typeof val === 'string' && GUID_RE.test(val.trim())) return val.trim().toLowerCase();
     }
     return '';
   }
@@ -449,19 +118,19 @@
       if (cache && !cache.dirty && cache.cv === startEl && cache.route === routeKey && cache.domNode?.isConnected !== false) {
         if (!fresh && cache.cid) return cache.cid;
         if (cache.propKey) {
-          const fastHit = readFiberSlot(cache.domNode?.[cache.propKey]);
-          if (fastHit) { cache.cid = fastHit; cache.dirty = false; return fastHit; }
+          const fast = readFiberSlot(cache.domNode?.[cache.propKey]);
+          if (fast) { cache.cid = fast; cache.dirty = false; return fast; }
           if (fresh) { cache.cid = ''; cache.dirty = true; }
         }
       }
-      for (let domNode = startEl, depth = 0; domNode && depth < 4; domNode = domNode.parentElement, depth++) {
-        for (const propKey in domNode) {
+      for (let node = startEl, depth = 0; node && depth < 4; node = node.parentElement, depth += 1) {
+        for (const propKey in node) {
           if (propKey[0] !== '_' || !propKey.startsWith('__react')) continue;
-          const rootFiber = domNode[propKey];
-          if (!rootFiber?.return) continue;
-          const hit = readFiberSlot(rootFiber);
+          const fiber = node[propKey];
+          if (!fiber?.return) continue;
+          const hit = readFiberSlot(fiber);
           if (hit) {
-            if (cache) Object.assign(cache, { dirty: false, cv: startEl, route: routeKey, domNode, propKey, cid: hit });
+            if (cache) Object.assign(cache, { dirty: false, cv: startEl, route: routeKey, domNode: node, propKey, cid: hit });
             return hit;
           }
         }
@@ -471,17 +140,266 @@
     }) || '';
   }
 
-  function detectCascadeIdHelper(findConvView, win, cache = null, fresh = false) {
+  const extractUrlCid = (win) => {
+    const match = /\/c\/([0-9a-f-]{36})/i.exec(String(win?.location?.pathname || ''));
+    return match && GUID_RE.test(match[1]) ? match[1].toLowerCase() : '';
+  };
+  const extractPaneCid = (cv, fiberFn = findFiberCid, cache = null, routeKey = '', fresh = false) => {
+    const raw = String(getAttr(cv, 'data-cascade-id') || getAttr(cv?.closest?.('[data-cascade-id]'), 'data-cascade-id') || '').trim();
+    return GUID_RE.test(raw) ? raw.toLowerCase() : (cv && fiberFn ? fiberFn(cv, cache, routeKey, fresh) || '' : '');
+  };
+  function cidState(cvOrFn, win, cache = null, fresh = false) {
     return safe(() => {
-      const cv = findConvView();
-      const cid = ga(cv, 'data-cascade-id') || ga(cv?.closest?.('[data-cascade-id]'), 'data-cascade-id') || '';
-      if (cid && CID_GUID_RE.test(cid.trim())) return cid.trim().toLowerCase();
-      const loc = win?.location, routeKey = loc ? `${loc.pathname || ''}|${loc.search || ''}|${loc.hash || ''}` : '';
-      const fiberCid = cv ? findFiberCid(cv, cache, routeKey, fresh) : '';
-      if (fiberCid) return fiberCid;
-      const m = String(loc?.pathname || '').match(/\/c\/([0-9a-f-]{36})/i);
-      return m && m[1] ? m[1].toLowerCase() : 'default-session';
-    }) || 'default-session';
+      const convView = typeof cvOrFn === 'function' ? cvOrFn() : cvOrFn;
+      const paneCid = extractPaneCid(convView, findFiberCid, cache, routeKeyOf(win), fresh);
+      const urlCid = extractUrlCid(win);
+      const cidMismatch = Boolean(urlCid && paneCid && urlCid !== paneCid);
+      return { cid: cidMismatch ? '' : (paneCid || urlCid || 'default-session'), paneCid, urlCid, cidMismatch };
+    }) || { cid: 'default-session', paneCid: '', urlCid: '', cidMismatch: false };
+  }
+  const detectCascadeIdHelper = (cvOrFn, win, cache = null, fresh = false) => {
+    const state = cidState(cvOrFn, win, cache, fresh);
+    return state.cidMismatch ? '' : (state.cid || 'default-session');
+  };
+
+  // Verified React Fiber host service locator (ls, store, agentMgr, modelValue, compactInfo)
+  const unwrapWeak = (ref) => (ref && typeof WeakRef === 'function' && ref instanceof WeakRef ? ref.deref() || null : ref || null);
+  const wrapWeak = (val) => (val && typeof val === 'object' ? (typeof WeakRef === 'function' ? new WeakRef(val) : val) : null);
+
+  function pickModelFromStore(store, cascadeId) {
+    const state = safe(() => store?.getState?.());
+    const byConvObj = cascadeId && cascadeId !== 'default-session' ? state?.modelSelection?.byConversation?.[cascadeId] : undefined;
+    const byConv = byConvObj?.model ?? byConvObj?.value;
+    const defVal = state?.modelSelection?.default?.model ?? state?.modelSelection?.default?.value;
+    const firstAlias = state?.userStatus?.cascadeModelConfigData?.clientModelConfigs?.[0]?.modelOrAlias;
+    const firstCfg = firstAlias?.choice?.value ?? firstAlias?.model;
+    return byConv ?? defVal ?? firstCfg ?? state?.userStatus?.defaultModelConfig?.model ?? state?.userStatus?.defaultModelConfig?.value;
+  }
+
+  function inspectCandidate(val, found) {
+    if (!val || typeof val !== 'object') return;
+    if (!found.ls && typeof val.sendUserCascadeMessage === 'function') found.ls = val;
+    if (!found.ls && typeof val.languageServerClient?.sendUserCascadeMessage === 'function') found.ls = val.languageServerClient;
+    if (!found.store && typeof val.getState === 'function' && typeof val.dispatch === 'function') found.store = val;
+    if (!found.agentMgr && typeof val.peek === 'function' && typeof val.getState !== 'function') found.agentMgr = val;
+    const cfgMod = val.currentModelConfig?.model ?? val.currentModelConfig?.value ?? val.currentModelConfig?.choice?.value;
+    if (found.inputModelValue === undefined && cfgMod !== undefined && cfgMod !== null && cfgMod !== '') found.inputModelValue = cfgMod;
+    if (!found.compactInfo && Array.isArray(val.slashCommandItems)) {
+      const hit = val.slashCommandItems.find((item) => item?.title === 'compact' || item?.info?.name === 'compact');
+      if (hit?.info && typeof hit.info === 'object') found.compactInfo = hit.info;
+    }
+  }
+
+  function inspectFiber(fiber, found) {
+    const props = fiber?.memoizedProps;
+    if (props && typeof props === 'object') {
+      for (const cand of [props, props.value, props.client, props.store, props.manager, props.agentManager]) inspectCandidate(cand, found);
+    }
+    if (fiber?.stateNode && typeof fiber.stateNode === 'object') {
+      inspectCandidate(fiber.stateNode, found);
+      inspectCandidate(fiber.stateNode.store, found);
+    }
+    let dep = fiber?.dependencies?.firstContext;
+    for (let idx = 0; dep && idx < 24; dep = dep.next, idx += 1) {
+      inspectCandidate(dep.memoizedValue, found);
+      inspectCandidate(dep.context?._currentValue, found);
+    }
+  }
+
+  function findHostServices(doc, win, cache = null, force = false, cascadeId = '', convView = null) {
+    const nowMs = Date.now();
+    const route = routeKeyOf(win);
+    if (!force && cache && cache.route === route && (!convView || cache.cv === convView) && cache.rootConnected !== false) {
+      const cachedLs = unwrapWeak(cache.lsRef);
+      const cachedStore = unwrapWeak(cache.storeRef);
+      const cachedMgr = unwrapWeak(cache.agentMgrRef);
+      if ((cachedLs && cachedStore && cachedMgr) || nowMs - (cache.scannedAt || 0) < SERVICE_TTL_MS) {
+        const storeModel = pickModelFromStore(cachedStore, cascadeId);
+        return { ls: cachedLs, store: cachedStore, agentMgr: cachedMgr, modelValue: storeModel ?? cache.inputModelValue, compactInfo: cache.compactInfo || DEFAULT_COMPACT_INFO };
+      }
+    }
+
+    const found = { ls: null, store: null, agentMgr: null, inputModelValue: undefined, compactInfo: null };
+    const isComplete = () => Boolean(found.ls && found.store && found.agentMgr && found.compactInfo && found.inputModelValue !== undefined);
+    const visited = new Set();
+    const anchors = convView ? [convView] : [];
+    for (const sel of [SEL.CONV, '[data-testid="agent-input-box"]', '#root']) {
+      if (sel) for (const node of qsa(doc, sel)) if (!anchors.includes(node)) anchors.push(node);
+    }
+    const startFibers = [];
+    for (const anchor of anchors) {
+      for (const key in anchor || {}) {
+        if (!key.startsWith('__reactFiber') && !key.startsWith('__reactContainer')) continue;
+        const fiber = safe(() => anchor[key]);
+        if (fiber && typeof fiber === 'object') startFibers.push(fiber);
+      }
+    }
+    for (const start of startFibers) {
+      for (let fiber = start, hops = 0; fiber && hops < 64; fiber = fiber.return, hops += 1) {
+        if (visited.has(fiber)) continue;
+        visited.add(fiber);
+        inspectFiber(fiber, found);
+      }
+      if (isComplete()) break;
+    }
+    if (!isComplete()) {
+      const queue = startFibers.map((fiber) => fiber.child).filter(Boolean);
+      for (let cursor = 0; cursor < queue.length && visited.size < 420; cursor += 1) {
+        const fiber = queue[cursor];
+        if (!fiber || visited.has(fiber)) continue;
+        visited.add(fiber);
+        inspectFiber(fiber, found);
+        if (fiber.child && !visited.has(fiber.child)) queue.push(fiber.child);
+        if (fiber.sibling && !visited.has(fiber.sibling)) queue.push(fiber.sibling);
+        if (isComplete()) break;
+      }
+    }
+    if (cache) {
+      Object.assign(cache, {
+        cv: convView || null, route, scannedAt: nowMs,
+        rootConnected: convView ? convView.isConnected !== false : true,
+        lsRef: wrapWeak(found.ls), storeRef: wrapWeak(found.store), agentMgrRef: wrapWeak(found.agentMgr),
+        inputModelValue: found.inputModelValue, compactInfo: found.compactInfo,
+      });
+    }
+    const storeModel = pickModelFromStore(found.store, cascadeId);
+    return { ls: found.ls, store: found.store, agentMgr: found.agentMgr, modelValue: storeModel ?? found.inputModelValue, compactInfo: found.compactInfo || DEFAULT_COMPACT_INFO };
+  }
+
+  function buildCompactPayload(cascadeId, services) {
+    const modelValue = services?.modelValue;
+    return {
+      cascadeId,
+      items: [{ chunk: { case: 'item', value: { scopeItem: { case: 'slashCommand', value: { info: services?.compactInfo || DEFAULT_COMPACT_INFO, argumentValues: {} } } } } }],
+      media: [],
+      cascadeConfig: modelValue !== undefined && modelValue !== null && modelValue !== ''
+        ? { plannerConfig: { planModel: modelValue }, conversationHistoryConfig: {} }
+        : { plannerConfig: {}, conversationHistoryConfig: {} },
+      deliveryStrategy: 1,
+    };
+  }
+
+  const hasModelVal = (svcs) => svcs?.modelValue !== undefined && svcs?.modelValue !== null && svcs?.modelValue !== '';
+
+  async function sendSilentCompactRpc(win, doc, cascadeId, convView, opts = {}) {
+    if (!cascadeId || cascadeId === 'default-session') return { ok: false, reason: 'no-cid' };
+    const getSvc = (force) => (typeof opts.getHostServices === 'function'
+      ? opts.getHostServices({ win, doc, cascadeId, convView, force })
+      : findHostServices(doc, win, opts.serviceCache || null, force, cascadeId, convView));
+    const isCustom = typeof opts.sendSilentCompactRpc === 'function';
+    let services = getSvc(Boolean(opts.forceScan));
+    if (!isCustom && (!services?.ls || typeof services.ls.sendUserCascadeMessage !== 'function' || (opts.manual === false && !hasModelVal(services))) && !opts.forceScan) {
+      services = getSvc(true);
+    }
+    const payload = buildCompactPayload(cascadeId, services);
+    try {
+      if (isCustom) {
+        const customRes = await opts.sendSilentCompactRpc({ cascadeId, convView, payload, services, win, doc });
+        if (customRes === false) return { ok: false, reason: 'rpc-error', error: 'rejected' };
+        if (customRes && typeof customRes === 'object' && customRes.ok === false) return { ok: false, reason: customRes.reason || 'rpc-error', error: customRes.error || '' };
+        return { ok: true, method: customRes?.method || 'rpc', payload };
+      }
+      if (!services?.ls || typeof services.ls.sendUserCascadeMessage !== 'function') return { ok: false, reason: 'rpc-unavailable' };
+      if (opts.manual === false && !hasModelVal(services)) return { ok: false, reason: 'model-unavailable' };
+      await services.ls.sendUserCascadeMessage(payload);
+      return { ok: true, method: 'rpc', payload };
+    } catch (err) {
+      return { ok: false, reason: 'rpc-error', error: String(err?.message || err || 'unknown').slice(0, 200) };
+    }
+  }
+
+  function readHostBusyState(win, doc, cid, convView, snap = null, opts = {}) {
+    const services = typeof opts.getHostServices === 'function'
+      ? opts.getHostServices({ win, doc, cascadeId: cid, convView, force: false })
+      : findHostServices(doc, win, opts.serviceCache || null, false, cid, convView);
+    const hasCid = Boolean(cid && cid !== 'default-session');
+    const summary = hasCid ? safe(() => services?.store?.getState?.()?.trajectorySummaries?.summaries?.[cid]) : null;
+    const agentState = hasCid ? safe(() => services?.agentMgr?.peek?.(cid)?.getState?.()?.agentState) : null;
+    const mainStreaming = Boolean(snap?.streaming !== undefined ? snap.streaming : ((summary && summary.status === 2) || isStreamingHelper(doc, convView)));
+    const subagentOrTaskBusy = Boolean(!mainStreaming && ((summary && (summary.notFullyIdle === true || summary.hasRunningSubagents === true || (Number(summary.backgroundTaskCount) || 0) > 0)) || agentState?.fullyIdle === false || snap?.subagentBusy === true));
+    const pendingApproval = Boolean(snap?.pendingApproval === true || opts.hasPendingApproval?.() || hasPendingApprovalHelper(doc, convView));
+    return { mainStreaming, subagentOrTaskBusy, pendingApproval, hostCompacting: Boolean(detectHostCompacting(doc, convView)) };
+  }
+
+  const isOfflineOrStalePayload = (p) => !p || p.connection === 'local-estimate' || p.source === 'local-estimate' || p.connection === 'offline' || p.connection === 'stale' || p.stale === true || p.restoredFromHistory === true || p.speed?.restoredFromHistory === true || p.speed?.transcriptRestoredFromHistory === true;
+  const readCompactedCount = (p) => {
+    const arr = p?.compactedAtStepIndices || p?.speed?.compactedAtStepIndices;
+    if (Array.isArray(arr)) return arr.length;
+    const cnt = Number(p?.compactedCount ?? p?.speed?.context?.compactedCount ?? p?.context?.compactedCount);
+    if (Number.isFinite(cnt) && cnt > 0) return Math.floor(cnt);
+    return (p?.compacted === true || p?.speed?.context?.compacted === true || p?.context?.compacted === true) ? 1 : 0;
+  };
+
+  function readPanePulseBarPct(cid, cv, win) {
+    if (!GUID_RE.test(cid) || !cv) return null;
+    const urlCid = extractUrlCid(win);
+    if (urlCid && urlCid !== cid) return null;
+    const telApi = win?.__agPrismTelemetry;
+    const lower = (val) => String(val || '').trim().toLowerCase();
+    const cvCid = lower(getAttr(cv, 'data-cascade-id') || getAttr(cv?.closest?.('[data-cascade-id]'), 'data-cascade-id'));
+    if (cvCid && cvCid !== cid) return null;
+    for (const bar of qsa(cv, SEL.PULSE_BAR)) {
+      if (!bar || inSidePanel(bar)) continue;
+      const barCv = bar.closest?.(SEL.CONV);
+      if (barCv && barCv !== cv) continue;
+      const barCid = lower(getAttr(bar, 'data-cascade-id') || getAttr(bar, 'data-conversation-id') || getAttr(bar, 'data-ag-prism-cid'));
+      if (barCid && barCid !== cid) continue;
+      const ts = telApi?.getSnapshotForBar ? safe(() => telApi.getSnapshotForBar(bar)) : null;
+      const telCid = lower(ts?.conversationId || ts?.cascadeId || ts?.speed?.conversationId);
+      if ((telCid && telCid !== cid) || (ts && isOfflineOrStalePayload(ts))) continue;
+      if (!(barCid === cid || telCid === cid || (!telApi && cvCid === cid))) continue;
+      const match = /(\d+(?:\.\d+)?)\s*%/.exec(bar.shadowRoot?.getElementById?.('context-percent')?.textContent || '');
+      if (match) return Math.round(Number(match[1]));
+    }
+    return null;
+  }
+
+  function sampleContextSnapshotHelper({ win, options = {}, navEpoch, convView, cid, urlCid, paneCid, cidMismatch, fiberCache = null, routeKey }) {
+    const base = { compactedCount: 0, estimatedAfterCompaction: false, navEpoch, convView };
+    const okSnap = (frac, id) => ({ ...base, cascadeId: id, verifiedCid: true, usedFraction: frac, usedPct: Math.round(Math.max(0, frac) * 100) });
+    const badSnap = (extra) => ({ ...base, cascadeId: '', verifiedCid: false, usedFraction: null, usedPct: null, ...extra });
+    const effRoute = routeKey !== undefined ? routeKey : routeKeyOf(win);
+    const checkUrl = () => {
+      const uVal = extractUrlCid(win);
+      const pVal = extractPaneCid(convView, findFiberCid, fiberCache, effRoute, false);
+      return uVal && pVal && uVal !== pVal ? false : uVal;
+    };
+    if (cidMismatch || (urlCid && paneCid && urlCid !== paneCid) || (urlCid === undefined && checkUrl() === false)) return Promise.resolve(badSnap({ cidMismatch: true }));
+    if (typeof options.getContextSnapshot === 'function') {
+      return Promise.resolve(options.getContextSnapshot({ cascadeId: cid })).then((raw) => {
+        const liveUrl = checkUrl();
+        if (liveUrl === false) return badSnap({ cidMismatch: true });
+        const rawCid = typeof raw?.cascadeId === 'string' ? raw.cascadeId.trim().toLowerCase() : '';
+        if (!raw || isOfflineOrStalePayload(raw) || !Number.isFinite(raw.usedFraction) || raw.verifiedCid === false || (hasOwn(raw, 'cascadeId') && !rawCid) || (rawCid && cid && rawCid !== cid)) return badSnap();
+        const finalCid = rawCid || cid;
+        if (liveUrl && finalCid && liveUrl !== finalCid) return badSnap({ cidMismatch: true });
+        const res = { ...okSnap(raw.usedFraction, finalCid), compactedCount: readCompactedCount(raw), estimatedAfterCompaction: raw.estimatedAfterCompaction === true || raw.compacted === true };
+        if (raw.streaming !== undefined) res.streaming = Boolean(raw.streaming);
+        if (raw.pendingApproval !== undefined) res.pendingApproval = Boolean(raw.pendingApproval);
+        if (raw.subagentBusy !== undefined) res.subagentBusy = Boolean(raw.subagentBusy);
+        return res;
+      });
+    }
+    const bridge = win?.__agPrismMetricsBridge;
+    if (typeof bridge?.getMetrics === 'function') {
+      if (!GUID_RE.test(cid)) return Promise.resolve(badSnap());
+      let timerId = null;
+      const timeoutMs = Number.isFinite(Number(options.bridgeTimeoutMs)) ? Math.max(10, Number(options.bridgeTimeoutMs)) : 1500;
+      return Promise.race([
+        Promise.resolve(bridge.getMetrics({ conversationId: cid, force: false })),
+        new Promise((resolve) => { timerId = setTimeout(() => resolve(null), timeoutMs); }),
+      ]).then((payload) => {
+        if (timerId) clearTimeout(timerId);
+        const liveUrl = checkUrl();
+        if (liveUrl === false) return badSnap({ cidMismatch: true });
+        const pCid = String(payload?.conversationId || payload?.cascadeId || payload?.speed?.conversationId || '').trim().toLowerCase();
+        const frac = payload?.speed?.context?.usedFraction ?? payload?.context?.usedFraction;
+        if (isOfflineOrStalePayload(payload) || !GUID_RE.test(pCid) || pCid !== cid || (liveUrl && pCid !== liveUrl) || !Number.isFinite(frac)) return badSnap();
+        return { ...okSnap(frac, cid), compactedCount: readCompactedCount(payload), estimatedAfterCompaction: payload?.estimatedAfterCompaction === true || payload?.compacted === true || payload?.speed?.context?.estimatedAfterCompaction === true || payload?.speed?.context?.compacted === true };
+      }).catch(() => badSnap());
+    }
+    const pct = readPanePulseBarPct(cid, convView, win);
+    return Promise.resolve(pct === null ? badSnap() : okSnap(pct / 100, cid));
   }
 
   function hookHistoryNav(win, onRouteChange) {
@@ -489,194 +407,162 @@
     if (!hist || (typeof hist.pushState !== 'function' && typeof hist.replaceState !== 'function')) return null;
     const sym = Symbol.for('agPrism.historyHook');
     let hook = win[sym];
-    const pStale = typeof hist.pushState !== 'function' || hist.pushState !== hook?.wrapPush;
-    const rStale = typeof hist.replaceState !== 'function' || hist.replaceState !== hook?.wrapReplace;
-    if (!hook || (pStale && rStale)) {
-      const origPush = typeof hist.pushState === 'function' ? hist.pushState : null;
-      const origReplace = typeof hist.replaceState === 'function' ? hist.replaceState : null;
-      hook = { origPush, origReplace, wrapPush: null, wrapReplace: null, listeners: new Set() };
-      const emit = () => { for (const fn of Array.from(hook.listeners)) safe(fn); };
+    if (!hook || (hist.pushState !== hook.wrapPush && hist.replaceState !== hook.wrapReplace)) {
+      const emit = () => { for (const listener of Array.from(hook.listeners)) safe(listener); };
+      hook = { origPush: typeof hist.pushState === 'function' ? hist.pushState : null, origReplace: typeof hist.replaceState === 'function' ? hist.replaceState : null, wrapPush: null, wrapReplace: null, listeners: new Set() };
+      const wrap = (orig) => function () { const ret = orig.apply(this, arguments); emit(); return ret; };
       try {
-        if (origPush) {
-          hook.wrapPush = function () { const r = origPush.apply(this, arguments); emit(); return r; };
-          hist.pushState = hook.wrapPush;
-        }
-        if (origReplace) {
-          hook.wrapReplace = function () { const r = origReplace.apply(this, arguments); emit(); return r; };
-          hist.replaceState = hook.wrapReplace;
-        }
-      } catch {
-        return null;
-      }
+        if (hook.origPush) hist.pushState = hook.wrapPush = wrap(hook.origPush);
+        if (hook.origReplace) hist.replaceState = hook.wrapReplace = wrap(hook.origReplace);
+      } catch { return null; }
       win[sym] = hook;
     }
     hook.listeners.add(onRouteChange);
     return () => {
       hook.listeners.delete(onRouteChange);
-      if (!hook.listeners.size) {
-        safe(() => {
-          if (hook.origPush && hist.pushState === hook.wrapPush) hist.pushState = hook.origPush;
-          if (hook.origReplace && hist.replaceState === hook.wrapReplace) hist.replaceState = hook.origReplace;
-        });
-        if (win[sym] === hook) delete win[sym];
-      }
+      if (hook.listeners.size) return;
+      safe(() => {
+        if (hook.origPush && hist.pushState === hook.wrapPush) hist.pushState = hook.origPush;
+        if (hook.origReplace && hist.replaceState === hook.wrapReplace) hist.replaceState = hook.origReplace;
+      });
+      if (win[sym] === hook) delete win[sym];
     };
   }
 
-  function writeComposer({ doc, win, readDraft, findComposer }, text, { allowEmptyOnly = true } = {}) {
-    if (allowEmptyOnly && readDraft().length > 0) return { ok: false, reason: 'draft-present' };
-    const ed = findComposer();
-    if (!ed) return { ok: false, reason: 'no-editor' };
-    try {
-      try { ed.focus?.({ preventScroll: true }); } catch { ed.focus?.(); }
-      const tag = String(ed.tagName || '').toUpperCase();
-      if (tag === 'TEXTAREA' || tag === 'INPUT') {
-        ed.value = text;
-        ed.dispatchEvent?.(new (win.Event || Event)('input', { bubbles: true }));
-      } else {
-        safe(() => {
-          const sel = win?.getSelection?.() || doc?.getSelection?.();
-          if (sel?.removeAllRanges && doc?.createRange) {
-            const range = doc.createRange();
-            range.selectNodeContents(ed); range.collapse(false);
-            sel.removeAllRanges(); sel.addRange(range);
-          }
-        });
-        if (!(typeof doc.execCommand === 'function' && doc.execCommand('insertText', false, text))) {
-          ed.textContent = text;
-          ed.dispatchEvent?.(new (win.Event || Event)('input', { bubbles: true }));
-        }
-      }
-      return { ok: true, editor: ed };
-    } catch { return { ok: false, reason: 'insert-failed' }; }
+  function mountBus(doc, win, bus, hooks) {
+    if (!bus || typeof bus.subscribe !== 'function') return null;
+    return bus.subscribe('context-guard', (recs) => {
+      if (hooks.isSleep()) return;
+      hooks.onInv?.();
+      if (Array.isArray(recs) && recs.some((rec) => rec?.type === 'attributes' && ROUTE_ATTRS.has(rec?.attributeName))) hooks.onRoute();
+      else hooks.onRender();
+    }, {
+      doc, win, priority: 'low', throttleMs: 120, ignoreEditor: true,
+      observeOptions: { childList: true, subtree: true, attributes: true, attributeFilter: ['data-cascade-id', 'data-active', 'data-focused'] },
+      filter: (rec) => {
+        if (hooks.isSleep()) return false;
+        if (rec?.type === 'attributes') return ROUTE_ATTRS.has(rec.attributeName);
+        if (rec?.type !== 'childList' || hooks.hasCard()) return false;
+        const target = rec.target;
+        if (target && (target.hasAttribute?.('data-ag-prism-cg-owned') || target.closest?.('[data-ag-prism-cg-owned="1"]'))) return false;
+        return !target || !(typeof bus.isEditorChildListTarget === 'function' ? bus.isEditorChildListTarget(target) : isEditableTarget(target));
+      },
+    });
   }
 
-  function findSlashCompactTarget(doc) {
-    for (const el of qa(doc, '[id^="typeahead-item-"][role="option"], [role="option"], [data-testid*="command-item"]')) {
-      if (!el || ga(el, 'aria-disabled') === 'true' || q(el, '[data-testid="menu-category-row"], [aria-disabled="true"]')) continue;
-      const id = String(ga(el, 'id') || ''), tid = String(ga(el, 'data-testid') || '').toLowerCase();
-      if (!(id.startsWith('typeahead-item-') || tid.includes('command-item') || el.closest?.('[role="listbox"], [data-testid*="slash"], [data-testid*="typeahead"]'))) continue;
-      const lbl = q(el, '[data-testid="menu-option-label"]');
-      if (lbl) {
-        const lv = String(lbl.textContent || '').trim().toLowerCase();
-        if (lv === 'compact' || lv === '/compact') return { opt: el, clickTarget: lbl };
-        continue;
-      }
-      if (/(?:^|\s)\/compact(?:\s|$)|^compact(?:\s|$)/.test(String(el.textContent || ga(el, 'data-value') || '').trim().toLowerCase())) {
-        return { opt: el, clickTarget: el };
-      }
+  function renderCardSection({ doc, win, cfg, state, isDestroyed, getPulseHost: getHost, detachCardSection, getStatus, onAct }) {
+    if (isDestroyed() || !cfg.enabled) { detachCardSection(); return false; }
+    const shadow = getHost()?.shadowRoot;
+    const cardEl = shadow?.getElementById?.('context-card') || shadow?.querySelector?.('#context-card');
+    if (!cardEl) { detachCardSection(); return false; }
+    const idx = resolveLocaleIdx(cfg.lang, doc, win);
+    const status = getStatus();
+    const statusText = status.statusText || tCopy(status.labelKey || 'off', idx);
+    const statusTip = status.statusTip || '';
+    const nextSig = `${idx}|${cfg.threshold}|${status.state}|${status.tone}|${statusText}|${statusTip}|${cfg.motionLevel}|${cfg.performanceMode}`;
+    if (state.cardSectionEl && state.cardSectionEl.parentNode === cardEl && state.cardSig === nextSig) return true;
+
+    if (!state.cardStyleEl || state.cardStyleEl.parentNode !== shadow) {
+      safe(() => state.cardStyleEl?.remove?.());
+      state.cardStyleEl = markNoTranslate(makeEl(doc, 'style', null, null, CARD_CSS));
+      shadow.appendChild(state.cardStyleEl);
     }
+    if (!state.cardSectionEl || state.cardSectionEl.parentNode !== cardEl) {
+      safe(() => state.cardSectionEl?.remove?.());
+      const thButtons = THRESHOLD_ORDER.map((val) => {
+        const btn = markNoTranslate(makeEl(doc, 'button', 'ag-pcg-btn', { type: 'button', 'data-ag-pcg-th': val, 'data-ag-pcg-act': `th:${val}` }));
+        btn.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); onAct(`th:${val}`); });
+        return btn;
+      });
+      const actBtn = markNoTranslate(makeEl(doc, 'button', 'ag-pcg-btn ag-pcg-act-btn', { type: 'button', 'data-ag-pcg-act': 'compact-now' }));
+      actBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); onAct('compact-now'); });
+      const lblEl = makeEl(doc, 'span', 'ag-pcg-lbl');
+      const stEl = makeEl(doc, 'span', 'ag-pcg-st', { 'data-ag-pcg-status': '1' });
+      const capEl = makeEl(doc, 'span', 'ag-pcg-cap');
+      const segEl = makeEl(doc, 'div', 'ag-pcg-seg', { role: 'group' }, null, thButtons);
+      const secEl = markNoTranslate(makeEl(doc, 'section', 'ag-pcg-sec', { 'data-testid': 'ag-prism-context-guard-sec' }, null, [
+        makeEl(doc, 'div', 'ag-pcg-hd', null, null, [lblEl, stEl]),
+        makeEl(doc, 'div', 'ag-pcg-row', null, null, [capEl, segEl]),
+        makeEl(doc, 'div', 'ag-pcg-acts', null, null, [actBtn]),
+      ]));
+      const noteEl = shadow.getElementById?.('context-note') || qs(cardEl, '#context-note');
+      if (noteEl && noteEl.parentNode === cardEl && typeof cardEl.insertBefore === 'function') cardEl.insertBefore(secEl, noteEl);
+      else cardEl.appendChild(secEl);
+      Object.assign(state, { cardSectionEl: secEl, lblEl, stEl, capEl, segEl, thButtons, actBtn });
+    }
+    setText(state.lblEl, tCopy('title', idx));
+    setAttr(state.lblEl, 'title', tCopy('titleTip', idx));
+    setText(state.stEl, statusText);
+    if (status.tone) setAttr(state.stEl, 'data-tone', status.tone); else if (state.stEl?.hasAttribute?.('data-tone')) state.stEl.removeAttribute('data-tone');
+    if (statusTip) { setAttr(state.stEl, 'title', statusTip); setAttr(state.actBtn, 'title', statusTip); }
+    else { if (state.stEl?.hasAttribute?.('title')) state.stEl.removeAttribute('title'); if (state.actBtn?.hasAttribute?.('title')) state.actBtn.removeAttribute('title'); }
+    setText(state.capEl, tCopy('thLabel', idx));
+    setAttr(state.segEl, 'aria-label', tCopy('thLabel', idx));
+    for (const btn of state.thButtons || []) {
+      const val = getAttr(btn, 'data-ag-pcg-th');
+      setText(btn, val === 'off' ? tCopy('off', idx) : `${val}%`);
+      setAttr(btn, 'aria-pressed', String(cfg.threshold === val));
+    }
+    setText(state.actBtn, tCopy('compactNowBtn', idx));
+    if (state.actBtn) state.actBtn.disabled = status.state === 'compacting' || status.state === 'queued-ls';
+    state.cardSig = nextSig;
+    return true;
+  }
+
+  // Legacy helper retained strictly for test/b10-3-middle-autoscroll.test.mjs (never called by Ch24 client)
+  const isEditableTarget = (tg) => Boolean(tg && typeof tg === 'object' && (/^(?:INPUT|TEXTAREA|SELECT)$/i.test(String(tg.tagName || '')) || tg.isContentEditable || getAttr(tg, 'contenteditable') === 'true' || tg.closest?.('[contenteditable="true"],[data-lexical-editor="true"]')));
+  function findProtoDesc(obj, prop) {
+    for (let cur = obj ? Object.getPrototypeOf(obj) : null; cur; cur = Object.getPrototypeOf(cur)) { const desc = Object.getOwnPropertyDescriptor(cur, prop); if (desc) return desc; }
     return null;
   }
-
-  function clickSendBtn(ed, isClickable) {
-    const box = ed?.closest?.('[data-testid="agent-input-box"], .surface-composer-card') || ed?.closest?.('form') || null;
-    if (!box) return false;
-    for (const sel of ['[data-testid="input-send-button"]', '[data-testid="send-button"]', 'button[aria-label*="Send" i]', 'button[type="submit"]']) {
-      const btn = qa(box, sel).find(isClickable);
-      if (btn) { btn.click(); return true; }
-    }
-    return false;
-  }
-
-  function buildCleanBriefHelper({ lang, doc, win, findConvView }, focusText = '') {
-    const idx = resolveLocaleIdx(lang, doc, win), cv = findConvView() || doc;
-    const uNodes = qa(cv, '[data-testid="user-message-bubble"]');
-    const aNodes = qa(cv, '[data-testid="planner-response-text"], [data-testid="agent-response"]');
-    const g = redactText(uNodes[0]?.textContent || '').slice(0, 260);
-    const lu = uNodes.length > 1 ? redactText(uNodes[uNodes.length - 1]?.textContent || '').slice(0, 220) : '';
-    const la = redactText(aNodes[aNodes.length - 1]?.textContent || '').slice(0, 380);
-    const lines = [tCopy('briefHead', idx)];
-    if (g) lines.push(`- ${tCopy('briefGoal', idx)}: ${g}`);
-    if (lu) lines.push(`- ${tCopy('briefLatest', idx)}: ${lu}`);
-    if (la) lines.push(`- ${tCopy('briefLatest', idx)}: ${la}`);
-    if (focusText) lines.push(`- ${tCopy('briefNext', idx)}: ${redactText(focusText).slice(0, 220)}`);
-    lines.push('', tCopy('briefTail', idx));
-    return lines.join('\n').slice(0, 1200);
-  }
-
-  function findNewConvTriggerHelper(doc, win) {
-    return safe(() => {
-      const pm = /[?&]project=([^&#]+)/.exec(String(win?.location?.search || '')), pid = pm ? decodeURIComponent(pm[1]) : '';
-      const links = qa(doc, 'a[href]').filter(isClickable);
-      if (pid) {
-        const ex = links.find((a) => { const h = String(ga(a, 'href') || ''); return h === `/?project=${pid}` || h.endsWith(`/?project=${pid}`); });
-        if (ex) return ex;
-      }
-      for (const sel of ['[data-testid="new-conversation-button"]', '[data-testid="app-icon-new-conversation-button"]']) {
-        const hit = qa(doc, sel).find(isClickable);
-        if (hit) return hit;
-      }
-      const ariaHit = qa(doc, 'button[aria-label]').find((b) => isClickable(b) && /new\s+(?:conversation|chat)/i.test(String(ga(b, 'aria-label') || '')));
-      if (ariaHit) return ariaHit;
-      return links.find((a) => String(ga(a, 'href') || '') === '/') || null;
-    }) || null;
-  }
-
-  function isStreamingHelper(doc, convScope) {
-    if (ga(doc?.documentElement, 'data-ag-cs-stream-active') === '1') return true;
-    const candidates = convScope
-      ? (convScope.matches?.(STREAM_INDICATOR_SEL) ? [convScope, ...qa(convScope, STREAM_INDICATOR_SEL)] : qa(convScope, STREAM_INDICATOR_SEL))
-      : qa(doc, STREAM_INDICATOR_SEL);
-    for (const el of candidates) {
-      if (!el || el.disabled === true || el.hasAttribute?.('disabled') || ga(el, 'aria-disabled') === 'true') continue;
-      if (inSidePanel(el) || el.closest?.(DIALOG_SKIP_SEL) || !isNodeVisible(el)) continue;
-      return true;
-    }
-    return false;
-  }
-
-  function hasPendingApprovalHelper(doc, cv) {
-    const scopes = [];
-    if (cv) scopes.push(cv);
-    if (doc && doc !== cv) scopes.push(doc);
-    for (const scope of scopes) {
-      for (const el of qa(scope, APPROVAL_CONTAINER_SEL)) {
-        if (!el || inSidePanel(el) || !isNodeVisible(el)) continue;
-        if (el.closest?.('[data-testid="ask-question-entry-readonly"], ' + DIFF_SKIP_SEL)) continue;
-        if (ga(el, 'data-testid') === 'ask-question-option' && ga(el, 'aria-disabled') === 'true') continue;
-        return true;
-      }
-      for (const btn of qa(scope, APPROVAL_BTN_SEL)) {
-        if (!btn || inSidePanel(btn) || !isNodeVisible(btn)) continue;
-        if (btn.disabled || ga(btn, 'aria-disabled') === 'true') continue;
-        if (btn.closest?.(DIFF_SKIP_SEL + ', [data-testid="agent-input-box"]')) continue;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function findComposerHelper(doc, cvArg, domCache, fresh = false) {
-    if (!fresh && domCache?.ed && domCache.ed.isConnected !== false && !inSidePanel(domCache.ed) && isNodeVisible(domCache.ed) && (!cvArg || cvArg.contains?.(domCache.ed))) {
-      return domCache.ed;
-    }
-    const edSel = '[data-lexical-editor="true"], [contenteditable="true"], textarea';
-    const searchBoxes = (scope) => {
-      if (!scope) return null;
-      for (const box of qa(scope, '[data-testid="agent-input-box"], .surface-composer-card')) {
-        if (!box || inSidePanel(box) || !isNodeVisible(box)) continue;
-        const ed = qa(box, edSel).find((el) => el && !inSidePanel(el) && isNodeVisible(el));
-        if (ed) return ed;
-      }
-      return null;
+  function engageScrollShield(ctx) {
+    const { doc, nowFn, shieldMs, maxMs, getStartCid, detectCascadeId, isStreaming, isDestroyed, onUserScrollAt, getActiveShield, setActiveShield, findConvView: findCv } = ctx;
+    const prev = getActiveShield(); if (prev) { safe(() => prev.release()); setActiveShield(null); }
+    const vp = qs(findCv(), SEL.VIEWPORT) || qs(doc, SEL.VIEWPORT);
+    if (!vp || vp.isConnected === false) return { active: false, release() {} };
+    const shWin = ctx.win || doc?.defaultView || (typeof window !== 'undefined' ? window : null);
+    const isMidCruise = () => Boolean(shWin?.__agPrismMiddleScrollActive || globalRoot?.__agPrismMiddleScrollActive);
+    const startCid = getStartCid(), hadTop = hasOwn(vp, 'scrollTop'), ownTop = hadTop ? Object.getOwnPropertyDescriptor(vp, 'scrollTop') : null;
+    const protoTop = findProtoDesc(vp, 'scrollTop'), desc = protoTop?.get && protoTop?.set ? protoTop : (ownTop?.get && ownTop?.set ? ownTop : null);
+    let rawTop = desc ? 0 : (Number(vp.scrollTop) || 0), pinned = desc ? Number(desc.get.call(vp)) || 0 : rawTop, intentUntil = 0, released = false, timerId = null, topOv = false;
+    const getTop = desc ? () => Number(desc.get.call(vp)) || 0 : () => rawTop;
+    const setTop = desc ? (val) => safe(() => desc.set.call(vp, val)) : (val) => { rawTop = Math.max(0, Number(val) || 0); };
+    const shieldGet = () => getTop(), unsubs = [], ovs = [], handle = { active: true, release: () => {} };
+    const release = () => {
+      if (released) return; released = true; handle.active = false;
+      if (timerId) { clearTimeout(timerId); timerId = null; }
+      while (unsubs.length) safe(() => unsubs.pop()());
+      if (topOv) { topOv = false; safe(() => { if (Object.getOwnPropertyDescriptor(vp, 'scrollTop')?.get !== shieldGet) return; if (!hadTop) delete vp.scrollTop; else if (ownTop) Object.defineProperty(vp, 'scrollTop', 'value' in ownTop ? { ...ownTop, value: getTop() } : ownTop); }); }
+      while (ovs.length) { const item = ovs.pop(); safe(() => { if (Object.getOwnPropertyDescriptor(vp, item.name)?.value !== item.fn) return; if (!item.had) delete vp[item.name]; else if (item.desc) Object.defineProperty(vp, item.name, item.desc); }); }
+      if (getActiveShield() === handle) setActiveShield(null);
     };
-    let found = (cvArg ? searchBoxes(cvArg) : null) || searchBoxes(doc);
-    if (!found) found = qa(cvArg || doc, edSel).find((el) => el && !inSidePanel(el) && isNodeVisible(el) && Boolean(el.closest?.('[data-testid="agent-input-box"], .surface-composer-card, [data-testid="composer-editor"]'))) || null;
-    if (domCache) domCache.ed = found;
-    return found;
+    handle.release = release;
+    safe(() => {
+      if (hadTop && ownTop?.configurable === false) return;
+      Object.defineProperty(vp, 'scrollTop', { configurable: true, enumerable: Boolean(ownTop?.enumerable), get: shieldGet, set: (val) => { if (isMidCruise()) { setTop(val); pinned = getTop(); intentUntil = Math.max(intentUntil, nowFn() + 320); } } });
+      topOv = true;
+    });
+    for (const name of ['scrollTo', 'scroll', 'scrollBy']) safe(() => {
+      const had = hasOwn(vp, name), dc = had ? Object.getOwnPropertyDescriptor(vp, name) : null;
+      if (had && dc?.configurable === false) return;
+      const fn = () => {}; Object.defineProperty(vp, name, { configurable: true, writable: true, enumerable: Boolean(dc?.enumerable), value: fn }); ovs.push({ name, had, desc: dc, fn });
+    });
+    const onScroll = () => { if (released || isDestroyed()) return; const cur = getTop(); if (isMidCruise()) { pinned = cur; intentUntil = Math.max(intentUntil, nowFn() + 320); return; } if (nowFn() > intentUntil && Math.abs(cur - pinned) > 1) { setTop(pinned); return; } pinned = cur; };
+    const onWheel = () => { onUserScrollAt?.(nowFn()); intentUntil = Math.max(intentUntil, nowFn() + 420); };
+    for (const [tg, ev, fn, opt] of [[vp, 'scroll', onScroll, false], [vp, 'wheel', onWheel, { passive: true, capture: true }]]) if (tg?.addEventListener) { tg.addEventListener(ev, fn, opt); unsubs.push(() => tg.removeEventListener?.(ev, fn, opt)); }
+    const startAt = nowFn();
+    const sched = (ms) => { if (released || isDestroyed()) return; timerId = setTimeout(() => { timerId = null; if (released || isDestroyed() || vp.isConnected === false) { release(); return; } const curCid = detectCascadeId(); if (startCid !== 'default-session' && curCid !== 'default-session' && curCid !== startCid) { release(); return; } const elapsed = nowFn() - startAt; if (elapsed < maxMs && isStreaming()) sched(Math.min(600, maxMs - elapsed)); else release(); }, ms); timerId?.unref?.(); };
+    sched(shieldMs); setActiveShield(handle); return handle;
   }
 
   const api = Object.freeze({
-    CARD_CSS, BANNER_CSS, THRESHOLDS, SCROLL_NAV_KEYS, FALLBACK_COPY,
-    DIFF_SKIP_SEL, APPROVAL_CONTAINER_SEL, APPROVAL_BTN_SEL, DIALOG_SKIP_SEL, STREAM_INDICATOR_SEL, PULSE_BAR_SEL,
-    inSidePanel, isNodeVisible, isClickable, readPanePulseBarPct, buildCleanBriefHelper, findNewConvTriggerHelper,
-    isStreamingHelper, hasPendingApprovalHelper, findComposerHelper,
-    resolveLocaleIdx, tCopy, markNoTranslate, redactText, parseClearCommand,
-    findProtoDesc, isEditableTarget, engageScrollShield, renderCountdownBanner, renderCardSection,
-    findFiberCid, detectCascadeIdHelper, hookHistoryNav, writeComposer, findSlashCompactTarget, clickSendBtn,
+    CARD_CSS, THRESHOLDS, THRESHOLD_ORDER, SCROLL_NAV_KEYS, markNoTranslate, makeEl, setText, resolveLocaleIdx, tCopy,
+    inSidePanel, isOfflineOrStalePayload, isNodeVisible, isEditableTarget, findProtoDesc, engageScrollShield, findConvView, getPulseHost, noticeCount,
+    isStreamingHelper, hasPendingApprovalHelper, detectHostCompacting, findFiberCid, extractUrlCid, extractPaneCid, cidState,
+    detectCascadeIdHelper, findHostServices, buildCompactPayload, sendSilentCompactRpc, readHostBusyState, readPanePulseBarPct,
+    sampleContextSnapshotHelper, hookHistoryNav, mountBus, renderCardSection,
   });
-  G.__agPrismContextGuardShield = api;
-  if (typeof window !== 'undefined' && window && window !== G) window.__agPrismContextGuardShield = api;
+  globalRoot.__agPrismContextGuardShield = api;
+  if (typeof window !== 'undefined' && window && window !== globalRoot) window.__agPrismContextGuardShield = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

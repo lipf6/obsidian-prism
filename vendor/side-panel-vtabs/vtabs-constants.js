@@ -59,6 +59,7 @@
     const NO_TR_ATTRS = [
       ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
       ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '1'],
+      ['data-agi18n-ignore', 'true'],
     ];
 
     // 42 个打标属性统一由短后缀生成（避免 42 份 'data-ag-vtabs-' 长前缀重复字面量）
@@ -135,6 +136,8 @@
       fr: { collapse: 'Replier les onglets verticaux', expand: 'Déplier les onglets verticaux', hoverAutoExpand: 'Déplier automatiquement au survol' },
       de: { collapse: 'Vertikale Tabs einklappen', expand: 'Vertikale Tabs ausklappen', hoverAutoExpand: 'Bei Mauszeiger automatisch ausklappen' },
       tr: { collapse: 'Dikey sekmeleri daralt', expand: 'Dikey sekmeleri genişlet', hoverAutoExpand: 'Üzerine gelince otomatik genişlet' },
+      vi: { collapse: 'Thu gọn tab dọc', expand: 'Mở rộng tab dọc', hoverAutoExpand: 'Tự mở rộng khi di chuột' },
+      'pt-BR': { collapse: 'Recolher abas verticais', expand: 'Expandir abas verticais', hoverAutoExpand: 'Expandir automaticamente ao passar o cursor' },
     };
 
     const safe = (fn) => { try { return fn(); } catch { return undefined; } };
@@ -227,6 +230,8 @@
       if (low === 'fr' || low.startsWith('fr-') || low === 'french') return 'fr';
       if (low === 'de' || low.startsWith('de-') || low === 'german') return 'de';
       if (low === 'tr' || low.startsWith('tr-') || low === 'turkish' || low === 'turkce' || low === 'türkçe') return 'tr';
+      if (low === 'vi' || low.startsWith('vi-') || low === 'vietnamese' || low === 'tiếng việt' || low === 'tieng viet') return 'vi';
+      if (low === 'pt' || low.startsWith('pt-') || low === 'portuguese' || low === 'português' || low === 'portugues') return 'pt-BR';
       return 'en';
     }
 

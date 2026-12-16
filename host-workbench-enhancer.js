@@ -44,6 +44,8 @@
     fr: 'Replier|Déplier|L|Plan| tours|Replier étapes|Replié ||Tout est clair|Filtrer les requêtes...|Aucun résultat|Chapitre|Requêtes',
     de: 'Einklappen|Ausklappen|Z|Gliederung| Runden|Schritte einklappen|Eingeklappt ||Bereinigt|Prompts filtern...|Keine Treffer|Kapitel|Prompts',
     tr: 'Katla|Genişlet| satır|Anahat| tur|Adımları katla|Katlanan | adım|Katlanacak yok|İstemleri filtrele...|Eşleşen istem yok|Bölüm|İstemler',
+    vi: 'Thu gọn|Mở rộng| dòng|Mục lục| lượt|Thu gọn bước|Đã thu gọn | bước|Đã gọn nhất|Lọc câu hỏi...|Không có kết quả|Chương|Câu hỏi',
+    'pt-BR': 'Recolher|Expandir| linhas|Sumário| turnos|Recolher etapas|Recolhidas | etapas|Nada para recolher|Filtrar prompts...|Nenhum prompt encontrado|Seção|Prompts',
   };
   const UI_STRINGS = {};
   for (const k in UI_RAW) {
@@ -78,6 +80,8 @@
     if (/^fr/.test(l) || l === 'french') return 'fr';
     if (/^de/.test(l) || l === 'german') return 'de';
     if (/^tr/.test(l) || l === 'turkish' || l === 'türkçe' || l === 'turkce') return 'tr';
+    if (/^vi/.test(l) || l === 'vietnamese' || l === 'tiếng việt' || l === 'tieng viet') return 'vi';
+    if (/^pt(?:-|$)/.test(l) || l === 'portuguese' || l === 'português' || l === 'portugues') return 'pt-BR';
     return 'en';
   }
 
@@ -300,8 +304,8 @@
     }
 
     const SIDEBAR_MORE_FB = {
-      sidebarMoreLabel: { 'zh-CN': '更多', 'zh-TW': '更多', en: 'More', ja: 'その他', ko: '더보기', es: 'Más', fr: 'Plus', de: 'Mehr', tr: 'Daha fazla' },
-      sidebarLessLabel: { 'zh-CN': '收起', 'zh-TW': '收起', en: 'Less', ja: '折りたたむ', ko: '접기', es: 'Menos', fr: 'Moins', de: 'Weniger', tr: 'Daha az' },
+      sidebarMoreLabel: { 'zh-CN': '更多', 'zh-TW': '更多', en: 'More', ja: 'その他', ko: '더보기', es: 'Más', fr: 'Plus', de: 'Mehr', tr: 'Daha fazla', vi: 'Thêm', 'pt-BR': 'Mais' },
+      sidebarLessLabel: { 'zh-CN': '收起', 'zh-TW': '收起', en: 'Less', ja: '折りたたむ', ko: '접기', es: 'Menos', fr: 'Moins', de: 'Weniger', tr: 'Daha az', vi: 'Thu gọn', 'pt-BR': 'Menos' },
     };
     function getUiText(key, fallback) {
       if (tFn) {
@@ -1217,8 +1221,19 @@ if (ha(cur, 'data-autoscroll-overlay-host') || isM(cur, S_PANE_SCOPE)) break;
 }
 return null;
 }
+const TOP_BTN_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|\u9876\u90e8|\u9802\u90e8|\u5148\u982d|\ub9e8\s*\uc704|arriba|haut|oben|yukari|len\s*dau|topo)/i;
+function isScrollTopBtn(el) {
+if (!el) return false;
+const cls = typeof el.className === 'string' ? el.className : String(ga(el, 'class') || '');
+if (el.classList?.contains?.('bottom-4') || /\bbottom-\d+\b/.test(cls)) return false;
+if (el.classList?.contains?.('top-4') || /\btop-\d+\b/.test(cls)) return true;
+const meta = `${ga(el, 'aria-label') || ''} ${ga(el, 'title') || ''} ${ga(el, 'data-testid') || ''}`;
+if (TOP_BTN_RE.test(meta) || (el.style?.top && !el.style?.bottom)) return true;
+const pd = ga(qs(el, 'path'), 'd') || '';
+return Boolean(pd && pd.includes('L480-780') && !pd.includes('L480-180'));
+}
 function runFastScrollToBottom(btnEl) {
-if (isDead() || !doc || !win) return false;
+if (isDead() || !doc || !win || isScrollTopBtn(btnEl)) return false;
 const cfg = getConfig() || {};
 if (cfg.scrollBottomMotion === 'instant' || isReducedMotionNow()) return false;
 const vp = findLocalScrollViewport(btnEl);
@@ -1469,7 +1484,7 @@ win?.requestAnimationFrame?.(() => { if (!isDead()) syncPermissionsMenuState(); 
 schedNonDiffTimer(syncPermissionsMenuState, 20); schedNonDiffTimer(syncPermissionsMenuState, 90); return;
 }
 const sb = cl(t, '.agy-scroll-bottom');
-if (sb) { if (runFastScrollToBottom(sb)) stopEv(ev); return; }
+if (sb) { if (!isScrollTopBtn(sb) && runFastScrollToBottom(sb)) stopEv(ev); return; }
 if (handleOverviewSectionClick(ev)) return;
 const qb = cl(t, 'button'), qc = cl(qb, '[data-testid="queued-messages-card"]');
 if (qb && qc) return triggerQueuedRowActionFeedback(qb, qc);

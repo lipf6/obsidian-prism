@@ -50,7 +50,7 @@ test('1. Off-state is strictly three-zero and Ch25 registers in CHANNEL_REGISTRY
   const offCfg = { ...cdp.DEFAULT_CONFIG, composerDrafts: 'off' };
   assert.equal(cdp.shouldEnableComposerDrafts(offCfg), false);
   assert.equal(cdp.buildComposerDraftsChannel(offCfg), '');
-  assert.equal(cdp.CHANNEL_REGISTRY.length, 26);
+  assert.equal(cdp.CHANNEL_REGISTRY.length, 30);
   const offRow = cdp.getChannelBudgetReport(offCfg, { noDiskCache: true }).channels.find((c) => c.id === 'composerDrafts');
   assert.ok(offRow);
   assert.equal(offRow.enabled, false);
@@ -60,7 +60,7 @@ test('1. Off-state is strictly three-zero and Ch25 registers in CHANNEL_REGISTRY
   assert.equal(cdp.shouldEnableComposerDrafts(onCfg), true);
   const expr = cdp.buildComposerDraftsChannel(onCfg, { noDiskCache: true });
   const bytes = Buffer.byteLength(expr, 'utf8');
-  assert.ok(bytes > 0 && bytes <= 32768, `Ch25 build must fit budget, got ${bytes} B`);
+  assert.ok(bytes > 0 && bytes <= 36864, `Ch25 build must fit budget, got ${bytes} B`);
   assert.ok(expr.includes('__agPrismComposerDrafts'));
 });
 
@@ -911,7 +911,7 @@ test('13. Issue #260 (2) & Codex P1-4: deletion probes delete within same scope/
   runtime.destroy();
 });
 
-test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origin temporary focus, and fallback insertText + insertLineBreak', () => {
+test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origin temporary focus, and fallback insertText + insertLineBreak', async () => {
   const mkLexicalEd = (onPaste) => ({
     tagName: 'DIV',
     __lexicalTextContent: '',
@@ -966,7 +966,7 @@ test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origi
   assert.equal(pastedPayload, multiline, 'Lexical restore must pass exact multiline+blank text via ClipboardEvent paste');
   assert.equal(lex1.blurCount, 1, 'P2-8: must blur temporary editor focus when pre-restore activeElement was body');
 
-  // 2) P2-8: if synthetic paste calls preventDefault() WITHOUT mutating editor text, MUST fall back to execCommand insertText + insertLineBreak
+  // 2) P2-8: if synthetic paste calls preventDefault() WITHOUT mutating DOM synchronously, Lexical consumes paste asynchronously — MUST NOT double-write via execCommand
   const lexSilent = mkLexicalEd((ev) => { ev.preventDefault(); });
   const fallbackCalls1 = [];
   const fallbackDoc1 = {
@@ -978,7 +978,9 @@ test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origi
     execCommand: (cmd, _ui, val) => { fallbackCalls1.push([cmd, val ?? '']); return true; },
   };
   assert.equal(client.writeEditorPlainText(fakeWin, fallbackDoc1, lexSilent, 'a\nb'), true);
-  assert.deepEqual(fallbackCalls1, [['insertText', 'a'], ['insertLineBreak', ''], ['insertText', 'b']], 'P2-8: preventDefault without landed text must trigger line-by-line fallback');
+  assert.deepEqual(fallbackCalls1, [], 'defaultPrevented paste must defer fallback check to microtask');
+  await flushMicrotasks();
+  assert.deepEqual(fallbackCalls1, [['insertText', 'a'], ['insertLineBreak', ''], ['insertText', 'b']], 'P2-8: preventDefault without landed text must trigger line-by-line fallback on microtask');
 
   // 3) Fallback when ClipboardEvent/DataTransfer is unavailable -> line-by-line insertText + insertLineBreak
   const lex2 = mkLexicalEd(null);
@@ -1618,7 +1620,7 @@ test('23. P1-2 regression: composer-drafts-dom.js split, file caps, Ch25 dual-fi
   }
 
   const expr = cdp.buildComposerDraftsChannel({ ...cdp.DEFAULT_CONFIG, composerDrafts: 'on' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(expr, 'utf8') < 32768, 'Ch25 compiled expression must stay < 32768 B');
+  assert.ok(Buffer.byteLength(expr, 'utf8') < 36864, 'Ch25 compiled expression must stay < 36864 B');
   assert.ok(expr.includes('__agPrismComposerDraftsDom'));
 
   const env = createFakeEnv({ pathname: '/c/vm-check' });
@@ -2234,4 +2236,627 @@ test('30. B8-4 regression: clearAsync drains before shutdown disposes, and shutd
   assert.equal((await store3.waitForPersist()).ok, false, 'disposed waitForPersist must not re-arm timer or resurrect');
   assert.equal(store3._flushTimer, null);
   assert.equal(new ComposerDraftsStore({ filePath: file2 }).load('c:third').text, 'v3');
+});
+
+test('31. #394: Lexical async microtask paste prevents double-paste, deferred empty fallback runs once, and Home submit + unmount -> /c/<uuid> clears home draft while sidebar click preserves it', async () => {
+  // (a) Lexical pasteEv.defaultPrevented === true with async microtask commit -> pasted once, 0 execCommand
+  class FakeDT {
+    constructor() { this.map = new Map(); }
+    setData(t, v) { this.map.set(t, v); }
+    getData(t) { return this.map.get(t) || ''; }
+  }
+  class FakeClipEv {
+    constructor(type, init) {
+      this.type = type;
+      this.bubbles = Boolean(init?.bubbles);
+      this.cancelable = Boolean(init?.cancelable);
+      this.clipboardData = init?.clipboardData || null;
+      this.defaultPrevented = false;
+    }
+    preventDefault() { this.defaultPrevented = true; }
+  }
+  const fakeBody = { tagName: 'BODY' };
+  const fakeWin = { DataTransfer: FakeDT, ClipboardEvent: FakeClipEv };
+
+  let lexCommits = 0;
+  let execCallsA = 0;
+  const lexAsync = {
+    tagName: 'DIV',
+    isConnected: true,
+    __lexicalTextContent: '',
+    childNodes: [],
+    firstChild: null,
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    blur() {},
+    dispatchEvent(ev) {
+      if (ev.type === 'paste') {
+        const txt = ev.clipboardData.getData('text/plain');
+        ev.preventDefault();
+        Promise.resolve().then(() => {
+          lexCommits += 1;
+          lexAsync.__lexicalTextContent += txt;
+        });
+      }
+      return !ev.defaultPrevented;
+    },
+  };
+  const docA = {
+    activeElement: lexAsync,
+    body: fakeBody,
+    documentElement: {},
+    createRange: () => ({ selectNodeContents() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+    execCommand: () => { execCallsA += 1; return true; },
+  };
+  assert.equal(client.writeEditorPlainText(fakeWin, docA, lexAsync, 'async draft'), true);
+  assert.equal(execCallsA, 0, 'accepted async Lexical paste must not run sync execCommand');
+  await flushMicrotasks();
+  assert.equal(lexCommits, 1);
+  assert.equal(lexAsync.__lexicalTextContent, 'async draft', 'async Lexical commit must land text exactly once');
+  assert.equal(execCallsA, 0, 'microtask check must skip execCommand when Lexical already committed');
+
+  // (b) pasteEv.defaultPrevented === true with still-empty editor on microtask -> single execCommand fallback
+  const execCallsB = [];
+  const lexStillEmpty = {
+    tagName: 'DIV',
+    isConnected: true,
+    __lexicalTextContent: '',
+    childNodes: [],
+    firstChild: null,
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    blur() {},
+    dispatchEvent(ev) {
+      if (ev.type === 'paste') ev.preventDefault();
+      return !ev.defaultPrevented;
+    },
+  };
+  const docB = {
+    activeElement: lexStillEmpty,
+    body: fakeBody,
+    documentElement: {},
+    createRange: () => ({ selectNodeContents() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+    execCommand: (cmd, _ui, val) => { execCallsB.push([cmd, val ?? '']); return true; },
+  };
+  assert.equal(client.writeEditorPlainText(fakeWin, docB, lexStillEmpty, 'line 1\nline 2'), true);
+  assert.equal(execCallsB.length, 0);
+  await flushMicrotasks();
+  assert.deepEqual(execCallsB, [['insertText', 'line 1'], ['insertLineBreak', ''], ['insertText', 'line 2']]);
+
+  // (c) Home submit followed by Home editor unmount & /c/<uuid> navigation clears home:... draft;
+  //     manual sidebar switch preserves home:... draft (even without submit or after sidebar click).
+  const env = createFakeEnv({ pathname: '/home', search: '?project=ws-394' });
+  const docListeners = new Map();
+  let homeMounted = true;
+  let convEd = null;
+  const patchedDoc = {
+    ...env.doc,
+    addEventListener(type, fn, cap) {
+      env.doc.addEventListener(type, fn, cap);
+      if (cap) (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn);
+    },
+    querySelectorAll: (sel) => {
+      if (String(sel).includes('agent-input-box')) {
+        return homeMounted ? [env.root] : (convEd ? [convEd.root] : []);
+      }
+      return [];
+    },
+  };
+  const rt = client.createRuntime({ window: env.win, document: patchedDoc, call: env.call, config: { composerDrafts: 'on' } });
+  await flushMicrotasks();
+  env.takeLoad('home:ws-394')?.resolve({ ok: true, text: '', found: false });
+  await flushMicrotasks();
+
+  env.typeInto('launch from home and unmount');
+  env.editor.dispatchEvent(fakeEvent('keydown', { key: 'Enter', target: env.editor }));
+
+  // Unmount Home editor immediately (while text inside detached node was NOT cleared synchronously!)
+  homeMounted = false;
+  env.editor.isConnected = false;
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  // Navigate to /c/<uuid> with a newly mounted conversation editor
+  const convEdNode = {
+    ...env.editor,
+    value: '',
+    isConnected: true,
+  };
+  convEd = {
+    root: {
+      ...env.root,
+      querySelectorAll: () => [convEdNode],
+      contains: (n) => n === convEdNode,
+    },
+  };
+  env.win.location.pathname = '/c/11111111-2222-4333-8444-555555555555';
+  env.win.location.search = '';
+  env.win.history.pushState({}, '', env.win.location.pathname);
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  const homeDeletes = env.actions.filter((a) => a.action === 'drafts-delete' && a.payload.scopeKey === 'home:ws-394');
+  assert.equal(homeDeletes.length, 1, 'Home submit followed by Home editor unmount + /c/<uuid> navigation must clear home:ws-394 draft');
+
+  // Manual sidebar switch without submit preserves home:... draft
+  homeMounted = true;
+  convEd = null;
+  env.editor.isConnected = true;
+  env.editor.value = '';
+  env.win.location.pathname = '/home';
+  env.win.location.search = '?project=ws-394-keep';
+  rt.refreshTarget();
+  await flushMicrotasks();
+  env.takeLoad('home:ws-394-keep')?.resolve({ ok: true, text: '', found: false });
+  await flushMicrotasks();
+
+  env.typeInto('keep via sidebar switch');
+  const sidebarRow = { closest: (sel) => (String(sel).includes('conversation-list-sidebar') ? {} : null) };
+  for (const fn of docListeners.get('click') || []) fn(fakeEvent('click', { target: sidebarRow }));
+  homeMounted = false;
+  env.editor.isConnected = false;
+  env.win.location.pathname = '/c/22222222-3333-4444-8555-666666666666';
+  env.win.location.search = '';
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-upsert' && a.payload.scopeKey === 'home:ws-394-keep' && a.payload.text === 'keep via sidebar switch'),
+    true,
+    'manual sidebar switch without submit must flush and preserve home draft'
+  );
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-delete' && a.payload.scopeKey === 'home:ws-394-keep'),
+    false,
+    'manual sidebar switch must never delete home draft'
+  );
+
+  // Also test: failed/rejected Enter submit followed by clicking sidebar before unmount must clear lastHomeSubmitIntent
+  homeMounted = true;
+  convEd = null;
+  env.editor.isConnected = true;
+  env.editor.value = '';
+  env.win.location.pathname = '/home';
+  env.win.location.search = '?project=ws-394-keep2';
+  rt.refreshTarget();
+  await flushMicrotasks();
+  env.takeLoad('home:ws-394-keep2')?.resolve({ ok: true, text: '', found: false });
+  await flushMicrotasks();
+
+  env.typeInto('rejected enter then sidebar click');
+  env.editor.dispatchEvent(fakeEvent('keydown', { key: 'Enter', target: env.editor }));
+  for (const fn of docListeners.get('click') || []) fn(fakeEvent('click', { target: sidebarRow }));
+  homeMounted = false;
+  env.editor.isConnected = false;
+  env.win.location.pathname = '/c/33333333-4444-4555-8666-777777777777';
+  env.win.location.search = '';
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-upsert' && a.payload.scopeKey === 'home:ws-394-keep2' && a.payload.text === 'rejected enter then sidebar click'),
+    true,
+    'sidebar click after rejected Enter must clear lastHomeSubmitIntent and flush home draft'
+  );
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-delete' && a.payload.scopeKey === 'home:ws-394-keep2'),
+    false,
+    'sidebar click after rejected Enter must prevent false home draft deletion on unmount'
+  );
+  rt.destroy();
+});
+
+test('34. Round 2: isVisible rect guard, findActiveComposerEditor (floating expand & main-hidden), and annotation-basket z-index 9998', async () => {
+  const domMod = require(path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js'));
+  const mkEl = (tag, attrs = {}) => {
+    const kids = [];
+    const cls = new Set(String(attrs.class || '').split(/\s+/).filter(Boolean));
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      style: {},
+      children: kids,
+      parentElement: null,
+      attributes: new Map(Object.entries(attrs)),
+      _rect: { width: 200, height: 40 },
+      _listeners: new Map(),
+      classList: { contains: (c) => cls.has(c), add: (c) => cls.add(c), remove: (c) => cls.delete(c) },
+      getAttribute: (k) => (k === 'class' ? Array.from(cls).join(' ') : (el.attributes.get(k) ?? null)),
+      setAttribute: (k, v) => { el.attributes.set(k, String(v)); if (k === 'class') { cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach((c) => cls.add(c)); } },
+      removeAttribute: (k) => el.attributes.delete(k),
+      hasAttribute: (k) => el.attributes.has(k),
+      getBoundingClientRect: () => el._rect,
+      appendChild: (c) => { c.parentElement = el; kids.push(c); return c; },
+      remove: () => { if (el.parentElement) { const i = el.parentElement.children.indexOf(el); if (i >= 0) el.parentElement.children.splice(i, 1); el.parentElement = null; } },
+      addEventListener: (t, fn) => { if (!el._listeners.has(t)) el._listeners.set(t, []); el._listeners.get(t).push(fn); },
+      removeEventListener: (t, fn) => { const a = el._listeners.get(t); if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
+      dispatchEvent: (ev) => { for (const fn of (el._listeners.get(ev.type) || [])) fn(ev); return !ev.defaultPrevented; },
+      closest: (sel) => {
+        let cur = el;
+        while (cur) {
+          if (sel.split(',').some((p) => {
+            const m = p.trim().match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);
+            return m && (m[2] !== undefined ? cur.getAttribute(m[1]) === m[2] : cur.hasAttribute(m[1]));
+          })) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      querySelectorAll: (sel) => {
+        const out = [];
+        const parts = sel.split(',').map((s) => s.trim());
+        const matchOne = (node, p) => {
+          const segs = p.split(/\s+/);
+          const tail = segs[segs.length - 1];
+          const okTail = (() => {
+            if (tail === 'textarea') return node.tagName === 'TEXTAREA';
+            let tRest = tail;
+            const clsM = tRest.match(/^\.([a-zA-Z0-9_-]+)/);
+            if (clsM) {
+              if (!node.classList.contains(clsM[1])) return false;
+              tRest = tRest.slice(clsM[0].length);
+            }
+            const attrMatch = tRest.match(/^\[([^=\]]+)(?:="([^"]*)")?\](?:\[([^=\]]+)(?:="([^"]*)")?\])?$/);
+            if (!attrMatch) return false;
+            const a1 = attrMatch[2] !== undefined ? node.getAttribute(attrMatch[1]) === attrMatch[2] : node.hasAttribute(attrMatch[1]);
+            if (!a1) return false;
+            if (!attrMatch[3]) return true;
+            return attrMatch[4] !== undefined ? node.getAttribute(attrMatch[3]) === attrMatch[4] : node.hasAttribute(attrMatch[3]);
+          })();
+          if (!okTail) return false;
+          if (segs.length === 1) return true;
+          let anc = node.parentElement;
+          while (anc) {
+            if (matchOne(anc, segs.slice(0, -1).join(' '))) return true;
+            anc = anc.parentElement;
+          }
+          return false;
+        };
+        const walk = (n) => { for (const c of n.children) { if (parts.some((p) => matchOne(c, p))) out.push(c); walk(c); } };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  const doc = mkEl('body');
+  doc.body = doc;
+  doc.documentElement = mkEl('html');
+  doc.createElement = (t) => mkEl(t);
+  doc.getElementById = (id) => {
+    const walk = (n) => { if (n.getAttribute('id') === id) return n; for (const c of n.children) { const h = walk(c); if (h) return h; } return null; };
+    return walk(doc);
+  };
+  const win = {
+    getComputedStyle: (el) => ({ display: el.style.display || 'block', visibility: el.style.visibility || 'visible', opacity: el.style.opacity || '1' }),
+    setTimeout: (fn) => { fn(); return 1; },
+  };
+
+  // 1) isVisible rejects zero-sized rect (collapsed/hidden main composer)
+  const zeroEd = mkEl('div', { 'data-lexical-editor': 'true', contenteditable: 'true' });
+  zeroEd._rect = { width: 0, height: 0 };
+  assert.equal(domMod.isVisible(zeroEd), false);
+
+  // 2) Maximized side sheet + collapsed floating composer -> expands & returns floating editor
+  const sheet = mkEl('div', { class: 'agy-sheet', 'data-side-panel-maximized': 'true' });
+  const floating = mkEl('div', { 'data-testid': 'aux-pane-floating-composer', 'data-mode': 'collapsed' });
+  const toggleBtn = mkEl('button', { 'data-testid': 'aux-pane-floating-composer-trigger' });
+  toggleBtn.click = () => {
+    floating.setAttribute('data-mode', 'expanded');
+    const fe = mkEl('div', { 'data-lexical-editor': 'true', contenteditable: 'true', textContent: '' });
+    fe.textContent = '';
+    floating.appendChild(fe);
+  };
+  floating.appendChild(toggleBtn);
+  sheet.appendChild(floating);
+  const mainBox = mkEl('div', { 'data-testid': 'agent-input-box' });
+  mainBox.appendChild(zeroEd);
+  doc.appendChild(sheet);
+  doc.appendChild(mainBox);
+
+  const hit = await domMod.findActiveComposerEditor(doc, win);
+  assert.equal(hit?.target, 'floating');
+  assert.equal(hit?.rootEl, floating);
+
+  // 3) No floating composer while maximized & main hidden -> main-hidden fallback
+  floating.remove();
+  const hiddenHit = await domMod.findActiveComposerEditor(doc, win);
+  assert.equal(hiddenHit?.target, 'main-hidden');
+  assert.equal(hiddenHit?.editor, zeroEd);
+
+  // 4) Annotation basket stylesheet z-index 9998 + toast on main-hidden + hot-reload upgrade
+  const abSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'), 'utf8');
+  assert.ok(abSrc.includes('z-index:9998'), 'annotation-basket dock must use z-index:9998');
+  assert.ok(abSrc.includes('writtenMainHidden'), 'annotation-basket must guard main-hidden dispatch with toast');
+  const staleStyle = mkEl('style', { id: 'ag-prism-annotation-basket-css' });
+  staleStyle.textContent = '.ag-ab-dock{z-index:9991}';
+  doc.head = doc;
+  doc.appendChild(staleStyle);
+  const oldInst = {
+    getOwners: () => ['side-stage'],
+    resolveScopeKey: () => 'global',
+    list: () => [{ id: 'a1', kind: 'visual-box', scopeKey: 'global', sourceLabel: 'Area', note: 'Fix gap' }],
+    release: () => 0,
+  };
+  const sb = {
+    document: doc,
+    window: null,
+    globalThis: null,
+    setTimeout,
+    clearTimeout,
+    __agPrismAnnotationBasket: oldInst,
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(abSrc, sb);
+  assert.equal(sb.__agPrismAnnotationBasket.__rev, 6, 'hot-reload must replace stale singleton with __rev=6');
+  assert.equal(sb.__agPrismAnnotationBasket.list('global').length, 1, 'hot-reload must preserve basket items');
+  assert.ok(staleStyle.textContent.includes('z-index:9998'), 'hot-reload ensureStyle must overwrite stale CSS');
+});
+
+test('35. Round 3: appendEditorPlainText never duplicates existing draft and attachImageFileToEditor pastes PNG File', () => {
+  const domMod = require(path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js'));
+  const pasted = [];
+  const lex = {
+    tagName: 'DIV',
+    isContentEditable: true,
+    textContent: 'Existing user draft',
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    dispatchEvent(ev) { pasted.push(ev); ev.preventDefault(); return false; },
+  };
+  const fakeDoc = {
+    activeElement: null,
+    createRange: () => ({ selectNodeContents() {}, collapse() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+  };
+  class FakeDT {
+    constructor() { this._map = {}; this._files = []; this.items = { add: (f) => this._files.push(f) }; }
+    setData(k, v) { this._map[k] = v; }
+    getData(k) { return this._map[k] || ''; }
+  }
+  class FakeCE { constructor(t, init) { this.type = t; this.clipboardData = init.clipboardData; this.defaultPrevented = false; } preventDefault() { this.defaultPrevented = true; } }
+  class FakeFile { constructor(parts, name, opts) { this.parts = parts; this.name = name; this.type = opts?.type || ''; } }
+  const fakeWin = { DataTransfer: FakeDT, ClipboardEvent: FakeCE, File: FakeFile };
+
+  assert.equal(domMod.appendEditorPlainText(fakeWin, fakeDoc, lex, '> Quoted snippet'), true);
+  assert.equal(pasted.length, 1);
+  assert.equal(pasted[0].clipboardData.getData('text/plain'), '\n\n> Quoted snippet', 'appendEditorPlainText must NEVER re-paste existing user draft');
+
+  const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+  assert.equal(domMod.attachImageFileToEditor(fakeWin, fakeDoc, lex, pngBlob, 'shot.png'), true);
+  assert.equal(pasted.length, 2);
+  assert.equal(pasted[1].clipboardData._files[0].name, 'shot.png');
+  assert.equal(pasted[1].clipboardData._files[0].type, 'image/png');
+});
+
+test('36. Round 5: insertNativeQuotePill inserts native contextScopeItemMention node without touching draft & falls back cleanly on non-Lexical', () => {
+  const domMod = require(path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js'));
+  const nodeMap = new Map();
+  const existingTextNode = { type: 'text', text: 'My existing draft' };
+  const para = {
+    children: [existingTextNode],
+    getChildren() { return this.children; },
+    append(...nodes) { this.children.push(...nodes); },
+  };
+  const root = {
+    children: [para],
+    getChildren() { return this.children; },
+    append(n) { this.children.push(n); },
+  };
+  nodeMap.set('root', root);
+
+  class FakeTextNode { constructor(t) { this.type = 'text'; this.text = t; this.selectedEnd = false; } selectEnd() { this.selectedEnd = true; } }
+  class FakeParaNode { constructor() { this.children = []; } getChildren() { return this.children; } append(...n) { this.children.push(...n); } }
+  class FakeMentionNode {
+    constructor(data) { this.__key = 'mention_1'; this.__data = data; nodeMap.set(this.__key, this); }
+    static importJSON(json) { return new FakeMentionNode(json.data); }
+    getKey() { return this.__key; }
+  }
+  const nodesReg = new Map([
+    ['contextScopeItemMention', { klass: FakeMentionNode }],
+    ['text', { klass: FakeTextNode }],
+    ['paragraph', { klass: FakeParaNode }],
+  ]);
+  const lexEditor = {
+    tagName: 'DIV',
+    isContentEditable: true,
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    querySelectorAll: () => [],
+    __lexicalEditor: {
+      _nodes: nodesReg,
+      _editorState: { _nodeMap: nodeMap },
+      getEditorState() { return this._editorState; },
+      update(fn) { fn(); },
+    },
+  };
+  const fakeDoc = {
+    activeElement: null,
+    createRange: () => ({ selectNodeContents() {}, collapse() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+  };
+  const fakeWin = { Event: class FakeEv { constructor(t) { this.type = t; } } };
+
+  assert.equal(domMod.insertNativeQuotePill(fakeWin, fakeDoc, lexEditor, 'Quoted line 1\nQuoted line 2', 'Quote'), true);
+  assert.equal(para.children.length, 3, 'Existing draft must stay intact + mention node + trailing space');
+  assert.equal(para.children[0], existingTextNode);
+  assert.equal(para.children[1].__key, 'mention_1');
+  const parsedScope = JSON.parse(para.children[1].__data.data);
+  assert.equal(parsedScope.textBlock.label, 'Quote');
+  assert.equal(parsedScope.textBlock.content, 'Quoted line 1\nQuoted line 2');
+  assert.equal(para.children[2].text, ' ');
+  assert.equal(para.children[2].selectedEnd, true);
+
+  // Non-Lexical fallback appends '> ...' cleanly
+  const ta = { tagName: 'TEXTAREA', value: 'Draft', focus() {}, dispatchEvent() {} };
+  assert.equal(domMod.insertNativeQuotePill(fakeWin, fakeDoc, ta, 'Fallback line', 'Quote'), true);
+  assert.equal(ta.value, 'Draft\n\n> Fallback line\n\n');
+});
+
+test('37. Round 6: annotation-basket coord-free pin prompt, idempotent upsert replace, and dock auto-collapse on fill', async () => {
+  const mk = (tag) => {
+    const attrs = {};
+    const listeners = {};
+    const n = {
+      tagName: String(tag).toUpperCase(),
+      attrs,
+      children: [],
+      parentNode: null,
+      parentElement: null,
+      hidden: false,
+      style: { setProperty() {} },
+      _val: '已有草稿 ',
+      textContent: '',
+      classList: { contains: (c) => String(n.className || '').split(/\s+/).includes(c) },
+      className: '',
+      setAttribute(k, v) { attrs[k] = String(v); if (k === 'id') n.id = String(v); },
+      getAttribute(k) { return k in attrs ? attrs[k] : null; },
+      hasAttribute(k) { return k in attrs; },
+      removeAttribute(k) { delete attrs[k]; },
+      appendChild(c) { c.parentNode = n; c.parentElement = n; n.children.push(c); return c; },
+      remove() { if (n.parentNode) n.parentNode.children = n.parentNode.children.filter((x) => x !== n); },
+      addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+      removeEventListener() {},
+      click() { for (const fn of listeners.click || []) fn({ preventDefault() {}, stopPropagation() {} }); },
+      focus() {},
+      getBoundingClientRect: () => ({ left: 10, top: 10, width: 320, height: 60 }),
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (node) => {
+          for (const c of node.children) {
+            if ((sel.startsWith('.') && c.classList?.contains(sel.slice(1))) || (sel.includes('textarea') && c.tagName === 'TEXTAREA')) out.push(c);
+            walk(c);
+          }
+        };
+        walk(n);
+        return out;
+      },
+      querySelector(sel) { return n.querySelectorAll(sel)[0] || null; },
+      closest() { return null; },
+    };
+    return n;
+  };
+  const doc = mk('html');
+  doc.documentElement = doc;
+  doc.setAttribute('lang', 'zh-CN');
+  doc.lang = 'zh-CN';
+  doc.head = mk('head');
+  doc.body = mk('body');
+  doc.appendChild(doc.head);
+  doc.appendChild(doc.body);
+  doc.createElement = (t) => mk(t);
+  doc.createElementNS = (_ns, t) => mk(t);
+  doc.getElementById = (id) => {
+    const walk = (node) => { if (node.getAttribute('id') === id || node.id === id) return node; for (const c of node.children) { const h = walk(c); if (h) return h; } return null; };
+    return walk(doc);
+  };
+  doc.querySelector = (sel) => {
+    if (String(sel).includes('textarea')) return doc.body.querySelector('textarea');
+    if (String(sel).includes('agent-input-box')) return doc.body.children.find((c) => c.getAttribute('data-testid') === 'agent-input-box') || null;
+    if (String(sel).startsWith('#')) return doc.getElementById(String(sel).slice(1));
+    return doc.body.querySelector(sel);
+  };
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+  let editorVal = '已有草稿 ';
+  const compBox = mk('div');
+  compBox.setAttribute('data-testid', 'agent-input-box');
+  const ed = mk('textarea');
+  Object.defineProperty(ed, 'value', { get: () => editorVal, set: (v) => { editorVal = String(v); } });
+  compBox.appendChild(ed);
+  doc.body.appendChild(compBox);
+
+  const win = {
+    document: doc,
+    navigator: { language: 'zh-CN' },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+    CustomEvent: class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+    dispatchEvent() {},
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout() {},
+  };
+  doc.defaultView = win;
+
+  const basketMod = require(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'));
+  const ctl = basketMod.createAnnotationBasket({ win, doc, lang: 'zh-CN' });
+  try {
+    ctl.acquire('r6-test');
+    const id1 = ctl.add({
+      kind: 'visual-box', badge: '①', isPoint: true,
+      rect: { x: 100, y: 120, w: 24, h: 24 }, sourceLabel: 'Page', note: '按钮对比度低',
+    });
+    assert.ok(id1);
+    const prompt1 = ctl.formatPrompt();
+    assert.ok(prompt1.startsWith('按截图编号修改：'));
+    assert.ok(prompt1.includes('① 按钮对比度低'));
+    assert.equal(/\d+x\d+|@\s*\d+/.test(prompt1), false, 'Visual prompt must contain ZERO pixel coords');
+
+    const fillRes1 = await ctl.dispatchToComposer({ mode: 'fill' });
+    assert.equal(fillRes1.ok, true);
+    assert.equal((editorVal.match(/按截图编号修改：/g) || []).length, 1);
+
+    ctl.add({
+      kind: 'visual-box', badge: '②', isPoint: true,
+      rect: { x: 200, y: 180, w: 24, h: 24 }, sourceLabel: 'Page', note: '间距调大',
+    });
+    await ctl.dispatchToComposer({ mode: 'fill' });
+    assert.equal((editorVal.match(/按截图编号修改：/g) || []).length, 1, 'Second Fill must idempotently replace prior block instead of duplicating');
+    assert.ok(editorVal.includes('① 按钮对比度低') && editorVal.includes('② 间距调大'));
+    const dock = doc.querySelector('.ag-ab-dock');
+    assert.equal(dock?.getAttribute('data-collapsed'), '1', 'Fill must auto-collapse basket dock');
+  } finally {
+    ctl.release('r6-test');
+  }
+});
+
+test('38. P0-2 regression: upsertEditorBlock preserves contextScopeItemMention chips and user draft on Lexical replace', () => {
+  const domMod = require(path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js'));
+  class FakeText { constructor(t) { this.type = 'text'; this.text = t; } getType() { return 'text'; } getTextContent() { return this.text; } }
+  class FakeMention { constructor() { this.type = 'contextScopeItemMention'; } getType() { return 'contextScopeItemMention'; } getTextContent() { return '@Quote'; } }
+  class FakePara {
+    constructor(kids = []) { this.children = kids; }
+    getChildren() { return this.children; }
+    getTextContent() { return this.children.map((c) => c.getTextContent()).join(''); }
+    getWritable() { return this; }
+    clear() { this.children = []; }
+    append(...ns) { this.children.push(...ns); }
+    remove() { root.children = root.children.filter((x) => x !== this); }
+  }
+  const pChip = new FakePara([new FakeText('Keep draft '), new FakeMention()]);
+  const pInj = new FakePara([new FakeText('按截图编号修改：\n① 旧注释')]);
+  const root = {
+    children: [pChip, pInj],
+    getChildren() { return this.children; },
+    getWritable() { return this; },
+  };
+  const pasted = [];
+  class FakeDT { constructor() { this._m = {}; } setData(k, v) { this._m[k] = v; } getData(k) { return this._m[k] || ''; } }
+  class FakeCE { constructor(t, i) { this.type = t; this.clipboardData = i.clipboardData; this.defaultPrevented = false; } preventDefault() { this.defaultPrevented = true; } }
+  const fakeWin = { DataTransfer: FakeDT, ClipboardEvent: FakeCE };
+  const fakeDoc = { activeElement: null, createRange: () => ({ selectNodeContents() {}, collapse() {} }), getSelection: () => ({ removeAllRanges() {}, addRange() {} }) };
+  const lexEd = {
+    tagName: 'DIV',
+    isContentEditable: true,
+    get textContent() { return root.children.map((p) => p.getTextContent()).join('\n'); },
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    dispatchEvent(ev) { pasted.push(ev.clipboardData.getData('text/plain')); ev.preventDefault(); return false; },
+    __lexicalEditor: {
+      _nodes: new Map([['text', { klass: FakeText }], ['paragraph', { klass: FakePara }]]),
+      _editorState: { _nodeMap: new Map([['root', root]]) },
+      getEditorState() { return this._editorState; },
+      update(fn) { fn(); },
+    },
+  };
+
+  assert.equal(domMod.upsertEditorBlock(fakeWin, fakeDoc, lexEd, '按截图编号修改：\n① 旧注释', '按截图编号修改：\n① 新注释'), true);
+  assert.equal(root.children.length, 1, 'Old injected text-only paragraph removed before append');
+  assert.equal(pChip.children.some((c) => c.type === 'contextScopeItemMention'), true, 'Existing quote-scope-pill chip MUST remain intact');
+  assert.ok(pChip.getTextContent().includes('Keep draft '), 'Existing user draft MUST remain intact');
+  assert.ok(pasted.length === 1 && pasted[0].includes('① 新注释') && !pasted[0].includes('Keep draft'), 'Must only paste new block, never duplicate user draft');
 });

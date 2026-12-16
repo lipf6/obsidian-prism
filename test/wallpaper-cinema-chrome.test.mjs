@@ -51,24 +51,19 @@ test('1. Unified dark cinema CSS purge: 0 light rules, WALLPAPER_CSS < 94 KB, 0 
   const { SECONDARY_CSS_RULES } = opticsSecondary;
 
   const bytes = Buffer.byteLength(WALLPAPER_CSS, 'utf8');
-  assert.ok(bytes < 94 * 1024, `WALLPAPER_CSS (${bytes} B) must drop below 94 KiB after Wave R slimming`);
+  const darkBytes = Buffer.byteLength(WALLPAPER_CSS_DARK, 'utf8');
+  assert.ok(bytes < 94 * 1024, `WALLPAPER_CSS (${bytes} B) must stay below 94 KiB even with #321 Luminous Veil`);
   assert.ok(bytes >= 85000 && bytes <= 94000, `WALLPAPER_CSS (${bytes} B) must sit in [85000, 94000] B target band`);
-  assert.equal(WALLPAPER_CSS_DARK, WALLPAPER_CSS, 'WALLPAPER_CSS_DARK must stay exported and equal unified WALLPAPER_CSS');
-  assert.equal(WALLPAPER_CSS_LIGHT, undefined, 'WALLPAPER_CSS_LIGHT dead alias must be removed in Wave R');
-  assert.equal(splitRulesByPolarity, undefined, 'splitRulesByPolarity dead helper must be removed in Wave R');
-  assert.equal(getWallpaperCssForMode('dark'), WALLPAPER_CSS);
+  assert.ok(bytes - darkBytes > 0 && bytes - darkBytes <= 2560, `Light Luminous Veil CSS delta (${bytes - darkBytes} B) must stay <= 2.5 KB`);
+  assert.equal(WALLPAPER_CSS_LIGHT, undefined, 'WALLPAPER_CSS_LIGHT dead alias must stay removed');
+  assert.equal(splitRulesByPolarity, undefined, 'splitRulesByPolarity dead helper must stay removed');
+  assert.equal(getWallpaperCssForMode('dark'), WALLPAPER_CSS_DARK);
   assert.equal(getWallpaperCssForMode('light'), WALLPAPER_CSS);
 
-  // Zero light-polarity wallpaper rules anywhere in WALLPAPER_CSS or sub-modules
-  for (const [label, text] of [
-    ['WALLPAPER_CSS', WALLPAPER_CSS],
-    ['STAGE_CSS_RULES', STAGE_CSS_RULES.join('\n')],
-    ['SURFACE_CSS_RULES', SURFACE_CSS_RULES.join('\n')],
-    ['SECONDARY_CSS_RULES', SECONDARY_CSS_RULES.join('\n')],
-  ]) {
-    assert.equal(text.includes('data-ag-wp-live="light"'), false, `${label} must contain 0 data-ag-wp-live="light" rules`);
-    assert.equal(text.includes('data-ag-cs-theme="light"'), false, `${label} must contain 0 data-ag-cs-theme="light" rules`);
-  }
+  // Dark CSS bundle keeps strictly zero light-polarity wallpaper rules (zero dark regression)
+  assert.equal(WALLPAPER_CSS_DARK.includes('data-ag-wp-live="light"'), false, 'WALLPAPER_CSS_DARK must contain 0 data-ag-wp-live="light" rules');
+  assert.equal(WALLPAPER_CSS_DARK.includes('data-ag-cs-theme="light"'), false, 'WALLPAPER_CSS_DARK must contain 0 data-ag-cs-theme="light" rules');
+  assert.equal(WALLPAPER_CSS.includes('data-ag-cs-theme="light"'), false, 'WALLPAPER_CSS must gate light veil purely on data-ag-wp-live="light"');
 
   // Wave P: bright-veil solid dark slab & 12px blur fully removed; HTML_ATTRS retains attr only for legacy-window cleanup
   assert.ok(HTML_ATTRS.includes('data-ag-wp-bright-veil'), 'HTML_ATTRS keeps data-ag-wp-bright-veil for legacy-window teardown cleanup');

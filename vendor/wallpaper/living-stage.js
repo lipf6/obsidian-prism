@@ -100,12 +100,20 @@
     };
   }
 
+  function isIgnoreReducedMotion(doc, win) {
+    return Boolean(
+      doc?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm') === '1' ||
+      win?.__agPrism?.getState?.()?.cfg?.ignoreReducedMotion === true ||
+      win?.__agPrismDock?.getState?.()?.config?.ignoreReducedMotion === true
+    );
+  }
+
   function isReducedMotionActive(doc, win) {
     const h = doc?.documentElement, ga = (k) => h?.getAttribute?.(k);
     if (ga('data-ag-cs-motion') === 'off') return true;
     const rmFn = win?.__agPrismReducedMotion || G.__agPrismReducedMotion;
     if (isFn(rmFn)) { try { return Boolean(rmFn(doc, win)); } catch {} }
-    if (ga('data-ag-cs-ignore-rm') === '1') return false;
+    if (isIgnoreReducedMotion(doc, win)) return false;
     try { return Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches); } catch {}
     return false;
   }
@@ -527,7 +535,7 @@
   }
 
   const exported = {
-    isReducedMotionActive, readPerfCaps, isPerformanceEcoMode, isEditableTarget,
+    isIgnoreReducedMotion, isReducedMotionActive, readPerfCaps, isPerformanceEcoMode, isEditableTarget,
     createLivingStageController, wrapStageBridgeForZeroBlur,
   };
   G.__agPrismWpLivingStage = exported;

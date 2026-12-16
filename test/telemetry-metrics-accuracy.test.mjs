@@ -795,3 +795,74 @@ test('P1-5: model capacity resolution prioritizes host rawMax > explicit [200K]/
   assert.equal(safeContext({ usedTokens: 1000, maxTokens: 512000, capacitySource: 'host-reported' }).capacitySource, 'host-reported');
   assert.equal(safeContext({ usedTokens: 1000, maxTokens: 200000, capacitySource: 'default-fallback' }).capacitySource, 'default-fallback');
 });
+
+test('Fix 3 regression: v2.39.0 choice.value=1427/1535 maps MODEL_PLACEHOLDER_M427/M535 cleanly with 0 false-positive routeMismatch, while real gray/cross routes warn', async () => {
+  const {
+    extractModelEnums,
+    extractModelLabelMap,
+    normalizeRendererUserStatus,
+  } = await import('../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs');
+  const { detectRouteMismatch } = await import('../vendor/pulse-dashboard/sidecars/panel/metrics.mjs');
+
+  const normStatus = normalizeRendererUserStatus({
+    userStatus: {
+      email: 'v239-routing@example.test',
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-carbon-high', modelOrAlias: { choice: { case: 'model', value: 1427 } } },
+          { label: 'Gemini 4 Neon (XHigh)', modelId: 'gemini-4-neon-xhigh', modelOrAlias: { choice: { case: 'model', value: 1535 } } },
+        ],
+      },
+    },
+  });
+  const labelMap = extractModelLabelMap(normStatus);
+  const enumMap = extractModelEnums(normStatus);
+  assert.equal(labelMap.get('1427'), 'Gemini 4 Carbon (High)');
+  assert.equal(labelMap.get('MODEL_PLACEHOLDER_M427'), 'Gemini 4 Carbon (High)');
+  assert.equal(labelMap.get('MODEL_PLACEHOLDER_M535'), 'Gemini 4 Neon (XHigh)');
+  assert.equal(enumMap.get('MODEL_PLACEHOLDER_M427'), 'gemini-4-carbon-high');
+  assert.equal(enumMap.get('MODEL_PLACEHOLDER_M535'), 'gemini-4-neon-xhigh');
+
+  const mkTraj = (overrides = {}) => ({
+    trajectory: {
+      cascadeId: '99999999-aaaa-4bbb-8ccc-dddddddddddd',
+      steps: [
+        { type: 'CORTEX_STEP_TYPE_USER_INPUT', metadata: { createdAt: '2026-12-12T03:00:00.000Z' } },
+        { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', metadata: { createdAt: '2026-12-12T03:00:02.000Z', completedAt: '2026-12-12T03:00:04.000Z' } },
+      ],
+      generatorMetadata: [{
+        stepIndices: [1],
+        chatModel: {
+          model: 1427,
+          selectedModel: 'Gemini 4 Carbon (High)',
+          responseModel: 'gemini-4-carbon',
+          customMetadata: { model_enum: 'MODEL_PLACEHOLDER_M427' },
+          usage: { model: 1427, inputTokens: '1500', outputTokens: '300', cacheReadTokens: '12000', apiProvider: 24, responseId: 'm427-ok' },
+          ...overrides,
+        },
+      }],
+    },
+  });
+
+  // 1) Matched clientModelConfigs placeholder -> routeMismatch === false
+  const matched = trajectoryMetrics(mkTraj(), null, { knownModelEnums: enumMap, knownModelLabels: labelMap });
+  assert.equal(matched.routeMismatch, false);
+
+  // 2) Missing placeholder in knownModelEnums still passes when selectedModel & non-gray routedModel match
+  const partialEnums = new Map([['1026', 'MODEL_GEMINI_3_8_FLASH_HIGH']]);
+  const missingPlaceholder = trajectoryMetrics(mkTraj(), null, { knownModelEnums: partialEnums, knownModelLabels: labelMap });
+  assert.equal(missingPlaceholder.routeMismatch, false);
+
+  // 3) Real gray suffixes (-exp, -canary, -preview) and cross-model used_claude STILL trigger routeMismatch === true
+  for (const suffix of ['exp', 'canary', 'preview']) {
+    const gray = trajectoryMetrics(mkTraj({ responseModel: `gemini-4-carbon-${suffix}` }), null, { knownModelEnums: enumMap, knownModelLabels: labelMap });
+    assert.equal(gray.routeMismatch, true, `-${suffix} must still flag routeMismatch`);
+  }
+  const crossClaude = trajectoryMetrics(mkTraj({
+    responseModel: 'claude-sonnet-4-6',
+    customMetadata: { model_enum: 'MODEL_PLACEHOLDER_M427', used_claude: 'true' },
+    usage: { model: 1427, inputTokens: '1500', outputTokens: '300', cacheReadTokens: '12000', apiProvider: 26, responseId: 'm427-claude' },
+  }), null, { knownModelEnums: enumMap, knownModelLabels: labelMap });
+  assert.equal(crossClaude.routeMismatch, true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon (XHigh)', routedModel: 'gemini-4-neon', modelEnum: 'MODEL_PLACEHOLDER_M535', knownModelEnums: partialEnums }), false);
+});

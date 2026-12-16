@@ -472,7 +472,7 @@ test('Ch22 dockOnly i18n keys migrated out of i18n-ext-beta4 into Dock 9-locale 
     'optPermissionIconOff',
     'optPermissionIconDuotone',
   ];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const BAD_PERIODIC_RE = /微铭牌|微銘牌|click the badge|バッジをクリック|배지를 클릭|insignia|cliquez sur le badge|badge klicken|rozete tıklayın/i;
   const BAD_STROKE_RE = /135°|135deg|双色描边|雙色描邊|二色描線|듀오톤 선|trazos duotono|tracés bicolores|duoton-linien|çift ton çizgi/i;
@@ -488,11 +488,11 @@ test('Ch22 dockOnly i18n keys migrated out of i18n-ext-beta4 into Dock 9-locale 
     }
   }
 
-  // Load Dock 9-locale packs and verify all migrated visualAccents keys
+  // Load Dock 11-locale packs and verify all migrated visualAccents keys
   const dockSb = {};
   dockSb.globalThis = dockSb;
   dockSb.window = dockSb;
-  for (const rel of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js']) {
+  for (const rel of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js']) {
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', rel), 'utf8'), dockSb, { filename: rel });
   }
   const DOCK_KEYS = [

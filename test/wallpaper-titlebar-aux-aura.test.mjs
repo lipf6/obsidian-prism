@@ -175,14 +175,15 @@ test('2. Fig.2 Right aux pane, subagent detail & split tiling panes: single-laye
   assert.ok(surfCss.includes('[data-testid="subagent-tab-sidebar"] :is([data-selected="true"],[aria-selected="true"],[aria-current="true"])'), 'Subagent sidebar active item must harmonize with wallpaper');
 });
 
-test('3. Wave O unified dark cinema (0 light wallpaper rules) & Moonlight Opal prism liberation (0 dead-gray lock)', () => {
+test('3. #321 dual-polarity Luminous Veil (WALLPAPER_CSS_DARK stays pure dark; light veil compact) & Moonlight Opal prism liberation', () => {
   const { SURFACE_CSS_RULES } = opticsSurfaces;
-  const { WALLPAPER_CSS, WALLPAPER_CSS_DARK } = opticsCss;
+  const { WALLPAPER_CSS, WALLPAPER_CSS_DARK, getWallpaperCssForMode } = opticsCss;
   const surfCss = SURFACE_CSS_RULES.join('\n');
 
-  assert.equal(WALLPAPER_CSS.includes('data-ag-wp-live="light"'), false, 'Unified dark cinema WALLPAPER_CSS must have 0 data-ag-wp-live="light" rules');
-  assert.equal(WALLPAPER_CSS.includes('data-ag-cs-theme="light"'), false, 'Unified dark cinema WALLPAPER_CSS must have 0 data-ag-cs-theme="light" rules');
-  assert.equal(WALLPAPER_CSS_DARK, WALLPAPER_CSS, 'WALLPAPER_CSS_DARK must equal unified WALLPAPER_CSS');
+  assert.equal(WALLPAPER_CSS_DARK.includes('data-ag-wp-live="light"'), false, 'WALLPAPER_CSS_DARK must keep 0 data-ag-wp-live="light" rules');
+  assert.equal(WALLPAPER_CSS.includes('data-ag-wp-live="light"'), true, '#321 WALLPAPER_CSS must include Luminous Veil light rules');
+  assert.equal(getWallpaperCssForMode('dark'), WALLPAPER_CSS_DARK, 'dark mode must serve pure WALLPAPER_CSS_DARK');
+  assert.equal(getWallpaperCssForMode('light'), WALLPAPER_CSS, 'light mode must serve Luminous Veil WALLPAPER_CSS');
 
   // Achromatic-silver dead-gray prism lock removed so Track 2 Moonlight Opal --ag-wp-prism-0..3 flows freely
   const deadGrayPrismLock = SURFACE_CSS_RULES.find(

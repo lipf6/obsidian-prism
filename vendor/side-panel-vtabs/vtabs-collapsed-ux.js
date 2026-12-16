@@ -495,7 +495,7 @@
       // 窄栏右键唯一入口：仅当事件命中 stripEl 内部（顶栏 / 列表空白区 / 任意标签项）时才弹菜单。
       // stripEl 之外（聊天区 / 代码区 / 左栏）的右键事件 100% 不拦截、不 preventDefault。
       function onStripContextMenu(ev) {
-        if (ctx.isDestroyed() || !ctx.isActive()) return;
+        if (ctx.isDestroyed() || !ctx.isActive() || ctx.win?.__agPrismContextMenu?.isActive?.()) return;
         const tgt = ev?.target;
         if (!stripEl || !tgt || !stripEl.contains(tgt) || tgt.closest?.(CTX_MENU_SEL)) return;
         openCtxMenu(ev);

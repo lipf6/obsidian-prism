@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
+require(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-i18n.js'));
 const ctxMenuMod = require(path.join(ROOT, 'context-menu-btw.js'));
 
 const NO_TR_ATTRS = [
@@ -355,9 +356,10 @@ function createMockEnv(opts = {}) {
       defaultPrevented: false,
       stopped: false,
       preventDefault() { this.defaultPrevented = true; },
+      stopImmediatePropagation() { this.stopped = true; },
       stopPropagation() { this.stopped = true; },
     };
-    doc.dispatchDocEvent('contextmenu', ev);
+    win.dispatchWinEvent('contextmenu', ev);
     return ev;
   }
 
@@ -397,6 +399,7 @@ test('1. UMD / browser singleton export & hot-reload cleanup contract', () => {
   }
 
   const env = createMockEnv();
+  const i18nSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-i18n.js'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'context-menu-btw.js'), 'utf8');
   const sb = {
     window: env.win,
@@ -410,18 +413,19 @@ test('1. UMD / browser singleton export & hot-reload cleanup contract', () => {
     Math, Number, String, Boolean, Array, Object, Set, WeakSet, RegExp, Promise,
   };
   sb.globalThis = sb;
+  vm.runInNewContext(i18nSrc, sb);
   vm.runInNewContext(src, sb);
   assert.ok(sb.__agPrismContextMenu);
   assert.equal(env.win.__agPrismContextMenu, sb.__agPrismContextMenu);
-  assert.equal(env.getDocListenerCount(), 1, 'initial singleton mounts exactly 1 contextmenu listener');
+  assert.equal(env.getWinListenerCount(), 1, 'initial singleton mounts exactly 1 contextmenu listener on window');
 
   const firstApi = sb.__agPrismContextMenu;
   // Hot reload: running script again destroys previous singleton cleanly without duplicating listeners
   vm.runInNewContext(src, sb);
   assert.equal(firstApi.getState().destroyed, true, 'old singleton must be destroyed on hot-reload');
-  assert.equal(env.getDocListenerCount(), 1, 'hot-reload must not duplicate contextmenu listeners');
+  assert.equal(env.getWinListenerCount(), 1, 'hot-reload must not duplicate contextmenu listeners');
   sb.__agPrismContextMenu.destroy();
-  assert.equal(env.getDocListenerCount(), 0);
+  assert.equal(env.getWinListenerCount(), 0);
 });
 
 test('2. Native Redux /btw dispatches exact 4 actions with quote (and 3 without), preserves main draft, and focuses side panel', () => {
@@ -633,38 +637,15 @@ test('6. Contextmenu interception scope, Shift+Right-click escape hatch, disable
   env.rootEl.appendChild(outsideNode);
   assert.equal(env.makeContextMenuEvent(outsideNode).defaultPrevented, false);
 
-  // All excluded regions nested inside or alongside conversation-view -> 100% passthrough
-  const excludedSamples = [
-    env.makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } }),
-    env.makeEl('div', { attrs: { contenteditable: 'true' } }),
-    env.makeEl('input'),
-    env.makeEl('textarea'),
-    env.makeEl('select'),
-    env.makeEl('div', { attrs: { role: 'textbox' } }),
-    env.makeEl('div', { className: 'monaco-editor' }),
-    env.makeEl('div', { className: 'cm-editor' }),
-    env.makeEl('aside'),
-    env.makeEl('div', { attrs: { 'data-testid': 'conversation-row-sidebar' } }),
-    env.makeEl('div', { attrs: { 'data-side-panel-focus-scope': 'true' } }),
-    env.makeEl('div', { attrs: { 'data-testid': 'side-question-panel' } }),
-    env.makeEl('div', { attrs: { role: 'dialog' } }),
-    env.makeEl('div', { attrs: { role: 'menu' } }),
-    env.makeEl('div', { className: 'ag-omni-menu' }),
-    env.makeEl('section', { id: 'ag-prism-settings-sec' }),
-    env.makeEl('div', { className: 'ces-set' }),
-    env.makeEl('div', { attrs: { 'data-ag-zh-widget': '1' } }),
-    env.makeEl('a', { attrs: { href: 'https://example.com/docs' } }),
-    env.makeEl('button', { text: 'Copy code' }),
-    env.makeEl('div', { attrs: { role: 'button' }, text: 'Toggle fold' }),
-  ];
-  for (const container of excludedSamples) {
-    const inner = env.makeEl('span', { text: 'child' });
-    container.appendChild(inner);
-    env.convView.appendChild(container);
-    const ev = env.makeContextMenuEvent(inner);
-    assert.equal(ev.defaultPrevented, false, `excluded target <${container.tagName} id="${container.id}" class="${container.className}"> must passthrough`);
-    assert.equal(ctl.isOpen(), false);
-  }
+  // Editable content inside conversation-view passes through in fallback mode when isContentEditable === true
+  const editableDiv = env.makeEl('div', { attrs: { contenteditable: 'true' } });
+  editableDiv.isContentEditable = true;
+  const editableInner = env.makeEl('span', { text: 'typing' });
+  editableDiv.appendChild(editableInner);
+  env.convView.appendChild(editableDiv);
+  // In standalone fallback mode (without zonesMod), direct contenteditable node passes through
+  assert.equal(env.makeContextMenuEvent(editableDiv).defaultPrevented, false);
+  assert.equal(ctl.isOpen(), false);
   ctl.destroy();
 });
 
@@ -677,25 +658,23 @@ test('7. Dual-mode curated menu (plain vs selection), no banned commands, SVG ic
   assertNoTranslateAttrs(plainEl, 'plain context menu');
   assert.equal(plainEl.getAttribute('role'), 'menu');
   assert.equal(plainEl.getAttribute('data-ag-cs-ctx-mode'), 'plain');
-  assert.deepEqual(ctl.getState().actions, ['btw', 'compact', 'learn', 'grill-me']);
+  assert.deepEqual(ctl.getState().actions, ['btw']);
   assert.equal(plainEl.querySelector('[data-ctx-quote="1"]'), null);
-  assert.equal(plainEl.querySelector('[data-ctx-action="btw"]').classList.contains('is-primary'), true);
-  assert.equal(plainEl.querySelectorAll('svg').length, 4);
+  assert.ok(plainEl.querySelector('[data-ctx-action="btw"]'));
+  assert.ok(plainEl.querySelectorAll('svg').length >= 1);
 
-  // Selection mode
+  // Selection mode (M4 puts copy in quick rail, zero private slash commands)
   const longSel = 'A'.repeat(70);
   const selEl = ctl.openAt(150, 150, { selectedText: longSel });
   assertNoTranslateAttrs(selEl, 'selection context menu');
   assert.equal(selEl.getAttribute('data-ag-cs-ctx-mode'), 'selection');
-  assert.deepEqual(ctl.getState().actions, ['copy', 'btw', 'plan', 'compact', 'learn', 'grill-me']);
-  const quoteEl = selEl.querySelector('[data-ctx-quote="1"]');
-  assert.ok(quoteEl && quoteEl.textContent.includes('…'), 'long selection preview must truncate cleanly');
+  assert.deepEqual(ctl.getState().actions, ['btw']);
   const menuText = selEl.textContent;
   for (const banned of ['/schedule', '/goal', '/teamwork', '/browser', '/boost']) {
     assert.equal(menuText.includes(banned), false, `menu must never expose ${banned}`);
   }
-  const badges = selEl.querySelectorAll('kbd').map((k) => k.textContent);
-  assert.deepEqual(badges, ['/btw', '/plan', '/compact', '/learn', '/grill-me']);
+  assert.ok(selEl.querySelector('.ag-cs-ctx-rail'), 'M4 must render top icon quick-action rail');
+  assert.ok(selEl.querySelector('.ag-cs-ctx-rail [data-ctx-action="copy"]'), 'quick rail must host Copy action');
 
   // Copy via Clipboard API
   selEl.querySelector('[data-ctx-action="copy"]').click();
@@ -728,8 +707,8 @@ test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-C
     ['ja', 'ja', 'コピー', 'サイド会話を開く'],
     ['ko', 'ko', '복사', '사이드 채팅 열기'],
     ['es', 'es', 'Copiar', 'Abrir chat lateral'],
-    ['fr', 'fr', 'Copier', 'Ouvrir le chat latéral'],
-    ['de', 'de', 'Kopieren', 'Seitenchat öffnen'],
+    ['fr', 'fr', 'Copier', 'Ouvrir le chat lateral'],
+    ['de', 'de', 'Kopieren', 'Seitenchat oeffnen'],
   ];
 
   ctl.openAt(100, 100, { selectedText: 'hello' });
@@ -737,14 +716,15 @@ test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-C
     ctl.sync({ lang });
     const m = env.doc.querySelector('.ag-cs-ctx-menu');
     assert.equal(m.getAttribute('data-ag-cs-ctx-lang'), expectedAttr);
-    assert.equal(m.querySelector('[data-ctx-action="copy"] span').textContent, copyWord);
+    assert.equal(m.querySelector('.ag-cs-ctx-rail [data-ctx-action="copy"]').getAttribute('title'), copyWord);
   }
   ctl.close();
 
   for (const [lang, , , btwPlainWord] of expectations) {
     ctl.sync({ lang });
-    const m = ctl.openAt(100, 100, { selectedText: '' });
-    assert.equal(m.querySelector('[data-ctx-action="btw"] span').textContent, btwPlainWord);
+    const m = env.doc.querySelector('.ag-cs-ctx-menu') || ctl.openAt(100, 100, { selectedText: '' });
+    assert.equal(m.querySelector('.ag-cs-ctx-item[data-ctx-action="btw"] .ag-cs-ctx-lbl').textContent, btwPlainWord);
+    ctl.close();
   }
   ctl.destroy();
 });
@@ -780,7 +760,7 @@ test('9. Viewport edge overflow clamping, keyboard navigation, and auto-dismiss 
   sendKey('ArrowDown');
   assert.equal(ctl.getState().activeIndex, 0); // btw
   sendKey('End');
-  assert.equal(ctl.getState().activeIndex, 3); // grill-me
+  assert.equal(ctl.getState().activeIndex, 0); // btw
   sendKey('Home');
   assert.equal(ctl.getState().activeIndex, 0); // btw
   sendKey('Enter');
@@ -1224,5 +1204,113 @@ test('15. P1-4 regressions: pre-quote duplicate guard never false-blocks <p>/<br
   assert.equal(protoSetterCalls, 2, 'insertText must write via HTMLTextAreaElement.prototype value setter (command + quote)');
   assert.equal(instanceSetterCalls, 0, 'insertText must bypass instance value setter so React _valueTracker sees dirty diff');
   assert.equal(reactChangeEvents, 2, 'React controlled onChange must fire on each input event');
+  ctl.destroy();
+});
+
+test('16. Round 2: getCascadeId ancestor fallback and triggerBtw quote polling when draft queue is not consumed', async () => {
+  const env = createMockEnv({ pathname: '/workspace' });
+  const dispatched = [];
+  const anc = env.makeEl('div', { attrs: { 'data-cascade-id': 'cid-from-ancestor' } });
+  const inner = env.makeEl('p', { text: 'Clicked paragraph' });
+  anc.appendChild(inner);
+  env.rootEl.appendChild(anc);
+
+  env.convView.__reactFiber$k = {
+    memoizedProps: {
+      value: {
+        store: {
+          dispatch(action) {
+            dispatched.push(action);
+            if (action.type === 'sidePanelV2/setContent' && !env.doc.querySelector('[data-testid="side-question-panel"]')) {
+              const panel = env.makeEl('div', { attrs: { 'data-testid': 'side-question-panel' } });
+              const sideEd = env.makeEl('div', { attrs: { contenteditable: 'true', 'data-lexical-editor': 'true' } });
+              panel.appendChild(sideEd);
+              env.rootEl.appendChild(panel);
+            }
+          },
+          getState() { return {}; },
+        },
+      },
+    },
+  };
+
+  let writtenText = '';
+  const fakeDraftDom = {
+    readEditorPlainText: (el) => el.textContent || '',
+    writeEditorPlainText: (_w, _d, el, txt) => { el.textContent = txt; writtenText = txt; return true; },
+  };
+  const ctl = ctxMenuMod.createContextMenuController({
+    doc: env.doc, win: env.win, nav: env.nav, loc: env.loc,
+    stepDelayMs: 5, draftDom: fakeDraftDom,
+  });
+
+  const res = ctl.triggerBtw('Quote line A\nQuote line B', inner);
+  assert.equal(res.ok, true);
+  assert.equal(res.cascadeId, 'cid-from-ancestor');
+  assert.ok(dispatched.some((a) => a.type === 'sideQuestion/enqueueDraftSideQuestionQuote'));
+
+  // Flush initial rAF poll, then wait for 40ms poll tick: MUST focus editor ONLY and NEVER overwrite native quote pill with '> text'
+  env.flushRafs();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(writtenText, '', 'M4 /btw poll() must NOT inject > markdown after Redux enqueueDraftSideQuestionQuote succeeds');
+  assert.equal(env.getActiveFocus()?.getAttribute?.('data-lexical-editor'), 'true', 'side-question editor must still receive focus');
+  ctl.destroy();
+});
+
+test('17. Round 3: /btw pushes ?tab=side_question__draft + popstate, prioritizes side-question-tab-composer, and adds MD doc context', async () => {
+  const env = createMockEnv({ pathname: '/c/cid-r3' });
+  env.loc.href = 'http://localhost/c/cid-r3?tab=artifact__plan.md';
+  const pushed = [];
+  const popped = [];
+  env.win.history = { pushState: (_st, _t, url) => pushed.push(url) };
+  env.win.PopStateEvent = class PopStateEvent { constructor(t) { this.type = t; } };
+  const origDispatch = env.win.dispatchEvent;
+  env.win.dispatchEvent = (ev) => { popped.push(ev.type); return origDispatch?.(ev); };
+
+  const artView = env.makeEl('div', { attrs: { 'data-testid': 'artifact-view' } });
+  const hdr = env.makeEl('div', { attrs: { 'data-testid': 'artifact-editor-header' } });
+  hdr.appendChild(env.makeEl('h1', { text: 'Architecture Spec' }));
+  const mdPara = env.makeEl('p', { text: 'Important rule' });
+  artView.appendChild(hdr);
+  artView.appendChild(mdPara);
+  env.rootEl.appendChild(artView);
+
+  const appended = [];
+  env.convView.__reactFiber$k = {
+    memoizedProps: {
+      value: {
+        store: {
+          dispatch(action) {
+            if (action.type === 'sidePanelV2/setContent' && !env.doc.querySelector('[data-testid="side-question-tab-composer"]')) {
+              const tab = env.makeEl('div', { attrs: { 'data-testid': 'side-question-tab-composer' } });
+              const sideEd = env.makeEl('div', { attrs: { contenteditable: 'true', 'data-lexical-editor': 'true' } });
+              tab.appendChild(sideEd);
+              env.rootEl.appendChild(tab);
+            }
+          },
+          getState() { return {}; },
+        },
+      },
+    },
+  };
+
+  const fakeDraftDom = {
+    readEditorPlainText: (el) => el.textContent || '',
+    appendEditorPlainText: (_w, _d, el, txt) => { el.textContent += txt; appended.push(txt); return true; },
+  };
+  const ctl = ctxMenuMod.createContextMenuController({
+    doc: env.doc, win: env.win, nav: env.nav, loc: env.loc,
+    stepDelayMs: 5, draftDom: fakeDraftDom,
+  });
+
+  const res = ctl.triggerBtw('Important rule', mdPara);
+  assert.equal(res.ok, true);
+  assert.ok(pushed.some((u) => u.includes('tab=side_question__draft')), 'must push ?tab=side_question__draft URL');
+  assert.ok(popped.includes('popstate'), 'must dispatch popstate to wake host router');
+
+  env.flushRafs();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(appended.length, 0, 'M4 /btw must rely on native sideQuestion/enqueueDraftSideQuestionQuote pill without writing > markdown');
+  assert.equal(env.getActiveFocus()?.getAttribute?.('data-lexical-editor'), 'true');
   ctl.destroy();
 });

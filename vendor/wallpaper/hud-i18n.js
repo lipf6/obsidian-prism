@@ -126,6 +126,30 @@
       'Perde Arala', 'Eseri görmek için imleci sağda bekletin', 'Odak Perdesi', 'Yazarken perdeyi hafifçe koyulaştırır',
       'Ana Plaka', 'Ana sayfada eser kartı ve palet gösterir', 'Eser rengi',
     ],
+    vi: [
+      'Quang học hình nền', 'Quang học', 'Bật / tắt hình nền', 'Bật', 'Tắt',
+      'Tự động', 'Tạp chí', 'Tập trung', 'Đắm chìm',
+      'Giữ để xem ảnh gốc', 'Bảng', 'Mở bảng Hình nền Prism Dock', 'Nhấp biểu tượng Obsidian Prism ở góc phải trên (hoặc Alt+Shift+P) để mở cài đặt Hình nền',
+      'Đặt lại tự tinh chỉnh', 'Đã khôi phục giao diện tự tinh chỉnh',
+      'Phòng tối', 'Thu gọn viên thuốc', 'Mở thanh quang học', 'Đóng HUD',
+      'Hòa tan', 'Đảo nổi', 'Khung ngắm',
+      'Lớp chiều sâu', 'Đan tiền cảnh lên thẻ trang chủ',
+      'Đồng bộ màu nhấn', 'Phối nút bấm theo tông ảnh nền', 'Ánh sáng video', 'Nhuộm dịu viền theo màu video',
+      'Rèm di chuột', 'Đặt chuột lề phải để hé lộ hình nền', 'Lớp phủ tập trung', 'Làm dịu nền khi đang gõ hoặc truyền',
+      'Thẻ trang chủ', 'Hiện thẻ tác phẩm & bảng màu ở trang chủ', 'Màu tác phẩm',
+    ],
+    'pt-BR': [
+      'Barra Óptica', 'Óptica', 'Alternar papel de parede', 'Ativado', 'Desativado',
+      'Auto', 'Editorial', 'Foco', 'Imersivo',
+      'Segure para ver o original', 'Painel', 'Abrir painel de papel de parede do Prism Dock', 'Clique no ícone do Obsidian Prism no canto superior direito (ou Alt+Shift+P) para ajustes de papel de parede',
+      'Restaurar curadoria automática', 'Visual de curadoria automática restaurado',
+      'Sala Escura', 'Recolher para cápsula', 'Expandir barra óptica', 'Ocultar barra',
+      'Fusão', 'Ilha', 'Moldura',
+      'Profundidade', 'Camada de profundidade sobre o cartão inicial',
+      'Tom da Arte', 'Adapta os botões à arte', 'Luz de Vídeo', 'Ilumina as bordas conforme o vídeo muda',
+      'Espiar Arte', 'Passe o mouse à direita para revelar a arte', 'Véu de Foco', 'Escurece suavemente o véu ao digitar',
+      'Cartão Inicial', 'Mostra cartão da arte e paleta na tela inicial', 'Cor da arte',
+    ],
   };
 
   const HUD_I18N = Object.fromEntries(
@@ -148,6 +172,8 @@
     if (/^fr\b/.test(s)) return 'fr';
     if (/^de\b/.test(s)) return 'de';
     if (/^tr\b/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
+    if (/^vi\b/.test(s) || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+    if (/^pt\b/.test(s) || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
     if (/^en\b/.test(s)) return 'en';
     return '';
   }

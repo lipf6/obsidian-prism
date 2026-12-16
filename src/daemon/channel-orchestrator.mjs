@@ -4,23 +4,17 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { clearCdpRequireCache } from '../platform/repo-sync.cjs';
 import { writeFileAtomicSync } from './fs-atomic.mjs';
-import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import {
   ConfigFingerprintTracker,
   computeConfigFingerprint,
   resetAllChannelCircuits,
-  recordChannelSuccess,
-  recordChannelSkipped,
-  recordChannelFailure,
 } from './session-fsm.mjs';
 import {
   CHANNEL_STATIC_SPECS,
   lookupRegistryChannel,
   readCdpTreeSig,
-  hasChannelAssetFile,
   resolveChannelTeardown,
   computeChannelHash,
-  isSpecEnabledForConfig,
   computeSpecCfgSig,
   buildSidebarCleanupExpression,
 } from './channel-coordinator.mjs';
@@ -36,8 +30,25 @@ import {
   healSingleChannelOnEntry,
   applyAllChannelsToEntry,
   runBroadcastConfigRefresh,
-  recordChannelEvalFailure,
 } from './channel-sync-engine.mjs';
+import {
+  readCdpFileSig,
+  isGitSourceDir,
+  isWritableCacheDir,
+  resolveBundleCachePath,
+  scheduleBundleCacheFlush,
+  clearFlushTimer,
+  getChannelCacheOpts,
+  hasSafeV2SidebarClientFile,
+  hasChannelAssetCached,
+  isChannelEnabledForOrch,
+} from './channel-bundle-cache.mjs';
+import {
+  deliverSettingsChannelToEntry,
+  deliverHomeStudioChannelToEntry,
+  syncChannelOnEntry,
+  refreshCustomAssetsChannel,
+} from './channel-entry-deliver.mjs';
 import { verifyAndHealEntry, verifyAndHealEntryUnlocked } from './session-heal.mjs';
 
 const require = createRequire(import.meta.url);
@@ -221,166 +232,17 @@ export class ChannelOrchestrator {
     return resolveChannelTeardown(this.getCdp(), specOrId);
   }
 
-  readCdpTreeSig() {
-    return readCdpTreeSig(this._rootDir);
-  }
-
-  readCdpFileSig() {
-    if (typeof this._readCdpFileSigOverride === 'function') return this._readCdpFileSigOverride();
-    const ov = this._deps.getMethodOverride?.('_readCdpFileSig');
-    if (ov) return ov();
-    return this.readCdpTreeSig();
-  }
-
-  isGitSourceDir(dirPath) {
-    if (!dirPath) return false;
-    try {
-      const resolved = path.resolve(dirPath);
-      if (this._gitRepoDir && resolved.toLowerCase() === this._gitRepoDir.toLowerCase()) return true;
-      if (fs.existsSync(path.join(resolved, '.git'))) return true;
-    } catch {}
-    return false;
-  }
-
-  isWritableCacheDir(dirPath) {
-    if (!dirPath) return false;
-    try {
-      const st = fs.lstatSync(dirPath);
-      if (st.isSymbolicLink() || !st.isDirectory()) return false;
-      fs.accessSync(dirPath, fs.constants.W_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  resolveBundleCachePath() {
-    if (this._bundleCachePathOpt === false || this._bundleCachePathOpt === null) return null;
-    if (typeof this._bundleCachePathOpt === 'string') {
-      const trimmed = this._bundleCachePathOpt.trim();
-      return trimmed ? path.resolve(trimmed) : null;
-    }
-    const envRaw = process.env.AG_PRISM_BUNDLE_CACHE_PATH;
-    if (typeof envRaw === 'string' && envRaw.trim()) {
-      const trimmed = envRaw.trim();
-      if (/^(?:0|off|false|none)$/i.test(trimmed)) return null;
-      return path.resolve(trimmed);
-    }
-    const cdp = this.getCdp();
-    const cacheFileName =
-      typeof cdp?.BUNDLE_CACHE_FILENAME === 'string' && cdp.BUNDLE_CACHE_FILENAME
-        ? cdp.BUNDLE_CACHE_FILENAME
-        : '.bundle-cache.json';
-
-    if (!this.isGitSourceDir(this._rootDir) && this.isWritableCacheDir(this._rootDir)) {
-      return path.join(this._rootDir, cacheFileName);
-    }
-    if (isAutomatedTestRuntime()) return null;
-    try {
-      const stateDir = this._deps.resolveTelemetryDataDir?.();
-      if (stateDir && this.isWritableCacheDir(stateDir)) {
-        return path.join(stateDir, cacheFileName);
-      }
-    } catch {}
-    return null;
-  }
-
-  scheduleBundleCacheFlush() {
-    if (this._bundleCacheFlushTimer) {
-      clearTimeout(this._bundleCacheFlushTimer);
-      this._bundleCacheFlushTimer = null;
-    }
-    this._bundleCacheFlushTimer = setTimeout(() => {
-      this._bundleCacheFlushTimer = null;
-      if (!this.isRunning()) return;
-      try {
-        this.getCdp()?.flushPendingBundleCache?.();
-      } catch {}
-    }, 350);
-    if (this._bundleCacheFlushTimer && typeof this._bundleCacheFlushTimer.unref === 'function') {
-      this._bundleCacheFlushTimer.unref();
-    }
-  }
-
-  clearFlushTimer() {
-    if (this._bundleCacheFlushTimer) {
-      clearTimeout(this._bundleCacheFlushTimer);
-      this._bundleCacheFlushTimer = null;
-    }
-  }
-
-  getChannelCacheOpts(deferCacheWrite = true) {
-    const cachePath = this.resolveBundleCachePath();
-    if (!cachePath) return null;
-    return deferCacheWrite ? { cachePath, deferCacheWrite: true } : { cachePath };
-  }
-
-  hasSafeV2SidebarClientFile() {
-    if (this._fileCheckOverrides.has('sidebar')) return Boolean(this._fileCheckOverrides.get('sidebar')());
-    try {
-      const p = path.join(this._rootDir, 'vendor', 'sidebar-studio', 'sidebar-client.js');
-      let st;
-      try {
-        st = fs.statSync(p);
-      } catch {
-        this._safeSidebarFileCache = { path: p, sig: '', ok: false };
-        return false;
-      }
-      if (!st.isFile()) {
-        this._safeSidebarFileCache = { path: p, sig: '', ok: false };
-        return false;
-      }
-      const sig = `${st.mtimeMs}:${st.size}:${st.ctimeMs}`;
-      if (this._safeSidebarFileCache && this._safeSidebarFileCache.path === p && this._safeSidebarFileCache.sig === sig) {
-        return this._safeSidebarFileCache.ok;
-      }
-      const src = fs.readFileSync(p, 'utf8');
-      const cdp = this.getCdp();
-      const ok =
-        typeof cdp?.isSafeV2SidebarClientSource === 'function'
-          ? Boolean(cdp.isSafeV2SidebarClientSource(src))
-          : src.includes('SIDEBAR_STUDIO_CLIENT_V2') && !/setPrefValues?/i.test(src);
-      this._safeSidebarFileCache = { path: p, sig, ok };
-      return ok;
-    } catch {
-      this._safeSidebarFileCache = null;
-      return false;
-    }
-  }
-
-  hasChannelFile(specOrId, { bypassCache = false } = {}) {
-    const id = typeof specOrId === 'string' ? specOrId : specOrId?.id || '';
-    if (this._fileCheckOverrides.has(id)) return Boolean(this._fileCheckOverrides.get(id)());
-    const cap = id ? id[0].toUpperCase() + id.slice(1) : '';
-    const ov =
-      (id === 'sidebar' && this._deps.getMethodOverride?.('_hasSafeV2SidebarClientFile')) ||
-      this._deps.getMethodOverride?.(`_has${cap}ClientFile`) ||
-      this._deps.getMethodOverride?.(`_has${cap}File`);
-    if (ov) return Boolean(ov());
-    if (id === 'sidebar') return this.hasSafeV2SidebarClientFile();
-    if (!bypassCache && this._clientFileExistsCache instanceof Map && this._clientFileExistsCache.has(id)) {
-      return this._clientFileExistsCache.get(id);
-    }
-    const exists = hasChannelAssetFile(this._rootDir, this.getCdp(), id);
-    if (this._clientFileExistsCache instanceof Map) {
-      this._clientFileExistsCache.set(id, exists);
-    }
-    return exists;
-  }
-
-  isChannelEnabled(specOrId, cfgOverride = null) {
-    const spec = typeof specOrId === 'string' ? this.getRegisteredChannel(specOrId) : specOrId;
-    if (!spec) return false;
-    if (this._enabledCheckOverrides.has(spec.id)) return Boolean(this._enabledCheckOverrides.get(spec.id)(cfgOverride));
-    const cap = spec.id ? spec.id[0].toUpperCase() + spec.id.slice(1) : '';
-    const ov =
-      (spec.id === 'sidebar' && this._deps.getMethodOverride?.('_isSidebarStudioEnabled')) ||
-      this._deps.getMethodOverride?.(`_is${cap}Enabled`);
-    if (ov) return Boolean(ov(cfgOverride));
-    const cdp = this.getCdp();
-    const cfg = cfgOverride || (typeof cdp?.readConfig === 'function' ? cdp.readConfig() : null);
-    return isSpecEnabledForConfig(cdp, spec, cfg);
-  }
+  readCdpTreeSig() { return readCdpTreeSig(this._rootDir); }
+  readCdpFileSig() { return readCdpFileSig(this); }
+  isGitSourceDir(dirPath) { return isGitSourceDir(dirPath, this._gitRepoDir); }
+  isWritableCacheDir(dirPath) { return isWritableCacheDir(dirPath); }
+  resolveBundleCachePath() { return resolveBundleCachePath(this); }
+  scheduleBundleCacheFlush() { return scheduleBundleCacheFlush(this); }
+  clearFlushTimer() { return clearFlushTimer(this); }
+  getChannelCacheOpts(deferCacheWrite = true) { return getChannelCacheOpts(this, deferCacheWrite); }
+  hasSafeV2SidebarClientFile() { return hasSafeV2SidebarClientFile(this); }
+  hasChannelFile(specOrId, opts = {}) { return hasChannelAssetCached(this, specOrId, opts); }
+  isChannelEnabled(specOrId, cfgOverride = null) { return isChannelEnabledForOrch(this, specOrId, cfgOverride); }
 
   buildSidebarExprForCurrentClient(cacheOpts = undefined, cfgOverride = null) {
     const cdp = this.getCdp();
@@ -476,7 +338,7 @@ export class ChannelOrchestrator {
     return this.setChannelExpr('settings', typeof expr === 'string' ? expr : '');
   }
 
-  rebuildBundle({ forceReloadCdp = false, deferDiskCacheWrite = false } = {}) {
+  rebuildBundle({ forceReloadCdp = false, deferDiskCacheWrite = false, ch1Only = false } = {}) {
     this._clientFileExistsCache?.clear?.();
     const cdpPath = path.join(this._rootDir, 'cdp.js');
     const nextSig = this.readCdpFileSig();
@@ -513,9 +375,9 @@ export class ChannelOrchestrator {
     const m = typeof this.injectExpr === 'string' ? this.injectExpr.match(/"codeHash":"([^"]+)"/) : null;
     this.codeHash = m ? m[1] : '';
 
-    // 表驱动统一预编译全部 precompileOnBoot 通道（14 条），按需通道（swarmI18n / settings）清空延后编译
+    // 表驱动统一预编译全部 precompileOnBoot 通道；ch1Only 首屏快启模式延后至 Tier 1 Ch1 上屏后再按需编译
     for (const spec of CHANNEL_STATIC_SPECS) {
-      if (!spec.precompileOnBoot) {
+      if (ch1Only || !spec.precompileOnBoot) {
         if (spec.id === 'swarmI18n') this.swarmManager.resetCompiledCache();
         else this.setChannelExpr(spec.id, '');
         continue;
@@ -606,6 +468,9 @@ export class ChannelOrchestrator {
     }
     const current = cdp.readConfig();
     if (count === 0) return { ok: false, config: current, error: 'empty_config_patch' };
+    if (Object.prototype.hasOwnProperty.call(validPatch, 'compatSeeded') && validPatch.compatSeeded === true && current?.compatSeeded !== false) {
+      return { ok: true, config: current, seedSkipped: true };
+    }
     const cfgPath = path.join(this._rootDir, 'config.json');
     const expandedPatch = typeof cdp.reconcileConfigAliases === 'function' ? cdp.reconcileConfigAliases(validPatch) : validPatch;
     const next = syncMascotFeatureOnPatch(current, expandedPatch, { ...current, ...expandedPatch });
@@ -639,96 +504,14 @@ export class ChannelOrchestrator {
     return this.updateConfigBatch({ [key]: value });
   }
 
-  async deliverSettingsChannelToEntry(entry, executionContextId = null) {
-    if (!entry || entry.session.closed || entry._settingsChannelInFlight) return false;
-    const expr = this.ensureSettingsExpr();
-    if (!expr) return false;
-    entry._settingsChannelInFlight = true;
-    try {
-      const evalParams = { expression: expr, returnByValue: true };
-      if (typeof executionContextId === 'number' && executionContextId > 0) evalParams.contextId = executionContextId;
-      let caughtErr = null;
-      const res = await entry.session.send('Runtime.evaluate', evalParams, 5000).catch((err) => {
-        caughtErr = err;
-        return null;
-      });
-      const val = res?.result?.value;
-      if (val?.ok) {
-        entry.settingsChannelDelivered = true;
-        recordChannelSuccess(entry, 'settings', { codeHash: this.getChannelExprHash('settings', expr) });
-        return true;
-      }
-      const errObj = caughtErr
-        ? { ok: false, status: 'eval-error', error: String(caughtErr.message || caughtErr).slice(0, 300), stack: String(caughtErr.stack || '').slice(0, 600) }
-        : res?.exceptionDetails
-          ? { ok: false, status: 'eval-error', error: String(res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'exception').slice(0, 300) }
-          : val;
-      recordChannelEvalFailure(this, entry, 'settings', errObj, { stage: 'apply' });
-      return false;
-    } finally {
-      entry._settingsChannelInFlight = false;
-    }
-  }
-
-  async deliverHomeStudioChannelToEntry(entry, executionContextId = null) {
-    if (!entry || entry.session.closed || entry._homeStudioChannelInFlight) return false;
-    const cdp = this.getCdp();
-    const cfgNow = typeof cdp?.readConfig === 'function' ? cdp.readConfig() : null;
-    const spec = this.getRegisteredChannel('homeStudio');
-    if (!this.hasChannelFile(spec) || !this.isChannelEnabled(spec, cfgNow)) return false;
-    const expr = this.ensureChannelExpr(spec, cfgNow);
-    if (!expr) return false;
-    const hsHash = this.getChannelExprHash(spec, expr);
-    const hsSig = this.getChannelCfgSig(spec, cfgNow, expr);
-    entry._homeStudioChannelInFlight = true;
-    try {
-      if (!entry.homeStudioScriptId || entry.lastHomeStudioScriptSig !== hsSig) {
-        const id = await replaceEntryNewDocScript(entry, 'homeStudioScriptId', expr);
-        if (id) entry.lastHomeStudioScriptSig = hsSig;
-      }
-      const evalParams = { expression: expr, returnByValue: true };
-      if (typeof executionContextId === 'number' && executionContextId > 0) evalParams.contextId = executionContextId;
-      let caughtErr = null;
-      const res = await entry.session.send('Runtime.evaluate', evalParams, 5000).catch((err) => {
-        caughtErr = err;
-        return null;
-      });
-      const val = res?.result?.value;
-      if (val?.ok) {
-        entry.homeStudioMounted = !val.skippedByLiveCfg;
-        entry.lastHomeStudioSig = hsSig;
-        if (val.skippedByLiveCfg) recordChannelSkipped(entry, 'homeStudio', { codeHash: hsHash });
-        else recordChannelSuccess(entry, 'homeStudio', { codeHash: hsHash, scriptId: entry.homeStudioScriptId });
-        return true;
-      }
-      const errObj = caughtErr
-        ? { ok: false, status: 'eval-error', error: String(caughtErr.message || caughtErr).slice(0, 300), stack: String(caughtErr.stack || '').slice(0, 600) }
-        : res?.exceptionDetails
-          ? { ok: false, status: 'eval-error', error: String(res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'exception').slice(0, 300) }
-          : val;
-      recordChannelEvalFailure(this, entry, 'homeStudio', errObj, { stage: 'apply' });
-      return false;
-    } finally {
-      entry._homeStudioChannelInFlight = false;
-    }
-  }
-
+  deliverSettingsChannelToEntry(entry, executionContextId = null) { return deliverSettingsChannelToEntry(this, entry, executionContextId); }
+  deliverHomeStudioChannelToEntry(entry, executionContextId = null) { return deliverHomeStudioChannelToEntry(this, entry, executionContextId); }
   ensureBinding(entry, channelId, timeoutMs = 2600, force = false) { return ensureChannelBinding(this, entry, channelId, timeoutMs, force); }
   removeBinding(entry, channelId, timeoutMs = 2000) { return removeChannelBinding(this, entry, channelId, timeoutMs); }
   replaceEntryNewDocScript(entry, prop, source) { return replaceEntryNewDocScript(entry, prop, source); }
   cleanupChannelOnEntry(entry, spec, opts) { return cleanupChannelOnEntry(this, entry, spec, opts); }
   healSingleChannelOnEntry(entry, spec, cfg, probe, opts) { return healSingleChannelOnEntry(this, entry, spec, cfg, probe, opts); }
-  async syncChannelOnEntry(id, entry, cfgOverride = null, { runCleanup = true } = {}) {
-    const spec = this.getRegisteredChannel(id);
-    if (!spec || !entry || entry.session?.closed) return;
-    const cdp = this.getCdp();
-    const cfg = cfgOverride || (typeof cdp?.readConfig === 'function' ? cdp.readConfig() : null);
-    if (!this.isChannelEnabled(spec, cfg) || !this.hasChannelFile(spec)) {
-      if (runCleanup) await cleanupChannelOnEntry(this, entry, spec);
-      return;
-    }
-    await healSingleChannelOnEntry(this, entry, spec, cfg, null, { forceEval: true });
-  }
+  syncChannelOnEntry(id, entry, cfgOverride = null, opts = {}) { return syncChannelOnEntry(this, id, entry, cfgOverride, opts); }
   teardownAllEntryChannelScripts(entry, session, opts) { return teardownAllEntryChannelScripts(this, entry, session, opts); }
   applyToEntry(entry) { return applyAllChannelsToEntry(this, entry); }
   broadcastConfigRefresh() { return runBroadcastConfigRefresh(this); }
@@ -741,6 +524,7 @@ export class ChannelOrchestrator {
   ensureWallpaperService() { return this.services.ensureWallpaperService(); }
   ensureSuggesterService() { return this.services.ensureSuggesterService(); }
   ensurePromptEnhancerService() { return this.services.ensurePromptEnhancerService(); }
+  ensureCodexMediaService() { return this.services.ensureCodexMediaService(); }
   ensureComposerDraftsStore() {
     if (this.services?._disposing || this.services?._composerDraftsStopped) return null;
     if (this._deps && this._deps.composerDraftsStore) {
@@ -772,19 +556,5 @@ export class ChannelOrchestrator {
     return tracked;
   }
 
-  async refreshCustomAssetsChannel(opts = {}) {
-    const cdp = this.getCdp();
-    const cfg = typeof cdp?.readConfig === 'function' ? cdp.readConfig() : null;
-    this.buildChannelExpr('customAssets', cfg, opts?.forceEval ? { noCache: true } : this.getChannelCacheOpts(true));
-    let updated = 0;
-    const sessions = this.sessionRegistry?.sessions?.values?.();
-    if (sessions) {
-      for (const entry of sessions) {
-        if (!entry || entry.session?.closed || !entry.sidebarHostVerified) continue;
-        await this.syncChannelOnEntry('customAssets', entry, cfg, { runCleanup: true });
-        updated += 1;
-      }
-    }
-    return { ok: true, refreshed: true, updated };
-  }
+  refreshCustomAssetsChannel(opts = {}) { return refreshCustomAssetsChannel(this, opts); }
 }

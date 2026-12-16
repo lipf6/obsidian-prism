@@ -12,7 +12,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
   'use strict';
 
-  const LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
+  const LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const LOCALE_INDEX = Object.freeze(Object.fromEntries(LOCALES.map((loc, idx) => [loc, idx])));
 
   const TABLE = Object.freeze({
@@ -27,6 +27,8 @@
       'Police globale de l’interface',
       'Globale UI-Schriftart',
       'Genel Arayüz Yazı Tipi',
+      'Font giao diện toàn cục',
+      'Fonte Global da Interface',
     ],
     setUiFontDesc: [
       '统一修改宿主全局界面字体（侧栏、弹窗、菜单与按钮），自动保护图标字体与代码块；正文为「宿主默认」时自动继承此字体。',
@@ -38,6 +40,8 @@
       'Applique la police à toute l’interface (barres, dialogues, menus) tout en protégeant icônes et code. Le texte du chat en hérite par défaut.',
       'Passt die Schriftart der gesamten Oberfläche an und schützt Symbole sowie Codeblöcke. Der Chat-Text erbt sie bei Standardeinstellung automatisch.',
       'Simge yazı tiplerini ve kod bloklarını koruyarak tüm arayüz yazı tipini değiştirir. Sohbet metni varsayılan ayardayken bunu devralır.',
+      'Áp dụng cho toàn giao diện (thanh bên, hộp thoại, menu, nút), bảo vệ icon và khối mã. Nội dung chat kế thừa khi để Mặc định.',
+      'Aplica à interface inteira (barras, diálogos, menus), protegendo ícones e código monoespaçado. O chat herda no padrão do host.',
     ],
     uiFontCustomPlaceholder: [
       '输入全局 UI 字体名，逗号分隔（如 Inter, MiSans, PingFang SC）',
@@ -49,6 +53,8 @@
       'Polices d’interface séparées par des virgules (ex. Inter, Segoe UI)',
       'UI-Schriftarten, kommagetrennt (z. B. Inter, Segoe UI)',
       'Virgülle ayrılmış arayüz yazı tipleri (örn. Inter, Segoe UI)',
+      'Tên font UI cách nhau dấu phẩy (vd. Inter, Segoe UI)',
+      'Fontes da interface separadas por vírgula (ex.: Inter, Segoe UI)',
     ],
     uiFontPresetDefault: [
       '宿主默认',
@@ -60,6 +66,8 @@
       'Par défaut de l’hôte',
       'Host-Standard',
       'Ana Uygulama Varsayılanı',
+      'Mặc định gốc',
+      'Padrão do Host',
     ],
     uiFontPresetSystemSans: [
       '系统无衬线',
@@ -71,6 +79,8 @@
       'Sans-serif système',
       'System-Sans',
       'Sistem Sans',
+      'Sans hệ thống',
+      'Sans do Sistema',
     ],
     uiFontPresetNotoSans: [
       '思源黑体 (Noto Sans)',
@@ -82,8 +92,12 @@
       'Noto Sans',
       'Noto Sans',
       'Noto Sans',
+      'Noto Sans',
+      'Noto Sans',
     ],
     uiFontPresetInter: [
+      'Inter',
+      'Inter',
       'Inter',
       'Inter',
       'Inter',
@@ -104,6 +118,8 @@
       'HarmonyOS Sans',
       'HarmonyOS Sans',
       'HarmonyOS Sans',
+      'HarmonyOS Sans',
+      'HarmonyOS Sans',
     ],
     uiFontPresetCustom: [
       '自定义字体',
@@ -115,6 +131,8 @@
       'Police personnalisée',
       'Benutzerdefinierte Schriftart',
       'Özel Yazı Tipi',
+      'Font tùy chỉnh',
+      'Fonte Personalizada',
     ],
 
     // xterm Terminal Font
@@ -128,6 +146,8 @@
       'Police du terminal (xterm)',
       'Terminal-Schriftart (xterm)',
       'Terminal Yazı Tipi (xterm)',
+      'Font Terminal (xterm)',
+      'Fonte do Terminal (xterm)',
     ],
     setTerminalFontDesc: [
       '原生同步到内置 xterm.js 终端引擎，精准保持光标与字符列宽对齐（支持 Nerd Font 图标与自定义等宽字体栈）。',
@@ -139,6 +159,8 @@
       'Se synchronise nativement avec le moteur xterm.js afin de préserver l’alignement du curseur et des cellules (Nerd Fonts et polices à chasse fixe).',
       'Synchronisiert nativ mit der xterm.js-Engine für exakte Cursor- und Zeichenausrichtung (unterstützt Nerd Fonts und eigene Monospace-Stacks).',
       'İmleç ve karakter hücresi hizalamasını korumak için yerleşik xterm.js motoruyla yerel olarak eşzamanlanır (Nerd Fonts ve özel sabit genişlikli yığınlar desteklenir).',
+      'Đồng bộ gốc với xterm.js để giữ thẳng hàng con trỏ & ô ký tự (hỗ trợ Nerd Fonts và font monospace riêng).',
+      'Sincroniza nativamente com o xterm.js mantendo alinhamento do cursor e células (compatível com Nerd Fonts).',
     ],
     terminalFontCustomPlaceholder: [
       '输入终端等宽字体名，逗号分隔（如 JetBrainsMono Nerd Font Mono, Cascadia Code）',
@@ -150,6 +172,8 @@
       'Polices monospace du terminal séparées par des virgules (ex. JetBrainsMono Nerd Font Mono)',
       'Terminal-Monospace-Schriften, kommagetrennt (z. B. JetBrainsMono Nerd Font Mono)',
       'Virgülle ayrılmış terminal sabit genişlikli yazı tipleri (örn. JetBrainsMono Nerd Font Mono)',
+      'Font monospace terminal cách nhau dấu phẩy (vd. JetBrainsMono Nerd Font Mono)',
+      'Fontes monoespaçadas do terminal separadas por vírgula (ex.: JetBrainsMono Nerd Font Mono)',
     ],
     terminalFontPresetDefault: [
       '宿主默认',
@@ -161,6 +185,8 @@
       'Par défaut de l’hôte',
       'Host-Standard',
       'Ana Uygulama Varsayılanı',
+      'Mặc định gốc',
+      'Padrão do Host',
     ],
     terminalFontPresetNerdMono: [
       'Nerd Font 等宽',
@@ -172,8 +198,12 @@
       'Nerd Font Mono',
       'Nerd Font Mono',
       'Nerd Font Mono',
+      'Nerd Font Mono',
+      'Nerd Font Mono',
     ],
     terminalFontPresetJetBrains: [
+      'JetBrains Mono',
+      'JetBrains Mono',
       'JetBrains Mono',
       'JetBrains Mono',
       'JetBrains Mono',
@@ -194,8 +224,12 @@
       'Cascadia Code',
       'Cascadia Code',
       'Cascadia Code',
+      'Cascadia Code',
+      'Cascadia Code',
     ],
     terminalFontPresetSfMono: [
+      'SF Mono',
+      'SF Mono',
       'SF Mono',
       'SF Mono',
       'SF Mono',
@@ -216,6 +250,8 @@
       'Police de terminal personnalisée',
       'Benutzerdefinierte Terminal-Schriftart',
       'Özel Terminal Yazı Tipi',
+      'Font Terminal riêng',
+      'Fonte de Terminal Personalizada',
     ],
 
     // Local custom.css
@@ -229,6 +265,8 @@
       'CSS personnalisé (custom.css)',
       'Benutzerdefiniertes CSS (custom.css)',
       'Özel CSS (custom.css)',
+      'CSS tùy chỉnh (custom.css)',
+      'CSS Personalizado (custom.css)',
     ],
     setCustomCssDesc: [
       '加载插件目录中的本地 custom.css（最高优先级，保存文件后自动热重载，升级保留；上限 256 KB，自动拦截外部 @import）。',
@@ -240,6 +278,8 @@
       'Charge le fichier local custom.css avec priorité maximale. L’enregistrement recharge automatiquement les changements à chaud (préservé aux mises à jour, <= 256 Ko, @import bloqué).',
       'Lädt die lokale custom.css mit höchster Priorität. Beim Speichern werden Änderungen automatisch per Hot-Reload übernommen (update-sicher, <= 256 KB, @import blockiert).',
       'Eklenti klasöründeki yerel custom.css dosyasını en yüksek öncelikle yükler. Dosyayı kaydettiğinizde değişiklikler otomatik olarak anında yenilenir (güncellemede korunur, <= 256 KB, @import engelli).',
+      'Nạp custom.css cục bộ với độ ưu tiên cao nhất; lưu tệp tự nạp nóng (giữ khi cập nhật, <= 256 KB, chặn @import).',
+      'Carrega o custom.css local com prioridade máxima; ao salvar recarrega automaticamente (preservado em atualizações, <= 256 KB, bloqueia @import).',
     ],
     customCssOpenBtn: [
       '打开',
@@ -251,6 +291,8 @@
       'Ouvrir',
       'Öffnen',
       'Aç',
+      'Mở',
+      'Abrir',
     ],
     customCssCreateTemplateBtn: [
       '创建模板',
@@ -262,6 +304,8 @@
       'Créer un modèle',
       'Vorlage erstellen',
       'Şablon Oluştur',
+      'Tạo mẫu',
+      'Criar Modelo',
     ],
     customCssReloadBtn: [
       '重新加载',
@@ -273,6 +317,8 @@
       'Recharger',
       'Neu laden',
       'Yeniden Yükle',
+      'Tải lại',
+      'Recarregar',
     ],
     customCssStatusActive: [
       '已生效 ({kb} KB)',
@@ -284,6 +330,8 @@
       'Actif ({kb} Ko)',
       'Aktiv ({kb} KB)',
       'Etkin ({kb} KB)',
+      'Đang bật ({kb} KB)',
+      'Ativo ({kb} KB)',
     ],
     customCssStatusMissing: [
       '未检测到 custom.css（零开销待命）',
@@ -295,6 +343,8 @@
       'Aucun custom.css détecté (0 surcharge)',
       'Keine custom.css gefunden (0 Aufwand)',
       'custom.css bulunamadı (0 yük)',
+      'Chưa có custom.css (0 tải)',
+      'Nenhum custom.css encontrado (0 sobrecarga)',
     ],
     customCssStatusEmpty: [
       'custom.css 当前为空或仅含注释（保存后自动热重载）',
@@ -306,6 +356,8 @@
       'custom.css est vide (rechargement automatique à l’enregistrement)',
       'custom.css ist leer (Hot-Reload beim Speichern)',
       'custom.css şu anda boş (kaydetmede otomatik yenilenir)',
+      'custom.css đang trống (lưu tệp tự nạp nóng)',
+      'custom.css está vazio (recarrega automaticamente ao salvar)',
     ],
     customCssStatusDisabled: [
       '已关闭（本地文件保留不受影响）',
@@ -317,6 +369,8 @@
       'Désactivé (fichier local conservé)',
       'Deaktiviert (lokale Datei bleibt erhalten)',
       'Devre dışı (yerel dosya korunur)',
+      'Đã tắt (tệp cục bộ được giữ)',
+      'Desativado (arquivo local preservado)',
     ],
     customCssStatusTooLarge: [
       '已拒绝：超过 256 KB 安全上限（已禁止打开，请在插件目录处理）',
@@ -328,6 +382,8 @@
       'Refusé : dépasse 256 Ko (ouverture bloquée par sécurité)',
       'Abgelehnt: > 256 KB Limit (Öffnen aus Sicherheitsgründen blockiert)',
       'Reddedildi: 256 KB sınırını aşıyor (güvenlik için açma engellendi)',
+      'Bị từ chối: vượt giới hạn 256 KB (chặn mở vì an toàn)',
+      'Rejeitado: excede limite de 256 KB (abertura bloqueada por segurança)',
     ],
     customCssStatusBlockedImports: [
       '已安全拦截 {n} 条 @import 规则',
@@ -339,6 +395,8 @@
       '{n} règle(s) @import bloquée(s) par sécurité',
       '{n} @import-Regel(n) aus Sicherheitsgründen blockiert',
       'Güvenlik için {n} @import kuralı engellendi',
+      'Đã chặn {n} quy tắc @import vì an toàn',
+      '{n} regra(s) @import bloqueada(s) por segurança',
     ],
     customCssStatusError: [
       '读取 custom.css 失败（请检查文件权限）',
@@ -350,6 +408,8 @@
       'Impossible de lire custom.css (vérifiez les droits)',
       'Fehler beim Lesen von custom.css (Rechte prüfen)',
       'custom.css okunamadı (izinleri kontrol edin)',
+      'Không đọc được custom.css (kiểm tra quyền)',
+      'Falha ao ler custom.css (verifique as permissões)',
     ],
     customCssStatusSymlink: [
       '已拒绝：不允许符号链接或非普通文件（已禁止打开，请在插件目录检查）',
@@ -361,6 +421,8 @@
       'Refusé : liens symboliques interdits (ouverture bloquée)',
       'Abgelehnt: Symlinks nicht zulässig (Öffnen blockiert)',
       'Reddedildi: sembolik bağlantılara izin verilmez (açma engellendi)',
+      'Bị từ chối: không cho phép symlink (đã chặn mở)',
+      'Rejeitado: links simbólicos não permitidos (abertura bloqueada)',
     ],
     customCssOpenTooltip: [
       '用系统默认编辑器打开 custom.css（保存后自动热重载）',
@@ -372,6 +434,8 @@
       'Ouvrir custom.css dans l’éditeur par défaut (rechargement automatique)',
       'custom.css im Standardeditor öffnen (Hot-Reload beim Speichern)',
       'custom.css dosyasını varsayılan düzenleyicide aç (kaydetmede otomatik yenilenir)',
+      'Mở custom.css bằng trình sửa mặc định (lưu tệp tự nạp nóng)',
+      'Abrir custom.css no editor padrão (recarrega automaticamente ao salvar)',
     ],
     customCssTemplateRequested: [
       '已创建并正在打开 custom.css，保存后自动热重载',
@@ -383,6 +447,8 @@
       'Modèle créé et ouverture de custom.css ; rechargement auto à l’enregistrement',
       'Vorlage erstellt und custom.css wird geöffnet; Hot-Reload beim Speichern',
       'custom.css oluşturuldu ve açılıyor; kaydetmede otomatik yenilenir',
+      'Đã tạo và đang mở custom.css; lưu tệp tự nạp nóng',
+      'Modelo criado e abrindo custom.css; recarrega automaticamente ao salvar',
     ],
     customCssFontOverrideTooltip: [
       '当前由 custom.css 覆写，删除对应变量即可恢复面板控制',
@@ -394,6 +460,8 @@
       'Remplacé par custom.css — supprimez la variable correspondante pour rétablir le contrôle du panneau',
       'Von custom.css überschrieben — entferne die entsprechende Variable, um die Steuerung wiederherzustellen',
       'custom.css tarafından geçersiz kılındı — panel kontrolünü geri yüklemek için ilgili değişkeni kaldırın',
+      'Đang bị custom.css ghi đè — xóa biến tương ứng để bảng điều khiển quản lý lại',
+      'Substituído por custom.css — remova a variável correspondente para restaurar o controle do painel',
     ],
   });
 
@@ -431,6 +499,12 @@
     if (raw === 'de' || raw.startsWith('de-')) return 'de';
     if (raw === 'tr' || raw.startsWith('tr-') || raw === 'turkish' || raw === 'türkçe' || raw === 'turkce') {
       return 'tr';
+    }
+    if (raw === 'vi' || raw.startsWith('vi-') || raw === 'vietnamese' || raw === 'tiếng việt' || raw === 'tieng viet') {
+      return 'vi';
+    }
+    if (raw === 'pt' || raw.startsWith('pt-') || raw === 'portuguese' || raw === 'português' || raw === 'portugues') {
+      return 'pt-BR';
     }
     return 'en';
   }

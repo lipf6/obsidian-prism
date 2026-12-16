@@ -118,11 +118,17 @@ test('2. dock-layout.css overlay/pinned geometry and dock-components.css stacked
   assert.match(layoutCss, /"head rail"\s+auto/, 'Overlay .prism-dock must size the head row with auto to match pinned mode without a 4px jump');
   assert.match(layoutCss, /data-dock-layout="pinned"[\s\S]*?grid-template-rows\s*:/, 'Pinned .prism-dock must configure grid-template-rows');
   assert.match(layoutCss, /:host\(\[data-dock-layout="pinned"\]\)\s*\.dock-rail\s*\{[^}]*padding-top:\s*calc\(var\(--dock-pin-inset,\s*var\(--dock-titlebar-inset,\s*36px\)\)\s*\+\s*12px\)/, 'Pinned .dock-rail top padding must match overlay 12px offset');
+  assert.match(layoutCss, /\.dock-search-wrap:focus-within\s*\{[^}]*box-shadow:/, '.dock-search-wrap:focus-within must render a rounded focus ring in dark mode too');
+  assert.match(layoutCss, /\.dock-search-input:focus-visible\s*\{\s*outline:\s*none;\s*\}/, '.dock-search-input:focus-visible must override global input:focus-visible rectangular outline');
+  assert.match(layoutCss, /\.dock-search-input::-webkit-search-cancel-button\s*\{[^}]*appearance:\s*none/, '.dock-search-input must hide native WebKit search cancel button to avoid duplicating .dock-search-clear');
 
   assert.equal(compCss.includes('.dot-core'), false, 'dock-components.css must remove all .dot-core rules');
   assert.ok(compCss.includes('.prism-row.is-stacked') && compCss.includes('.dock-row.is-stacked'), 'dock-components.css must style .prism-row.is-stacked and .dock-row.is-stacked');
   assert.match(compCss, /\.seg-btn,\s*\.prism-seg-btn,\s*\.dock-seg-btn[\s\S]*?white-space:\s*nowrap/, 'segment buttons must enforce white-space: nowrap');
   assert.ok(compCss.includes('.dock-reset-btn'), 'dock-components.css must style .dock-reset-btn');
+  assert.match(compCss, /\.wp-path-fold-body>\.prism-input\{[^}]*flex:1 1 0;width:auto;min-width:0/, '.wp-path-fold-body input must shrink in flex row instead of overflowing at 100% width');
+  assert.match(compCss, /\.wp-path-fold-body>button\{[^}]*flex:0 0 auto;white-space:nowrap/, '.wp-path-fold-body apply button must stay unclipped inside the fold card');
+  assert.match(compCss, /\.is-stacked>\.dock-badge[^}]*max-width:100%;height:auto;min-height:20px;[^}]*white-space:normal;overflow-wrap:anywhere/, 'stacked badges (e.g. storage health summary) must wrap inside the card instead of overflowing horizontally');
 });
 
 test('3. dock-store.js state bus: subscription, defaults, per-slot wallpaper state, and theme toggle priority', async () => {
@@ -259,7 +265,7 @@ test('4. dock-ui-kit.js zero innerHTML, no .dot-core, resetButton visibility, an
   assert.equal(seg.classList.contains('is-stacked'), true, 'segmentRow must apply .is-stacked by default');
 });
 
-test('5. All 15 segmented rows across workspace(7), wallpaper-optics(3), ai(3), system(2) render with .is-stacked & appearance themeMode syncs', () => {
+test('5. All 16 segmented rows across workspace(7), wallpaper-optics(3), ai(4), system(2) render with .is-stacked & appearance themeMode syncs', () => {
   const toggleCalls = [];
   const { doc, sandbox } = loadDockScripts([
     'dock-i18n-cjk.js',
@@ -801,25 +807,25 @@ test('12. Wave O Dock dark stage lock without themeOverride mutation + wallpaper
   dock.sync({ themeOverride: 'light' });
   dock.open({ tab: 'wallpaper' });
   const hostEl = doc.querySelector('[data-testid="ag-prism-dock-host"]');
-  assert.equal(hostEl.getAttribute('data-theme'), 'dark', 'wallpaper active must force Dock presentation theme to dark');
+  assert.equal(hostEl.getAttribute('data-theme'), 'light', 'wallpaper active must respect themeOverride="light" instead of forcing dark');
   assert.equal(dock.getState().config.themeOverride, 'light', 'wallpaper active must preserve themeOverride="light"');
   assert.equal(hostEl.querySelector('[data-testid="prism-wp-current-strip"]')?.getAttribute('data-slot'), 'dark', 'single-slot wallpaper must use dark slot');
 
-  // Clicking Dock header theme button while wallpaper active pauses wallpaper and switches to light
+  // Clicking Dock header theme button while wallpaper active toggles theme without pausing wallpaper
   const themeBtn = hostEl.querySelector('[data-dock-action="theme"]');
   assert.ok(themeBtn, 'dock header theme button must exist');
   themeBtn.click();
-  assert.ok(wpCalls.some((c) => c.action === 'save-config' && c.payload?.enabled === false), 'clicking Dock theme button while wallpaper is on must save-config enabled:false');
-  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), null);
-  assert.equal(hostEl.getAttribute('data-theme'), 'light', 'after pausing wallpaper Dock must revert to light theme');
+  assert.equal(wpCalls.some((c) => c.action === 'save-config' && c.payload?.enabled === false), false, 'clicking Dock theme button while wallpaper is on must NOT pause wallpaper');
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on');
+  assert.equal(hostEl.getAttribute('data-theme'), 'dark', 'after toggling from light Dock must switch to dark theme');
   assert.equal(hostEl.querySelector('[data-testid="prism-wp-current-strip"]')?.getAttribute('data-slot'), 'dark', 'single-slot wallpaper must remain on dark slot');
 
-  // Re-enabling wallpaper restores dark stage without touching themeOverride
-  doc.documentElement.setAttribute('data-ag-prism-wallpaper', 'on');
+  // Switching back to light preserves wallpaper and updates Dock theme to light
   for (const fn of listeners.get('ag-prism-theme-switch') || []) {
-    fn({ detail: { mode: 'light', resolvedTheme: 'dark' } });
+    fn({ detail: { mode: 'light', resolvedTheme: 'light' } });
   }
-  assert.equal(hostEl.getAttribute('data-theme'), 'dark', 're-enabling wallpaper must restore dark Dock presentation');
+  assert.equal(hostEl.getAttribute('data-theme'), 'light', 'switching back to light must reflect light Dock presentation while wallpaper stays on');
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on');
   assert.equal(dock.getState().config.themeOverride, 'light');
   dock.destroy();
 
@@ -936,7 +942,7 @@ test('13. Wallpaper tab auto-scans authorized unscanned Steam library once, rend
   assert.equal(selCall.payload.workshopId, '2860663011');
 });
 
-test('14. Wave J: dock-tokens.css & dock-layout.css separate light-mode readable --accent from high-luminance prism blade/sheen tokens', () => {
+test('14. v1.1.0 Four Zeros monochrome tokens: dock-tokens.css bridges --ag-prism-* neutral charcoal, keeps 1px top prism spine, and removes colored rail glow', () => {
   const tokensCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-tokens.css'), 'utf8');
   const layoutCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-layout.css'), 'utf8');
   assertCssHygiene(tokensCss, 'dock-tokens.css');
@@ -949,51 +955,30 @@ test('14. Wave J: dock-tokens.css & dock-layout.css separate light-mode readable
     return m[1];
   };
 
-  // Base :host declares the separated blade/glow/top-sheen token interface
+  // Base :host bridges L1 neutral charcoal --ag-prism-* and enforces Four Zeros (0 colored glow, 0 blue boxes)
   const hostBlock = extractBlock(tokensCss, ':host');
-  assert.match(hostBlock, /--prism-blade:\s*var\(--accent\);/, ':host must declare --prism-blade');
-  assert.match(hostBlock, /--prism-blade-glow:\s*var\(--accent-edge\);/, ':host must declare --prism-blade-glow');
-  assert.match(hostBlock, /--prism-top-sheen:\s*linear-gradient\(/, ':host must declare --prism-top-sheen');
+  assert.match(hostBlock, /--rail-bg:\s*var\(--ag-prism-bg-canvas,\s*#0e0e11\);/, ':host must bridge --rail-bg to L1 neutral charcoal');
+  assert.match(hostBlock, /--dock-bg:\s*var\(--ag-prism-bg-elevated,\s*#131418eb\);/, ':host must bridge --dock-bg to L1 elevated');
+  assert.match(hostBlock, /--group-bg:\s*var\(--ag-prism-bg-card,\s*#15161be0\);/, ':host must bridge --group-bg to L1 card');
+  assert.match(hostBlock, /--prism-blade:\s*var\(--rail-blade\);/, ':host must use neutral monochrome rail blade');
+  assert.match(hostBlock, /--prism-blade-glow:\s*transparent;/, ':host must enforce 0 colored glow on rail blade');
+  assert.match(hostBlock, /--prism-top-sheen:\s*linear-gradient\(/, ':host must keep restrained 1px top prism spine');
+  assert.match(hostBlock, /--sheen-opacity:\s*0\.36;/, 'dark top prism spine opacity must stay restrained at 0.34-0.38');
+  assert.equal(/oklch\([^)]*\b260\b/.test(tokensCss), false, 'dock-tokens.css must eliminate legacy hue-260 blue-grey');
 
-  // Light base & every light accent/skin override must keep low-L readable --accent
-  // while supplying high-luminance white-core --prism-blade / --prism-blade-glow / --prism-top-sheen
-  const lightSelectors = [
-    ':host([data-theme="light"])',
-    ':host([data-theme="light"][data-accent="cobalt"])',
-    ':host([data-theme="light"][data-accent="iris"])',
-    ':host([data-theme="light"][data-accent="amber"])',
-    ':host([data-theme="light"][data-accent="mono"])',
-  ];
+  // Light base preserves crisp 0.55 top prism spine & neutral monochrome rail blade
+  const lightBody = extractBlock(tokensCss, ':host([data-theme="light"])');
+  assert.match(lightBody, /--sheen-opacity:\s*0\.55;/, 'light top prism spine opacity must stay at 0.55');
+  assert.match(lightBody, /--prism-blade-glow:\s*transparent;/, 'light rail blade must keep 0 colored glow');
 
-  for (const sel of lightSelectors) {
-    const body = extractBlock(tokensCss, sel);
-    const accentL = body.match(/--accent:\s*oklch\((0\.\d+)/);
-    assert.ok(accentL && Number(accentL[1]) <= 0.48, `${sel} --accent must stay readable low-luminance ink/fill (L <= 0.48)`);
-
-    const blade = body.match(/--prism-blade:\s*([^;]+);/);
-    assert.ok(blade, `${sel} must define dedicated --prism-blade`);
-    assert.ok(blade[1].includes('rgba(255, 255, 255, 0.94)'), `${sel} --prism-blade must include white specular core`);
-    const bladeLs = [...blade[1].matchAll(/oklch\((0\.\d+)/g)].map((m) => Number(m[1]));
-    assert.ok(bladeLs.length >= 2 && bladeLs.every((l) => l >= 0.65), `${sel} --prism-blade color stops must remain high-luminance (L >= 0.65)`);
-
-    const glowL = body.match(/--prism-blade-glow:\s*oklch\((0\.\d+)/);
-    assert.ok(glowL && Number(glowL[1]) >= 0.65, `${sel} --prism-blade-glow must remain high-luminance (L >= 0.65)`);
-
-    const sheen = body.match(/--prism-top-sheen:\s*([^;]+);/);
-    assert.ok(sheen, `${sel} must define dedicated --prism-top-sheen`);
-    assert.ok(sheen[1].includes('rgba(255, 255, 255, 0.95)'), `${sel} --prism-top-sheen must include white specular core`);
-    const sheenLs = [...sheen[1].matchAll(/oklch\((0\.\d+)/g)].map((m) => Number(m[1]));
-    assert.ok(sheenLs.length >= 2 && sheenLs.every((l) => l >= 0.65), `${sel} --prism-top-sheen prism stops must remain high-luminance (L >= 0.65)`);
-  }
-
-  // Layout pseudo-elements consume --prism-top-sheen and --prism-blade / --prism-blade-glow
+  // Layout pseudo-elements consume --prism-top-sheen and neutral --rail-blade with 0 box-shadow glow
   const topSheenRule = extractBlock(layoutCss, '.prism-dock::before');
   assert.match(topSheenRule, /background:\s*var\(--prism-top-sheen\);/, '.prism-dock::before must consume --prism-top-sheen');
   assert.match(topSheenRule, /opacity:\s*var\(--sheen-opacity\);/, '.prism-dock::before must consume --sheen-opacity');
 
   const railBladeRule = extractBlock(layoutCss, '.rail-btn.is-active::before');
-  assert.match(railBladeRule, /background:\s*var\(--prism-blade\b/, '.rail-btn.is-active::before must consume --prism-blade');
-  assert.match(railBladeRule, /box-shadow:\s*[^;]*var\(--prism-blade-glow\b/, '.rail-btn.is-active::before must consume --prism-blade-glow');
+  assert.match(railBladeRule, /background:\s*var\(--rail-blade\);/, '.rail-btn.is-active::before must consume neutral --rail-blade');
+  assert.equal(railBladeRule.includes('box-shadow:'), false, '.rail-btn.is-active::before must have 0 colored glow box-shadow');
 });
 
 test('15. Wave M dual-zone gallery IA: Zone 1 light media & Zone 2 >65 scenes without 60-cap truncation, plus unsupported Steam web cards', async () => {
@@ -2495,16 +2480,15 @@ test('26. Phase 2 UI/UX closure: Ch22 Appearance controls, stale themeId fallbac
   assert.ok(wpCalls.some((c) => c.action === 'save-config' && c.payload?.enabled === true && c.payload?.preWallpaperTheme === 'light'), 'Enabling Wallpaper Mode must save preWallpaperTheme="light"');
   assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on');
 
-  // Clicking header theme button while in Wallpaper Mode switches to light & emits 6s undo toast with Back to Wallpaper
+  // Clicking header theme button while in Wallpaper Mode toggles theme without pausing Wallpaper Mode
   hostEl.querySelector('[data-dock-action="theme"]').click();
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), null);
-  const undoToast = hostEl.querySelector('.dock-toast');
-  assert.ok(undoToast && undoToast.textContent.includes('已切换浅色模式，壁纸已暂停'), 'Exiting Wallpaper Mode to Light in Dock must show pause toast');
-  const backBtn = Array.from(undoToast.querySelectorAll('button')).find((b) => b.textContent.includes('切回壁纸模式'));
-  assert.ok(backBtn, 'Pause toast must include [切回壁纸模式] undo button');
-  backBtn.click();
-  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on', 'Clicking undo must restore Wallpaper Mode');
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on', 'Toggling theme while Wallpaper Mode is active must keep wallpaper enabled');
+  assert.equal(hostEl.getAttribute('data-theme'), 'dark');
+  hostEl.querySelector('[data-dock-action="theme"]').click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on', 'Toggling back to Light Mode must keep wallpaper active');
+  assert.equal(hostEl.getAttribute('data-theme'), 'light');
 
   // collectMods counts single-slot dark wallpaper optics cleanly without dual-slot drift
   win.__agPrismDockStore.setWallpaperState({ activeSlotKey: 'light', slots: { dark: { blurPx: 8 } } });
@@ -2671,18 +2655,36 @@ test('26. Phase 2 UI/UX closure: Ch22 Appearance controls, stale themeId fallbac
 });
 
 test('27. Dock Track 2 regressions: Appearance zoom/font/native bridge, AI clear-keys stale race, System hostLocalization gating, Shell/Trigger rollback & dirty rail guard', async () => {
-  // 1) Appearance: electronNative zoom controls sync percentage, uiFontSize writes patchConfig, native appearance button calls host-bridge-open-appearance
-  let zoomLevel = 0;
+  // 1) Appearance: electronNative zoom controls read webFrame zoomFactor, sync fire-and-forget IPC & resize events, uiFontSize writes patchConfig
+  let zoomFactor = 1;
   const zoomOps = [];
+  const winListeners = new Map();
+  const tabCleanups = [];
   const { doc: appDoc, sandbox: appWin } = loadDockScripts([
     'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-appearance.js',
   ], {
+    addEventListener: (ev, fn) => {
+      if (!winListeners.has(ev)) winListeners.set(ev, new Set());
+      winListeners.get(ev).add(fn);
+    },
+    removeEventListener: (ev, fn) => {
+      winListeners.get(ev)?.delete(fn);
+    },
     electronNative: {
-      getZoomLevel: async () => zoomLevel,
-      zoomIn: async () => { zoomLevel += 1; zoomOps.push('in'); },
-      zoomOut: async () => { zoomLevel -= 1; zoomOps.push('out'); },
-      resetZoom: async () => { zoomLevel = 0; zoomOps.push('reset'); },
+      getZoomLevel: () => zoomFactor,
+      zoomIn: () => {
+        zoomOps.push('in');
+        setTimeout(() => { zoomFactor = Math.pow(1.2, Math.round(Math.log(zoomFactor) / Math.log(1.2) * 2) / 2 + 0.5); }, 10);
+      },
+      zoomOut: () => {
+        zoomOps.push('out');
+        setTimeout(() => { zoomFactor = Math.pow(1.2, Math.round(Math.log(zoomFactor) / Math.log(1.2) * 2) / 2 - 0.5); }, 10);
+      },
+      resetZoom: () => {
+        zoomOps.push('reset');
+        setTimeout(() => { zoomFactor = 1; }, 10);
+      },
     },
   });
   const appBridges = appWin.__agPrismDockBridges;
@@ -2694,6 +2696,7 @@ test('27. Dock Track 2 regressions: Appearance zoom/font/native bridge, AI clear
     doc: appDoc, win: appWin, lang: 'zh-CN', uiKit: appWin.__agPrismDockUiKit, bridges: appBridges,
     store: appWin.__agPrismDockStore, el: appBridges.createEl(appDoc), t: appBridges.createTranslator(appState),
     state: appState, toast: () => {}, showHumanError: () => {},
+    onTabCleanup: (fn) => tabCleanups.push(fn),
     patchConfig: (p) => { appPatches.push(p); Object.assign(appState.config, p); return Promise.resolve({ ok: true }); },
     callDock: async (a, p) => { appDockCalls.push({ a, p }); return { ok: true }; },
   });
@@ -2704,22 +2707,33 @@ test('27. Dock Track 2 regressions: Appearance zoom/font/native bridge, AI clear
   const zoomIn = appHost.querySelector('[data-testid="prism-host-zoom-in"]');
   const zoomOut = appHost.querySelector('[data-testid="prism-host-zoom-out"]');
   assert.ok(zoomCtrl && zoomReset && zoomIn && zoomOut, 'Appearance must render hostZoom controls when electronNative exposes zoom APIs');
-  assert.equal(zoomReset.textContent, '100%');
+  assert.equal(zoomReset.textContent, '100%', 'zoomFactor=1 must display 100% (not 120%)');
+
+  const waitZoom = async (expected) => {
+    const deadline = Date.now() + 400;
+    while (zoomReset.textContent !== expected && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return zoomReset.textContent;
+  };
 
   zoomIn.click();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(zoomReset.textContent, '120%', 'zoomIn must sync zoom percentage to 120%');
+  assert.equal(await waitZoom('110%'), '110%', 'zoomIn (+0.5 step) must sync async fire-and-forget zoomFactor to 110%');
 
   zoomOut.click();
-  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(await waitZoom('100%'), '100%', 'zoomOut (-0.5 step from 110%) must sync zoom percentage to 100%');
   zoomOut.click();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(zoomReset.textContent, '83%', 'zoomOut must sync zoom percentage to 83%');
+  assert.equal(await waitZoom('91%'), '91%', 'zoomOut (-0.5 step from 100%) must sync zoom percentage to 91%');
+
+  zoomFactor = 1 / 1.2;
+  for (const fn of winListeners.get('resize') || []) fn();
+  assert.equal(zoomReset.textContent, '83%', 'External shortcut zoom (resize event) must sync zoom percentage immediately');
 
   zoomReset.click();
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(zoomReset.textContent, '100%', 'resetZoom must restore 100% display');
+  assert.equal(await waitZoom('100%'), '100%', 'resetZoom must restore 100% display');
   assert.deepEqual(zoomOps, ['in', 'out', 'out', 'reset']);
+  for (const fn of tabCleanups) fn();
+  assert.equal((winListeners.get('resize') || new Set()).size, 0, 'onTabCleanup must detach resize listener');
 
   appHost.querySelector('[data-testid="prism-dock-uiFontSize-14px"]').click();
   assert.equal(appPatches.some((p) => p.uiFontSize === '14px'), true, 'Switching uiFontSize must write to patchConfig');
@@ -3480,7 +3494,7 @@ test('28. Redteam P1-2..P1-6 frontend regressions: AI draft retention & autoFetc
     assert.equal(eaErrs.length, 2, 'P1-A: runHumanErrorAction must surface error on rejection');
     assert.equal(eaErrs[1].code, 'host_bridge_unavailable');
 
-    // 3) Ch9 settings-panel.js [data-ag-cs-open-dock] keeps dialog open when Dock not ready, closes when open() returns true
+    // 3) Wave 0b settings-panel.js [data-ag-prism-open-dock-btn="1"] invokes __agPrismDock.open or falls back to CustomEvent('ag-prism-open-dock')
     const prevWindow = globalThis.window;
     const prevDocument = globalThis.document;
     const prevCustomEvent = globalThis.CustomEvent;
@@ -3488,18 +3502,13 @@ test('28. Redteam P1-2..P1-6 frontend regressions: AI draft retention & autoFetc
     const prevGlobalDock = globalThis.__agPrismDock;
     try {
       delete globalThis.__agPrismDock;
-      const runOpenDockCase = (dockObj) => {
-        const { doc, dialog } = createSettingsMiniDom();
-        let dialogClosedCount = 0;
-        const closeBtn = doc.createElement('button');
-        closeBtn.setAttribute('aria-label', 'Close');
-        closeBtn.addEventListener('click', () => { dialogClosedCount += 1; });
-        dialog.appendChild(closeBtn);
-
+      const runOpenDockCase = async (dockObj) => {
+        const { doc } = createSettingsMiniDom();
+        const events = [];
         const mockWin = {
           document: doc,
-          CustomEvent: class MockCustomEvent { constructor(type) { this.type = type; } },
-          dispatchEvent() {},
+          CustomEvent: class MockCustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+          dispatchEvent(ev) { events.push({ type: ev?.type, detail: ev?.detail }); },
           ...(dockObj !== undefined ? { __agPrismDock: dockObj } : null),
         };
         globalThis.window = mockWin;
@@ -3507,41 +3516,27 @@ test('28. Redteam P1-2..P1-6 frontend regressions: AI draft retention & autoFetc
         globalThis.CustomEvent = mockWin.CustomEvent;
 
         settingsPanel.mountOrSyncSettingsSection({
-          version: '1.0.8',
-          lazyFold: false,
+          version: '1.0.9',
           getLang: () => 'zh-CN',
-          isZh: () => true,
-          uiText: (l) => i18nLocales.getUiStrings(l),
-          formatSettingsSummary: () => 'Obsidian',
-          getThoughtTranslateMode: () => 'off',
-          handledGroupClicks: new WeakSet(),
-          runGuardedMut: (fn) => fn(),
-          saveSetting() {},
-          saveSettingsBatch() {},
-          resolveSettingRowActiveValue: (k) => schema.DEFAULT_CONFIG[k],
+          document: doc,
         });
 
         const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-        assert.ok(sec, 'P1-6: settings section must mount');
-        const banner = sec.querySelector('[data-ag-cs-migrate="1"]');
-        assert.ok(banner, 'P1-6: migration banner must render');
-        banner.querySelector('[data-ag-cs-open-dock]').click();
-        return { dialogClosedCount, banner };
+        assert.ok(sec, 'P1-6: settings bridge section must mount');
+        const btn = sec.querySelector('[data-ag-prism-open-dock-btn="1"]');
+        assert.ok(btn, 'P1-6: bridge Open Dock button must render');
+        btn.click();
+        await new Promise((r) => setTimeout(r, 15));
+        return { sec, events };
       };
 
-      const noDockRes = runOpenDockCase(undefined);
-      assert.equal(noDockRes.dialogClosedCount, 0, 'P1-6: missing __agPrismDock must keep dialog open');
-      assert.equal(noDockRes.banner.getAttribute('data-ag-dock-not-ready'), '1');
-      assert.equal(noDockRes.banner.textContent.includes('Alt+Shift+P'), true);
+      const noDockRes = await runOpenDockCase(undefined);
+      assert.deepEqual(noDockRes.events, [{ type: 'ag-prism-open-dock', detail: { tab: 'appearance' } }], 'P1-6: missing __agPrismDock must fall back to ag-prism-open-dock CustomEvent');
 
-      const falseOpenRes = runOpenDockCase({ open() { return false; } });
-      assert.equal(falseOpenRes.dialogClosedCount, 0, 'P1-6: __agPrismDock.open() returning false must keep dialog open');
-      assert.equal(falseOpenRes.banner.getAttribute('data-ag-dock-not-ready'), '1');
-      assert.equal(falseOpenRes.banner.textContent.includes('Alt+Shift+P'), true);
-
-      const trueOpenRes = runOpenDockCase({ open() { return true; } });
-      assert.equal(trueOpenRes.dialogClosedCount, 1, 'P1-6: __agPrismDock.open() returning true must close dialog');
-      assert.equal(trueOpenRes.banner.getAttribute('data-ag-dock-not-ready'), null);
+      let openedTab = null;
+      const openRes = await runOpenDockCase({ open(o) { openedTab = o?.tab; return true; } });
+      assert.equal(openedTab, 'appearance', 'P1-6: __agPrismDock.open must be invoked with appearance tab');
+      assert.equal(openRes.events.length, 0);
     } finally {
       globalThis.window = prevWindow;
       globalThis.document = prevDocument;
@@ -3920,6 +3915,7 @@ test('30. Wave A+B Track B wiring: 13 store defaults, Appearance fonts/customCss
   ctSel.value = '85';
   ctSel.dispatchEvent({ type: 'change' });
   assert.equal(state.config.compactThreshold, '85');
+  assert.equal(wsHost.querySelector('[data-prism-key="contextGuardMode"]'), null, 'contextGuardMode must be removed');
   assert.ok(wsHost.querySelector('[data-testid="prism-ws-contextGuard-hint"]'));
 
   const vtSw = wsHost.querySelector('[data-prism-key="sidePanelVerticalTabs"]').querySelector('[role="switch"]');
@@ -4037,6 +4033,21 @@ test('33. Track 5B regressions: P0-B1 system proxy dk action channel, P1-B5 tele
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(errors[errors.length - 1]?.code, 'invalid_proxy_url');
     assert.equal(ps.disabled, false);
+
+    // Blocker #1 regression: autoPromptCdpRelaunch Dock switch writes strict boolean (true/false), never 'on'/'off'
+    const { validateConfigEntry } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
+    const relaunchRow = host.querySelector('[data-prism-control="autoPromptCdpRelaunch"]');
+    const relaunchSw = relaunchRow?.querySelector('[role="switch"]');
+    assert.ok(relaunchSw, 'System General must render autoPromptCdpRelaunch switch');
+    assert.equal(relaunchSw.getAttribute('aria-checked'), 'true');
+    relaunchSw.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(state.config.autoPromptCdpRelaunch, false);
+    assert.equal(validateConfigEntry('autoPromptCdpRelaunch', state.config.autoPromptCdpRelaunch), true);
+    relaunchSw.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(state.config.autoPromptCdpRelaunch, true);
+    assert.equal(validateConfigEntry('autoPromptCdpRelaunch', state.config.autoPromptCdpRelaunch), true);
   }
 
   // B) P1-B5: Workspace telemetryCardOrder reorder, canonical '', reset dot, and __agPrismTelemetry.sync
@@ -4165,12 +4176,13 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
     }
   }
 
-  // B) Backend retains all 16 DOCK_CATALOG_MODULES while System Modules UI renders only the 3 primary rail modules + standalone packs across locales with zero raw camelCase IDs
+  // B) Backend retains all 17 DOCK_CATALOG_MODULES while System Modules UI renders the 3 primary rail modules + Beta suite card + standalone packs across locales with zero raw camelCase IDs
   {
-    assert.equal(DOCK_CATALOG_MODULES.length, 16);
+    assert.equal(DOCK_CATALOG_MODULES.length, 17);
+    assert.equal(DOCK_CATALOG_MODULES.includes('nativeSkin'), false, 'M6 nativeSkin must NOT enter Dock modules');
     const RAW_CAMEL_IDS = [
       'sidePanelVtabs', 'customAssets', 'visualAccents', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf',
-      'periodicModelPicker', 'effortSlider', 'sidebarStudio', 'projectPartitions', 'omniViewer',
+      'periodicModelPicker', 'effortSlider', 'sidebarStudio', 'projectPartitions', 'omniViewer', 'codexSuite',
     ];
     const { doc, sandbox } = loadDockScripts([
       'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
@@ -4182,6 +4194,7 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
     const catalogPayload = DOCK_CATALOG_MODULES.map((id) => ({
       id,
       enabled: true,
+      beta: id === 'codexSuite',
       group: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'standalone' : 'embedded',
       category: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'visual' : 'tools',
       impactLevel: 'light',
@@ -4207,19 +4220,37 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
       sysMod.renderModules(host, ctx);
       await new Promise((r) => setImmediate(r));
 
-      const cards = host.querySelectorAll('.dock-mod-card');
-      assert.equal(cards.length, 3, `Locale ${loc} System Modules must render strictly the 3 primary rail cards`);
-      assert.deepEqual(cards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+      const primarySec = host.querySelector('[data-dock-section="modules-standalone"]');
+      const primaryCards = primarySec.querySelectorAll('.dock-mod-card');
+      assert.equal(primaryCards.length, 3, `Locale ${loc} System Modules must render strictly the 3 primary rail cards`);
+      assert.deepEqual(primaryCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+      const mascotPrimaryCard = primaryCards.find((c) => c.getAttribute('data-module-id') === 'mascot');
+      assert.ok(
+        mascotPrimaryCard?.querySelectorAll('.micro-badge').some((b) => b.textContent === 'Beta' && b.classList.contains('is-warn')),
+        `${loc} mascot primary card must carry Beta micro-badge.is-warn`
+      );
+      const betaSec = host.querySelector('[data-dock-section="modules-beta"]');
+      const betaCards = betaSec ? betaSec.querySelectorAll('.dock-mod-card') : [];
+      assert.equal(betaCards.length, 1, `Locale ${loc} must render the Codex Experience Suite Beta card`);
+      assert.equal(betaCards[0].getAttribute('data-module-id'), 'codexSuite');
+      assert.ok(betaCards[0].querySelectorAll('.micro-badge').some((b) => b.textContent === 'Beta'), `${loc} codexSuite must show Beta badge`);
+      const tipBtn = betaCards[0].querySelector('.dock-help-tip');
+      assert.ok(tipBtn && String(tipBtn.getAttribute('data-tip') || '').length > 10, `${loc} codexSuite must carry ? tooltip copy`);
       assert.ok(
         host.querySelector('[data-dock-section="dlc-extras"]')?.querySelector('[data-dlc-id="periodic-keyboard-3d"]'),
         `Locale ${loc} must surface standalone 3D DLC pack`
       );
-      for (const card of cards) {
+      for (const card of [...primaryCards, ...betaCards]) {
         const modId = card.getAttribute('data-module-id');
         const nameText = String(card.querySelector('.module-name')?.textContent || '').trim();
         const descText = String(card.querySelector('.ctrl-desc')?.textContent || '').trim();
         assert.ok(nameText.length > 0, `${loc}/${modId} .module-name must be non-empty`);
         assert.ok(descText.length > 0, `${loc}/${modId} .ctrl-desc must be non-empty`);
+        if (modId === 'codexSuite') {
+          assert.equal(/\bCodex\b/i.test(nameText), false, `${loc}/codexSuite .module-name must not mention Codex (got "${nameText}")`);
+          if (loc === 'zh-CN') assert.equal(nameText, '交互与工作流增强');
+          if (loc === 'en') assert.equal(nameText, 'Interaction & Workflow Suite');
+        }
         for (const rawId of RAW_CAMEL_IDS) {
           assert.equal(nameText.includes(rawId), false, `${loc}/${modId} .module-name must never expose raw ID ${rawId} (got "${nameText}")`);
           assert.equal(descText.includes(rawId), false, `${loc}/${modId} .ctrl-desc must never expose raw ID ${rawId} (got "${descText}")`);
@@ -4404,8 +4435,12 @@ test('35. Primary-rail System Modules IA slimming, Appearance customAssets/visua
   dock.open({ tab: 'system', subtab: 'modules', skipHydrate: true });
   await new Promise((r) => setTimeout(r, 20));
 
-  const modCards = mainEl.querySelectorAll('.dock-mod-card');
-  assert.deepEqual(modCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+  const standaloneCards = mainEl.querySelector('[data-dock-section="modules-standalone"]').querySelectorAll('.dock-mod-card');
+  assert.deepEqual(standaloneCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+  const betaCard = mainEl.querySelector('[data-dock-section="modules-beta"]')?.querySelector('.dock-mod-card[data-module-id="codexSuite"]');
+  assert.ok(betaCard, 'System Modules must render codexSuite card under modules-beta');
+  assert.ok(betaCard.querySelector('.dock-help-tip')?.getAttribute('data-tip'), 'codexSuite card must expose ? tooltip');
+  assert.equal(mainEl.querySelector('.dock-mod-card[data-module-id="nativeSkin"]'), null, 'M6 nativeSkin must remain excluded');
   assert.ok(mainEl.textContent.includes('停用后将从右侧功能轨隐藏并停止加载'));
   assert.ok(mainEl.querySelector('[data-parent-dlc-tree="wallpaper"]')?.querySelector('[data-dlc-id="wallpaper-scene-engine"]'), 'wallpaper-scene-engine stays attached to wallpaper');
   assert.ok(mainEl.querySelector('[data-dock-section="dlc-extras"]')?.querySelector('[data-dlc-id="periodic-keyboard-3d"]'), '3D Periodic Keyboard appears in standalone expansion packs section');
@@ -4743,9 +4778,9 @@ test('Wallpaper tab preview card syncs real covers across builtin/local-image/lo
     assert.ok(thumb().style.backgroundImage.includes('#3c4d73'), 'syncWp builtin switch must show exact builtin gradient');
     assert.equal(thumb().querySelector('img'), null);
 
-    // Darkroom --dock-solid alignment check in dock-tokens.css
+    // Neutral darkroom --dock-solid alignment check in dock-tokens.css
     const tokCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-tokens.css'), 'utf8');
-    assert.match(tokCss, /\.prism-dock\[data-active-tab="wallpaper"\]\s*\{[^}]*--dock-solid:\s*oklch\(0\.146 0\.006 260\);/, 'Wallpaper tab must align --dock-solid with darkroom --dock-bg');
+    assert.match(tokCss, /\.prism-dock\[data-active-tab="wallpaper"\]\s*\{[^}]*--dock-solid:\s*#111216;/, 'Wallpaper tab must align --dock-solid with neutral darkroom --dock-bg');
   } finally {
     dock.destroy();
   }
@@ -5110,4 +5145,592 @@ test('Issue #373: Appearance exposes palette="host" in light mode while preservi
   state.config.themeOverride = 'dark';
   const darkSearch = appMod.getSearchItems(makeCtx());
   assert.equal(darkSearch.some((item) => item.id === 'appearance:palette'), true);
+});
+
+test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle hints, and on-demand mutex banner (0 DOM when clean)', () => {
+  const { doc, sandbox } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
+    'dock-host-trigger.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
+    'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
+    'dock-shell.js',
+  ]);
+  const bridges = sandbox.__agPrismDockBridges;
+  const packs = sandbox.__agPrismDockI18n?.packs || {};
+  const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr']) {
+    assert.ok(String(packs[loc]?.tpSwitchHint || '').trim().length > 0, `tpSwitchHint missing for ${loc}`);
+    assert.ok(String(packs[loc]?.tpMutexWarn || '').trim().length > 0, `tpMutexWarn missing for ${loc}`);
+    if (['en', 'es', 'fr', 'de', 'tr', 'ko'].includes(loc)) {
+      assert.equal(CJK_RE.test(packs[loc].tpSwitchHint), false, `tpSwitchHint[${loc}] must have 0 Hanzi`);
+      assert.equal(CJK_RE.test(packs[loc].tpMutexWarn), false, `tpMutexWarn[${loc}] must have 0 Hanzi`);
+    }
+  }
+
+  // Trigger + Shell stamp data-agi18n-ignore="true"
+  const trigSrc = fs.readFileSync(path.join(DOCK_DIR, 'dock-host-trigger.js'), 'utf8');
+  const shellSrc = fs.readFileSync(path.join(DOCK_DIR, 'dock-shell.js'), 'utf8');
+  assert.ok(trigSrc.includes("'data-agi18n-ignore':'true'"), 'dock-host-trigger must stamp data-agi18n-ignore=true');
+  assert.ok(shellSrc.includes("'data-agi18n-ignore':'true'"), 'dock-shell must stamp data-agi18n-ignore=true');
+
+  const mkCtx = (lang = 'en', subtab = 'general') => {
+    const state = { lang, activeSubtab: subtab, config: { language: lang, mascot: 'crab' } };
+    return {
+      doc, win: sandbox, lang, state,
+      uiKit: sandbox.__agPrismDockUiKit, bridges, store: sandbox.__agPrismDockStore,
+      el: bridges.createEl(doc), t: bridges.createTranslator(state, { doc, win: sandbox }),
+      toast: () => {}, showHumanError: () => {}, refresh: () => {},
+      patchConfig: () => Promise.resolve({ ok: true }),
+      callDock: async () => ({ ok: true, modules: [], installed: [], packs: [] }),
+    };
+  };
+
+  // Workspace tab attaches tpSwitchHint on telemetryModule & omniModule
+  const wsHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.workspace.render(wsHost, mkCtx('en', 'telemetry'));
+  assert.ok(wsHost.querySelector('[data-prism-key="telemetryModule"]')?.textContent?.includes(packs.en.tpSwitchHint));
+  assert.ok(wsHost.querySelector('[data-prism-key="omniModule"]')?.textContent?.includes(packs.en.tpSwitchHint));
+
+  // Mascot tab attaches tpSwitchHint near mascot-disable
+  const masHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.mascot.render(masHost, mkCtx('en'));
+  assert.ok(masHost.querySelector('[data-prism-key="mascot-disable"]')?.textContent?.includes(packs.en.tpSwitchHint));
+
+  // System tab: clean state -> 0 banner DOM nodes; conflict -> renders 1 read-only banner with IDs; hostLocalization shows tpSwitchHint
+  sandbox.__agPrism = { getState: () => ({ thirdPartyDiagnostics: { ctx: [], i18n: [], omni: [], coexistB: [], mutex: [], heavyThemes: [] } }) };
+  const sysCleanHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.system.render(sysCleanHost, mkCtx('en', 'general'));
+  assert.equal(sysCleanHost.querySelector('[data-testid="prism-tp-mutex-banner"]'), null, 'Clean state must render 0 mutex banner DOM nodes');
+  assert.ok(sysCleanHost.querySelector('[data-prism-control="hostLocalization"]')?.textContent?.includes(packs.en.tpSwitchHint));
+
+  sandbox.__agPrism = { getState: () => ({ thirdPartyDiagnostics: { ctx: [], i18n: [], omni: [], coexistB: [], mutex: [{ id: 'agy-claude-style' }], heavyThemes: [{ id: 'chuanban' }] } }) };
+  const sysWarnHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.system.render(sysWarnHost, mkCtx('zh-CN', 'general'));
+  const banner = sysWarnHost.querySelector('[data-testid="prism-tp-mutex-banner"]');
+  assert.ok(banner, 'Mutex/heavyThemes conflict must render 1 read-only banner');
+  assert.ok(banner.textContent.includes('agy-claude-style') && banner.textContent.includes('chuanban'));
+});
+
+test('Beta badges: mascot keeps primary System card + mascot tab header & first group Beta badges, and Workspace context-guard displays Beta badge', async () => {
+  const { DOCK_CATALOG_MODULES } = await import('../src/daemon/module-lifecycle-service.mjs');
+  const { doc, sandbox: win } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
+    'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js',
+    'dock-wp-gallery.js', 'dock-tab-wallpaper.js', 'dock-we-props-parser.js', 'dock-we-props.js',
+    'dock-tab-workspace.js', 'dock-tab-mascot.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
+    'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
+    'dock-host-trigger.js', 'dock-shell.js',
+  ], {
+    navigator: { language: 'zh-CN' },
+    MutationObserver: class { observe() {} disconnect() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    __agPrismDockCall(raw) {
+      const req = JSON.parse(raw);
+      if (req.action === 'modules-catalog') {
+        win.__agPrismDockResolve?.(req.id, {
+          ok: true,
+          modules: DOCK_CATALOG_MODULES.map((id) => ({
+            id,
+            enabled: true,
+            beta: id === 'codexSuite',
+            group: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'standalone' : 'embedded',
+            category: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'visual' : 'tools',
+            impactLevel: 'light',
+            tags: [],
+            attachedDlcs: [],
+          })),
+        });
+      } else if (req.action === 'dlc-state') {
+        win.__agPrismDockResolve?.(req.id, { ok: true, installed: [], packs: [] });
+      } else {
+        win.__agPrismDockResolve?.(req.id, { ok: true });
+      }
+    },
+  });
+
+  const dock = win.__agPrismDock;
+  try {
+    dock.sync({ language: 'zh-CN', hiddenDockTabs: '', mascot: 'crab' });
+    const hostEl = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+    const rootEl = hostEl.shadowRoot || hostEl;
+    const mainEl = rootEl.querySelector('.dock-main');
+
+    // 1) System -> Modules: mascot remains in primary card zone with Beta badge; codexSuite sits in Beta zone
+    dock.open({ tab: 'system', subtab: 'modules', skipHydrate: true });
+    await new Promise((r) => setTimeout(r, 20));
+    const primarySec = mainEl.querySelector('[data-dock-section="modules-standalone"]');
+    const mascotCard = primarySec?.querySelector('.dock-mod-card[data-module-id="mascot"]');
+    assert.ok(mascotCard, 'mascot must remain in modules-standalone primary card section');
+    const mascotCardBeta = mascotCard.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
+    assert.ok(mascotCardBeta && mascotCardBeta.classList.contains('is-warn'), 'mascot System card must carry micro-badge.is-warn Beta badge');
+    assert.equal(mainEl.querySelector('[data-dock-section="modules-beta"]')?.querySelector('.dock-mod-card[data-module-id="mascot"]'), null);
+
+    // 2) Mascot tab: top bar [data-dock-tab-beta="mascot"] and first group head both display Beta badge
+    dock.switchTab('mascot');
+    const topBeta = rootEl.querySelector('[data-dock-tab-beta="mascot"]');
+    assert.ok(topBeta, 'dock header must mount [data-dock-tab-beta="mascot"]');
+    assert.equal(topBeta.textContent, 'Beta');
+    assert.equal(topBeta.classList.contains('micro-badge'), true);
+    assert.equal(topBeta.classList.contains('is-warn'), true);
+    assert.equal(topBeta.hidden, false, 'mascot tab top Beta badge must be visible when activeTab=mascot');
+    assert.equal(topBeta.hasAttribute('hidden'), false);
+
+    const firstMascotGroup = mainEl.querySelector('[data-dock-section="mascot-squad"]');
+    const groupBeta = firstMascotGroup?.querySelector('.group-head')?.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
+    assert.ok(groupBeta && groupBeta.classList.contains('is-warn'), 'mascot first group head must carry micro-badge.is-warn Beta badge');
+
+    // 3) Workspace tab: mascot header Beta hides, and context-guard card title displays Beta badge
+    dock.switchTab('workspace', 'telemetry');
+    assert.equal(topBeta.hidden, true, 'mascot tab top Beta badge must hide on non-mascot tabs');
+    assert.equal(topBeta.hasAttribute('hidden'), true);
+
+    const cgCard = mainEl.querySelector('[data-dock-section="context-guard"]');
+    assert.ok(cgCard, 'Workspace telemetry subtab must render context-guard card');
+    assert.ok(cgCard.querySelector('.prism-card-title'), 'context-guard card must still render .prism-card-title');
+    assert.ok(cgCard.querySelector('.module-name-row'), 'context-guard card header must wrap title in .module-name-row');
+    const cgBeta = cgCard.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
+    assert.ok(cgBeta && cgBeta.classList.contains('is-warn'), 'context-guard card title must carry micro-badge.is-warn Beta badge');
+  } finally {
+    dock.destroy();
+  }
+});
+
+test('dock-shell preserves open <details> folds across in-place patchConfig rerenders', () => {
+  const { doc, sandbox } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-host-trigger.js',
+    'dock-tab-appearance.js', 'dock-shell.js',
+  ]);
+  const shell = sandbox.__agPrismDock;
+  try {
+    shell.open({ tab: 'appearance' });
+    const hostEl = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+    const sr = hostEl?.shadowRoot || hostEl;
+    const advBefore = sr?.querySelector('[data-testid="prism-dock-appearance-advanced"]');
+    assert.ok(advBefore, 'advanced <details> fold must render');
+    advBefore.open = true;
+    advBefore.setAttribute('open', '');
+    sr.querySelector('[data-testid="prism-dock-codeLigatures-switch"]').click();
+    const advAfter = sr.querySelector('[data-testid="prism-dock-appearance-advanced"]');
+    assert.ok(advAfter && advAfter !== advBefore, 'patchConfig must rebuild appearance DOM');
+    assert.equal(Boolean(advAfter.open || advAfter.hasAttribute('open')), true);
+  } finally {
+    shell.destroy();
+  }
+});
+
+test('Slice 3 A3 + A6 frontend: initial get-state race guard protects active tab & motion-off banner patches motionLevel', async () => {
+  // 1) A3: switching activeTab away while initial get-state is in flight must NOT wipe the new tab's DOM
+  const { doc, sandbox } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-ui-kit.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery.js', 'dock-tab-wallpaper.js',
+  ]);
+  const bridges = sandbox.__agPrismDockBridges;
+  const store = sandbox.__agPrismDockStore;
+  let resolveState = null;
+  let refreshCount = 0;
+  const state = { activeTab: 'wallpaper', activeSubtab: 'gallery', open: true, config: { language: 'zh-CN' }, resolvedTheme: 'dark' };
+  const ctx = {
+    doc,
+    win: sandbox,
+    lang: 'zh-CN',
+    store,
+    el: bridges.createEl(doc),
+    t: bridges.createTranslator(state, { doc, win: sandbox }),
+    state,
+    callWallpaper: (action) => {
+      if (action === 'get-state') return new Promise((r) => { resolveState = r; });
+      return Promise.resolve({ ok: true });
+    },
+    refresh: () => { refreshCount += 1; },
+    toast: () => {},
+  };
+
+  const mainBox = doc.createElement('div');
+  sandbox.__agPrismDockModules.wallpaper.render(mainBox, ctx);
+  assert.equal(typeof resolveState, 'function', 'initial render must issue get-state');
+
+  // User switches to appearance tab while get-state is still pending; appearance paints into mainBox
+  state.activeTab = 'appearance';
+  const appMarker = doc.createElement('div');
+  appMarker.setAttribute('data-testid', 'appearance-tab-sentinel');
+  mainBox.replaceChildren(appMarker);
+
+  resolveState({
+    ok: true,
+    serverRunning: true,
+    config: { enabled: false, slots: { dark: {}, light: {} }, library: { recent: [], favorites: [] } },
+    steam: { authorized: false, scanned: false, items: [] },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.ok(mainBox.querySelector('[data-testid="appearance-tab-sentinel"]'), 'A3: delayed get-state must NOT wipe another active tab DOM');
+  assert.equal(mainBox.querySelector('[data-testid="prism-wp-sticky"]'), null, 'A3: wallpaper DOM must not redraw onto appearance tab');
+  assert.equal(refreshCount, 0);
+
+  // 2) A6: motionLevel='off' banner distinguishes motion-off from OS reduced-motion and patches motionLevel='standard'
+  const env2 = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-ui-kit.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery.js', 'dock-tab-wallpaper.js',
+  ]);
+  const patches = [];
+  let syncCalls = 0;
+  env2.doc.documentElement.setAttribute('data-ag-cs-motion', 'off');
+  env2.sandbox.__agPrismWallpaper = {
+    getState: () => ({ enabled: true, pausedByMotionOff: true, pausedBySystemReducedMotion: false, pausedByReducedMotion: true, ignoreReducedMotion: false }),
+    syncVideoPlayback: () => { syncCalls += 1; },
+  };
+  const st2 = {
+    activeTab: 'wallpaper',
+    activeSubtab: 'gallery',
+    open: true,
+    config: { language: 'en', motionLevel: 'off', ignoreReducedMotion: false },
+    resolvedTheme: 'dark',
+    wallpaper: { config: { enabled: true, slots: { dark: {}, light: {} }, library: { recent: [], favorites: [] } } },
+  };
+  const ctx2 = {
+    doc: env2.doc,
+    win: env2.sandbox,
+    lang: 'en',
+    store: env2.sandbox.__agPrismDockStore,
+    el: env2.sandbox.__agPrismDockBridges.createEl(env2.doc),
+    t: env2.sandbox.__agPrismDockBridges.createTranslator(st2, { doc: env2.doc, win: env2.sandbox }),
+    state: st2,
+    callWallpaper: async () => ({ ok: true }),
+    patchConfig: async (p) => { patches.push(p); },
+    refresh: () => {},
+    toast: () => {},
+  };
+  const host2 = env2.doc.createElement('div');
+  env2.sandbox.__agPrismDockModules.wallpaper.render(host2, ctx2);
+  const banner = host2.querySelector('[data-testid="prism-wp-rm-banner"]');
+  assert.ok(banner, 'A6: motion-off must render pause banner');
+  assert.equal(banner.getAttribute('data-pause-reason'), 'motion-off');
+  host2.querySelector('[data-testid="prism-wp-rm-resume"]')?.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual({ ...patches[0] }, { motionLevel: 'standard' }, 'A6: motion-off resume must patch motionLevel=standard');
+  assert.equal(env2.doc.documentElement.getAttribute('data-ag-cs-motion'), 'standard');
+  assert.equal(syncCalls, 1);
+
+  // A6: both OS RM and motion-off active -> patches both
+  env2.doc.documentElement.setAttribute('data-ag-cs-motion', 'off');
+  env2.sandbox.__agPrismWallpaper.getState = () => ({
+    enabled: true, pausedByMotionOff: true, pausedBySystemReducedMotion: true, pausedByReducedMotion: true, ignoreReducedMotion: false,
+  });
+  st2.config.motionLevel = 'off';
+  env2.sandbox.__agPrismDockModules.wallpaper.render(host2, ctx2);
+  assert.equal(host2.querySelector('[data-testid="prism-wp-rm-banner"]')?.getAttribute('data-pause-reason'), 'both');
+  host2.querySelector('[data-testid="prism-wp-rm-resume"]')?.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual({ ...patches[1] }, { ignoreReducedMotion: true, motionLevel: 'standard' });
+});
+
+test('Slice 3 A4 frontend: dock-we-props & dock-wp-gallery respect readyToRender===false and pass { force: true } on recheck', async () => {
+  // 1) dock-we-props: weFound=true & ffmpegFound=true & readyToRender=false -> NOT ready, recheck passes { force: true }
+  const { doc, sandbox } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-ui-kit.js', 'dock-we-props.js',
+  ]);
+  const calls = [];
+  let envCalls = 0;
+  const st = { config: { language: 'en' }, resolvedTheme: 'dark' };
+  const ctx = {
+    doc,
+    win: sandbox,
+    lang: 'en',
+    store: sandbox.__agPrismDockStore,
+    el: sandbox.__agPrismDockBridges.createEl(doc),
+    t: sandbox.__agPrismDockBridges.createTranslator(st, { doc, win: sandbox }),
+    state: st,
+    callWallpaper: async (action, payload) => {
+      calls.push({ action, payload });
+      if (action === 'we-scene-env') {
+        envCalls += 1;
+        return envCalls === 1
+          ? { ok: true, supported: true, platform: 'win32', weFound: true, ffmpegFound: true, readyToRender: false, preferredEncoder: null, encoders: { h264_nvenc: false, libx264: false }, captureModes: { gdigrab: false } }
+          : { ok: true, supported: true, platform: 'win32', weFound: true, ffmpegFound: true, readyToRender: true, preferredEncoder: 'libx264' };
+      }
+      if (action === 'we-scene-props-get') {
+        return { ok: true, schema: [], values: {}, defaults: {}, cached: false };
+      }
+      return { ok: true };
+    },
+    toast: () => {},
+  };
+  const slot = doc.createElement('div');
+  sandbox.__agPrismDockWeProps.renderWePropsPanel(slot, ctx, {
+    steamItem: { id: '2860663011', title: 'Test Scene', type: 'scene' },
+    slotKey: 'dark',
+    callWp: (a, p) => ctx.callWallpaper(a, p),
+  });
+  await new Promise((r) => setTimeout(r, 20));
+
+  const badge = slot.querySelector('[data-testid="prism-we-env-badge"]');
+  const guide = slot.querySelector('[data-testid="prism-we-env-guide"]');
+  assert.ok(badge && badge.classList.contains('is-warn'), 'A4: readyToRender=false must render warning badge even when weFound & ffmpegFound are true');
+  assert.equal(guide.hidden, false, 'A4: capability-gap guide must be visible');
+  assert.ok(guide.textContent.includes('H.264') && guide.textContent.includes('gdigrab'), 'A4: guide must call out missing encoder/gdigrab');
+
+  slot.querySelector('[data-testid="prism-we-recheck-env"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const recheckCall = calls.filter((c) => c.action === 'we-scene-env')[1];
+  assert.equal(recheckCall?.payload?.force, true, 'A4: dock-we-props recheck must send { force: true }');
+  assert.equal(badge.classList.contains('is-ok'), true, 'A4: forced recheck returning readyToRender=true updates badge to ok');
+
+  // 2) dock-wp-gallery: recheck passes { force: true } and refuses false-ready when readyToRender===false
+  const envG = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-ui-kit.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery.js', 'dock-tab-wallpaper.js',
+  ]);
+  const gCalls = [];
+  const gToasts = [];
+  const gSt = {
+    activeTab: 'wallpaper',
+    activeSubtab: 'gallery',
+    open: true,
+    config: { language: 'en' },
+    resolvedTheme: 'dark',
+    wallpaper: {
+      config: { enabled: false, slots: { dark: {}, light: {} }, library: { recent: [], favorites: [] } },
+      steam: { authorized: true, authorizedRoot: 'D:/Steam/431960', scanned: true, items: [{ id: '2860663011', title: 'Scene A', type: 'scene', hasPreview: true }] },
+    },
+  };
+  const gCtx = {
+    doc: envG.doc,
+    win: envG.sandbox,
+    lang: 'en',
+    store: envG.sandbox.__agPrismDockStore,
+    el: envG.sandbox.__agPrismDockBridges.createEl(envG.doc),
+    t: envG.sandbox.__agPrismDockBridges.createTranslator(gSt, { doc: envG.doc, win: envG.sandbox }),
+    state: gSt,
+    callDock: async (action) => (action === 'dlc-state' ? { ok: true, packs: [{ id: 'wallpaper-scene-engine', installed: true }] } : { ok: true }),
+    callWallpaper: async (action, payload) => {
+      gCalls.push({ action, payload });
+      if (action === 'select-steam') return { ok: false, code: 'ffmpeg_not_found', missingDependency: 'ffmpeg', platform: 'win32' };
+      if (action === 'we-scene-env') return { ok: true, weFound: true, ffmpegFound: true, readyToRender: false, platform: 'win32' };
+      return { ok: true };
+    },
+    refresh: () => {},
+    toast: (m, lv) => gToasts.push({ m, lv }),
+  };
+  const gHost = envG.doc.createElement('div');
+  envG.sandbox.__agPrismDockModules.wallpaper.render(gHost, gCtx);
+  await new Promise((r) => setTimeout(r, 20));
+  gHost.querySelector('[data-testid="prism-wp-steam-item-2860663011"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const depCard = gHost.querySelector('[data-testid="prism-wp-dep-error"]');
+  assert.ok(depCard, 'gallery dep error card must mount on missing ffmpeg');
+  gHost.querySelector('[data-testid="prism-wp-dep-recheck"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const gRecheck = gCalls.find((c) => c.action === 'we-scene-env');
+  assert.equal(gRecheck?.payload?.force, true, 'A4: dock-wp-gallery recheck must send { force: true }');
+  assert.equal(gToasts.some((x) => x.lv === 'ok'), false, 'A4: readyToRender=false must NOT toast ready');
+  const nextDepCard = gHost.querySelector('[data-testid="prism-wp-dep-error"]');
+  assert.ok(nextDepCard && nextDepCard.getAttribute('data-error-code') === 'render_env_not_ready', 'A4: gallery must keep capability-gap error card when readyToRender=false');
+});
+
+test('Slice 3 A5: unobs(rt) cancels in-flight gallery thumbs, clears src, and releases MAX_T=4 slots for queued items', async () => {
+  const { doc, sandbox } = loadDockScripts(['dock-bridges.js', 'dock-wp-gallery-filter.js']);
+  const filterApi = sandbox.__agPrismDockWpGalleryFilter;
+  assert.ok(filterApi && typeof filterApi.attachThumb === 'function' && typeof filterApi.unobs === 'function');
+  const mk = (c, tag, attrs = {}) => sandbox.__agPrismDockBridges.createEl(doc)(tag, attrs);
+  const br = { mk };
+  const c = { doc, win: sandbox };
+
+  const rootA = doc.createElement('div');
+  const rootB = doc.createElement('div');
+  const makeCard = (parent, id, url) => {
+    const card = doc.createElement('div');
+    card.setAttribute('data-wp-id', id);
+    const thumbHost = doc.createElement('div');
+    card.appendChild(thumbHost);
+    parent.appendChild(card);
+    filterApi.attachThumb(c, br, thumbHost, url, card);
+    return { card, img: thumbHost.querySelector('img'), url };
+  };
+
+  try {
+    const aCards = [1, 2, 3, 4].map((i) => makeCard(rootA, `a-${i}`, `http://127.0.0.1:4555/t/${i}.jpg`));
+    const bCard = makeCard(rootB, 'b-5', 'http://127.0.0.1:4555/t/5.jpg');
+    await new Promise((r) => setTimeout(r, 15));
+
+    for (const item of aCards) assert.equal(item.img.src, item.url, 'first 4 thumbs saturate MAX_T=4');
+    assert.equal(bCard.img.src || '', '', '5th thumb waits while MAX_T=4 slots are full');
+
+    // Cancelling rootA releases all 4 in-flight slots, clears src, and pumps bCard immediately
+    filterApi.unobs(rootA);
+    for (const item of aCards) assert.equal(item.img.getAttribute('src'), null, 'A5: cancelled in-flight img must remove src');
+    assert.equal(bCard.img.src, bCard.url, 'A5: releasing cancelled slots must immediately pump 5th queued thumb');
+  } finally {
+    filterApi.rstPl();
+  }
+});
+
+test('Slice 3 A0 Dock default: workspace telemetryPassiveQuotaOnly defaults to false when unset', () => {
+  const { doc, sandbox } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-bridges.js', 'dock-store.js',
+    'dock-ui-kit.js', 'dock-tab-workspace.js',
+  ]);
+  const state = { activeTab: 'workspace', activeSubtab: 'telemetry', config: { language: 'en' }, resolvedTheme: 'dark' };
+  const ctx = {
+    doc,
+    win: sandbox,
+    lang: 'en',
+    store: sandbox.__agPrismDockStore,
+    el: sandbox.__agPrismDockBridges.createEl(doc),
+    t: sandbox.__agPrismDockBridges.createTranslator(state, { doc, win: sandbox }),
+    state,
+    patchConfig: () => {},
+  };
+  const host = doc.createElement('div');
+  sandbox.__agPrismDockModules.workspace.render(host, ctx);
+  const sw = host.querySelector('[data-testid="prism-dock-telemetryPassiveQuotaOnly-switch"]');
+  assert.ok(sw, 'telemetryPassiveQuotaOnly switch must render in workspace telemetry subtab');
+  assert.equal(sw.getAttribute('aria-checked'), 'false', 'A0 Dock default: telemetryPassiveQuotaOnly must default to false');
+});
+
+test('Slice 3 P4 + B3: dock-specimen avoids sync write-then-read thrash on drawers & dock-tokens/dock-shell use neutral focus/sheen defaults', () => {
+  // 1) P4: dock-specimen drawer expand defers read to rAF; close reads before write; dispose cancels pending rAF
+  const rafQueue = [];
+  const cancelledRafs = [];
+  let nextRafId = 1;
+  const events = [];
+  const { doc, sandbox } = loadDockScripts(['dock-specimen.js'], {
+    requestAnimationFrame(cb) {
+      const id = nextRafId++;
+      rafQueue.push({ id, cb, cancelled: false });
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      cancelledRafs.push(id);
+      const item = rafQueue.find((r) => r.id === id);
+      if (item) item.cancelled = true;
+    },
+    getComputedStyle() {
+      events.push('read:style');
+      return { paddingTop: '8px', paddingBottom: '8px', marginBottom: '0px' };
+    },
+  });
+
+  const dock = doc.createElement('div');
+  dock.setAttribute('data-motion', 'standard');
+  const main = doc.createElement('div');
+  const det = doc.createElement('details');
+  det.classList.add('swiss-drawer');
+  det.open = false;
+  const sum = doc.createElement('summary');
+  sum.classList.add('prism-fold-summary');
+  sum.closest = (sel) => (String(sel).includes('prism-fold-summary') ? sum : null);
+  const body = doc.createElement('div');
+  body.classList.add('prism-fold-body');
+  Object.defineProperty(body, 'offsetHeight', {
+    get() { events.push('read:height'); return 120; },
+  });
+  let animCount = 0;
+  body.animate = () => {
+    animCount += 1;
+    events.push('write:animate');
+    return { cancel() {}, onfinish: null, oncancel: null };
+  };
+  const origSetAttr = det.setAttribute.bind(det);
+  det.setAttribute = (k, v) => { if (k === 'open') events.push('write:open'); return origSetAttr(k, v); };
+  const origClassAdd = det.classList.add.bind(det.classList);
+  det.classList.add = (...cs) => { if (cs.includes('is-closing')) events.push('write:closing'); return origClassAdd(...cs); };
+
+  det.appendChild(sum);
+  det.appendChild(body);
+  main.appendChild(det);
+  dock.appendChild(main);
+  doc.body.appendChild(dock);
+
+  const motion = sandbox.__agPrismDockSpecimen.bindDockMotion({ dock, main, doc, win: sandbox });
+  try {
+    // Open click: must set open WITHOUT synchronous layout read inside click handler
+    dock.dispatchEvent({ type: 'click', target: sum, preventDefault() {} });
+    assert.equal(det.open, true);
+    assert.equal(events.filter((e) => e.startsWith('read:')).length, 0, 'P4: opening drawer must NOT force sync layout read during click');
+    assert.equal(rafQueue.length, 1, 'P4: opening drawer must schedule rAF for read + animate');
+
+    // Run rAF -> reads layout & animates cleanly
+    rafQueue[0].cb();
+    assert.equal(animCount, 1);
+
+    // Close click: must read layout BEFORE writing is-closing / overflow
+    events.length = 0;
+    dock.dispatchEvent({ type: 'click', target: sum, preventDefault() {} });
+    const firstWriteIdx = events.indexOf('write:closing');
+    const lastReadIdx = Math.max(events.lastIndexOf('read:style'), events.lastIndexOf('read:height'));
+    assert.ok(lastReadIdx >= 0 && firstWriteIdx > lastReadIdx, `P4: closing drawer must read before write (order: ${events.join(',')})`);
+
+    // Dispose cancels any pending drawer rAF
+    det.open = false;
+    dock.dispatchEvent({ type: 'click', target: sum, preventDefault() {} });
+    assert.equal(rafQueue.length, 2);
+  } finally {
+    motion.dispose();
+  }
+  assert.ok(cancelledRafs.includes(2), 'P4: dispose() must cancel pending drawer rAF');
+
+  // 2) B3: dock-tokens.css neutral --prism-top-sheen defaults + explicit accents preserved; dock-shell.js 0 #669DF6
+  const tokensCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-tokens.css'), 'utf8');
+  const shellJs = fs.readFileSync(path.join(DOCK_DIR, 'dock-shell.js'), 'utf8');
+  const hostBlock = tokensCss.match(/:host\s*\{([^}]*)\}/)?.[1] || '';
+  const lightBlock = tokensCss.match(/:host\(\[data-theme="light"\]\)\s*\{([^}]*)\}/)?.[1] || '';
+  const hostSheen = hostBlock.match(/--prism-top-sheen:\s*([^;]+);/)?.[1] || '';
+  const lightSheen = lightBlock.match(/--prism-top-sheen:\s*([^;]+);/)?.[1] || '';
+  assert.ok(hostSheen.includes('var(--ag-prism-accent,'), 'B3: dark :host --prism-top-sheen must use neutral/host --ag-prism-accent fallback');
+  assert.ok(lightSheen.includes('var(--ag-prism-accent,'), 'B3: light :host --prism-top-sheen must use neutral/host --ag-prism-accent fallback');
+  assert.equal(/#60a5fa|#a78bfa|#38bdf8/i.test(hostSheen + lightSheen), false, 'B3: default --prism-top-sheen must drop un-themed blue-purple gradient');
+  for (const acc of ['cobalt', 'iris', 'amber', 'mono']) {
+    assert.ok(tokensCss.includes(`[data-accent="${acc}"]`), `B3: explicit [data-accent="${acc}"] override must remain intact`);
+  }
+  assert.equal(shellJs.includes('#669DF6'), false, 'B3: dock-shell.js must remove hardcoded #669DF6 focus fallback');
+  assert.ok(shellJs.includes('var(--accent,var(--ag-prism-accent,currentColor))'), 'B3: dock-shell.js must use neutral/host focus token');
+});
+
+test('Issue #429: Dock System tab enables hostLocalization control for zh-TW (explicit and auto+zh-HK/zh-Hant)', () => {
+  for (const caseSpec of [
+    { cfgLang: 'zh-TW', navLang: 'en-US', withBridges: true },
+    { cfgLang: 'auto', navLang: 'zh-HK', withBridges: true },
+    { cfgLang: 'zh-TW', navLang: 'en-US', withBridges: false },
+    { cfgLang: 'auto', navLang: 'zh-Hant-TW', withBridges: false },
+  ]) {
+    const { doc } = createSettingsMiniDom();
+    const sandbox = {
+      document: doc,
+      console,
+      setTimeout,
+      clearTimeout,
+      navigator: { language: caseSpec.navLang, languages: [caseSpec.navLang] },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    const ctxVm = vm.createContext(sandbox);
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v3-cjk.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+      vm.runInContext(fs.readFileSync(path.join(DOCK_DIR, f), 'utf8'), ctxVm);
+    }
+    const host = doc.createElement('div');
+    const st = { lang: 'zh-TW', activeSubtab: 'general', config: { language: caseSpec.cfgLang, hostLocalization: 'auto' } };
+    const b = sandbox.__agPrismDockBridges;
+    sandbox.__agPrismDockModules.system.render(host, {
+      doc,
+      win: sandbox,
+      lang: 'zh-TW',
+      uiKit: sandbox.__agPrismDockUiKit,
+      bridges: caseSpec.withBridges ? b : { ...b, normalizeLang: undefined },
+      store: sandbox.__agPrismDockStore,
+      el: b.createEl(doc),
+      t: b.createTranslator(st, { doc, win: sandbox }),
+      state: st,
+      toast: () => {},
+      showHumanError: () => {},
+      patchConfig: async (p) => { Object.assign(st.config, p); return { ok: true }; },
+      callDock: async () => ({ ok: true, snapshots: [] }),
+      callRepo: async () => ({ ok: true }),
+    });
+    const hlSeg = host.querySelector('[data-dock-setting="hostLocalization"]');
+    assert.ok(hlSeg, 'hostLocalization segment must render');
+    assert.notEqual(hlSeg.getAttribute('aria-disabled'), 'true', `hostLocalization must be enabled for ${JSON.stringify(caseSpec)}`);
+  }
 });

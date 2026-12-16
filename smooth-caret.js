@@ -459,7 +459,7 @@
           if (!bPend) return;
           bPend = false;
           if (isDead()) { teardown(); return; }
-          const [t, r, s] = drain(), snap = measureSnapshot(r, s);
+          const _dr = drain(), t = _dr[0], r = _dr[1], s = _dr[2], snap = measureSnapshot(r, s);
           if (snap?.length) bus.mutate('smooth-caret', () => applyMutations(snap, t));
         });
         return;

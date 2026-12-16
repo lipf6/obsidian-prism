@@ -12,7 +12,8 @@ import {
   sanitizeWindowTitle,
 } from './wallpaper-we-bridge.mjs';
 import { getDefaultDlcBaseDir, verifyDlcPackage } from './dlc-manager-service.mjs';
-import { DLC_PARADIGM_REGISTRY } from '../dlc/dlc-paradigm.mjs';
+import { WGC_BRIDGE_REL } from '../config/dlc-trust-roots.cjs';
+import { DLC_PARADIGM_REGISTRY, verifyManifestEd25519Signature } from '../dlc/dlc-paradigm.mjs';
 import { assertNoSymlink } from '../security/net-guard.mjs';
 import { buildWindowMutedProps, clampInt } from './wgc-scene-sizing.mjs';
 import { connectLoopbackWebSocket, sendWsMessage } from './wallpaper-wgc-ws.mjs';
@@ -76,6 +77,7 @@ export function verifyTrustedBridgeExeTransport(wgcExe, { shouldVerifyBinary, re
       pluginDir: opts.pluginDir,
       legacyDlcDir: opts.legacyDlcDir,
       trustedEngineReleases: opts.trustedEngineReleases,
+      trustedEd25519Pubkeys: opts.trustedEd25519Pubkeys,
       platform: opts.platform,
       arch: opts.arch,
     });
@@ -89,9 +91,13 @@ export function verifyTrustedBridgeExeTransport(wgcExe, { shouldVerifyBinary, re
     const packPrefix = packCmp.endsWith(path.sep) ? packCmp : `${packCmp}${path.sep}`;
     if (exeCmp === packCmp || !exeCmp.startsWith(packPrefix)) return { ok: false, supportsControlToken: false };
     const exeHash = crypto.createHash('sha256').update(fs.readFileSync(fs.realpathSync(wgcExe))).digest('hex').toLowerCase();
-    const trustedList = opts.trustedEngineReleases?.['wallpaper-scene-engine']?.files?.['bin/obsidian-prism-wgc-bridge.exe']
-      || DLC_PARADIGM_REGISTRY['engine-dlc']?.officialTrustedBinaries?.['wallpaper-scene-engine']?.files?.['bin/obsidian-prism-wgc-bridge.exe'];
-    const ok = Array.isArray(trustedList) && trustedList.some((h) => String(h || '').toLowerCase() === exeHash);
+    const trustedList = opts.trustedEngineReleases?.['wallpaper-scene-engine']?.files?.[WGC_BRIDGE_REL]
+      || DLC_PARADIGM_REGISTRY['engine-dlc']?.officialTrustedBinaries?.['wallpaper-scene-engine']?.files?.[WGC_BRIDGE_REL];
+    const hashMatched = Array.isArray(trustedList) && trustedList.some((h) => String(h || '').toLowerCase() === exeHash);
+    const sigMatched = !opts.trustedEngineReleases
+      && String(pkgRes.manifest?.integrity?.files?.[WGC_BRIDGE_REL] || '').toLowerCase() === exeHash
+      && verifyManifestEd25519Signature(pkgRes.manifest, opts.trustedEd25519Pubkeys);
+    const ok = hashMatched || sigMatched;
     return { ok, supportsControlToken: ok ? supportsControlTokenProtocol(pkgRes.manifest, opts) : false };
   } catch {
     return { ok: false, supportsControlToken: false };

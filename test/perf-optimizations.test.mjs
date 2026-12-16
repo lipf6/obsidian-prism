@@ -226,7 +226,7 @@ test('perf guard 4: host-workbench-enhancer pruneUnsubs clears WeakSet so detach
 });
 
 test('perf guard 5: thought-client CRLF + inner ```foo code lines keep O(1) incremental checkpoint identical to full parse', () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const patchedSrc = clientSrc.replace(
     '__memCache: memCache,',
     '__benchRender: renderIncrementalStreamDom, __benchSplit: splitMarkdownBlocks, __memCache: memCache,'
@@ -401,7 +401,7 @@ test('perf guard 8: stream-choreography slices bulk syncWorkedForAutoUnfold clic
 });
 
 test('perf guard 9: thought-client api.sync(cfg) is idempotent on repeated identical config calls', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const src = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   let qsaCount = 0;
   let timerCount = 0;
   const fakeDoc = {
@@ -980,39 +980,79 @@ test('perf guard 16: smooth-caret avoids sel.isCollapsed forced layout, prism-ri
   assert.ok(uiSrc.includes("'data-hover-card-popup'"), 'ui-runtime must short-circuit hover cards in classifyDirtySubtree');
 });
 
-test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, bounded daemon RAM budgets, and lazy sidebar/telemetry release', async () => {
-  const http = await import('node:http');
+test('perf guard 17: pulse-dashboard strict renderer-proxy transport (no bare http.Agent), includeMessages:false, zero RetrieveUserQuotaSummary, bounded daemon RAM budgets, and lazy sidebar/telemetry release', async () => {
   const { AntigravityClient } = await import('../vendor/pulse-dashboard/sidecars/panel/client.mjs');
   const { PrismDaemon } = await import('../sidecars/daemon/main.mjs');
 
-  // 1) client.mjs must never disable HTTP pooling via agent:false and must default includeMessages:false
+  // 1) client.mjs must prohibit bare node:http / HttpAgent, route exclusively via rendererRpc with includeMessages:false, and fail closed without rendererRpc
   const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor/pulse-dashboard/sidecars/panel/client.mjs'), 'utf8');
-  assert.equal(/agent:\s*false/.test(clientSrc), false, 'client.mjs must reuse keep-alive HttpAgent instead of agent:false');
+  assert.equal(/(?:from|import)\s*\(?\s*['"]node:https?['"]|\bHttpAgent\b|agent:\s*false/.test(clientSrc), false, 'client.mjs must abolish bare node:http / HttpAgent surface');
+  assert.ok(clientSrc.includes('includeMessages: false'), 'client.mjs _fetchMetadataOnly must default includeMessages: false');
 
-  let receivedBody = null;
-  let receivedConn = '';
-  const srv = http.createServer((req, res) => {
-    receivedConn = String(req.headers.connection || '');
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      receivedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ generatorMetadata: [] }));
-    });
-  });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const client = new AntigravityClient();
+  const cid = '11111111-1111-1111-1111-111111111111';
+  const clientNoRpc = new AntigravityClient();
   try {
-    const port = srv.address().port;
-    assert.equal(client.agent?.keepAlive, true, 'AntigravityClient must use a keepAlive HttpAgent');
-    client.discover = async () => ({ port, csrf: 'test-csrf', pid: 1 });
-    await client.call('GetCascadeTrajectoryGeneratorMetadata', { cascadeId: '11111111-1111-1111-1111-111111111111', generatorMetadataOffset: 0 });
-    assert.equal(receivedBody.includeMessages, false, 'GetCascadeTrajectoryGeneratorMetadata must default includeMessages:false');
-    assert.equal(receivedConn.toLowerCase(), 'keep-alive', 'RPC request must use HTTP keep-alive');
+    assert.equal(clientNoRpc.agent, undefined, 'AntigravityClient must not expose a bare node:http Agent');
+    await assert.rejects(
+      () => clientNoRpc.call('GetAllCascadeTrajectories', {}),
+      /当前版本未提供可用的本地检测凭据/,
+      'client.call without rendererRpc must fail closed instead of falling back to Node HTTP'
+    );
+    await assert.rejects(
+      () => clientNoRpc.reader.summary(cid),
+      /当前版本未提供可用的本地检测凭据/,
+      'reader.summary without rendererRpc must fail closed instead of falling back to Node HTTP'
+    );
+  } finally {
+    clientNoRpc.dispose();
+  }
+
+  const rpcCalls = [];
+  const client = new AntigravityClient({
+    rendererRpc: async (method, body) => {
+      rpcCalls.push({ method, body });
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetAllCascadeTrajectories') {
+        return { trajectorySummaries: { [cid]: { stepCount: 1, status: 'IDLE' } } };
+      }
+      if (method === 'GetCascadeTrajectory') {
+        return {
+          status: 'IDLE',
+          numTotalSteps: 1,
+          numTotalGeneratorMetadata: 1,
+          trajectory: { steps: [{}], generatorMetadata: [{ stepIndices: [0] }] },
+        };
+      }
+      return {};
+    },
+  });
+  try {
+    assert.equal(client.agent, undefined, 'AntigravityClient with rendererRpc must still have client.agent === undefined');
+    await assert.rejects(
+      () => client.call('RetrieveUserQuotaSummary', {}),
+      /RetrieveUserQuotaSummary_removed/,
+      'RetrieveUserQuotaSummary must be physically blocked'
+    );
+    const forwardedCalls = [];
+    const origCall = client.call.bind(client);
+    client.call = async (method, body, retry) => {
+      forwardedCalls.push({ method, body });
+      return origCall(method, body, retry);
+    };
+    const metaPack = await client._fetchMetadataOnly(cid);
+    assert.equal(metaPack.numTotalGeneratorMetadata, 1);
+    const gmCall = forwardedCalls.find((c) => c.method === 'GetCascadeTrajectoryGeneratorMetadata');
+    assert.ok(gmCall, '_fetchMetadataOnly must request GetCascadeTrajectoryGeneratorMetadata');
+    assert.equal(gmCall.body?.includeMessages, false, 'GetCascadeTrajectoryGeneratorMetadata must send includeMessages: false');
+
+    const sum = await client.reader.summary(cid);
+    assert.equal(sum.stepCount, 1);
+    assert.ok(rpcCalls.some((c) => c.method === 'Probe'), 'discovery must route through rendererRpc Probe');
+    assert.ok(rpcCalls.some((c) => c.method === 'GetCascadeTrajectory'), 'trajectory metadata must route through rendererRpc');
+    assert.ok(rpcCalls.some((c) => c.method === 'GetAllCascadeTrajectories'), 'summary lookup must route through rendererRpc');
+    assert.equal(rpcCalls.some((c) => c.method === 'RetrieveUserQuotaSummary'), false, 'rendererRpc must receive zero RetrieveUserQuotaSummary calls');
   } finally {
     client.dispose();
-    await new Promise((r) => srv.close(r));
   }
 
   // 2) Verify tightened RAM / polling budgets across pulse-dashboard & thought-translator
@@ -1024,6 +1064,7 @@ test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, b
   const usageSrc = fs.readFileSync(path.join(ROOT, 'vendor/pulse-dashboard/sidecars/panel/usage.mjs'), 'utf8');
   const thoughtSrc = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/translator-service.mjs'), 'utf8');
   const telemetrySrc = fs.readFileSync(path.join(ROOT, 'src/daemon/telemetry-service.mjs'), 'utf8');
+  const rollupHelpersSrc = fs.readFileSync(path.join(ROOT, 'src/daemon/telemetry-rollup-helpers.mjs'), 'utf8');
 
   assert.ok(readerSrc.includes('budgetBytes=4*1024*1024') && readerSrc.includes('summaryAt>=6000') && readerSrc.includes('trajectoryVerbosity:2'), 'trajectory-reader must use 4 MiB budget, 6s summary TTL, and compact trajectoryVerbosity:2');
   assert.ok(storeSrc.includes('updatedAt < 4500') && storeSrc.includes('this.sessions.size > 32'), 'store must use 4.5s hot TTL and 32-session cap');
@@ -1032,7 +1073,7 @@ test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, b
   assert.ok(bgWorkSrc.includes('++revisions>1') && bgWorkSrc.includes('sleep(8000)') && bgWorkSrc.includes('trajectoryVerbosity:2'), 'background-worker must cap active-session restarts to 1 with 8s backoff and verbosity 2');
   assert.ok(usageSrc.includes('maxOldGenerationSizeMb:32') && usageSrc.includes('livePollMs=3000') && usageSrc.includes('maxCandidates=10'), 'usage worker V8 cap must be 32 MB, live poll 3s, and maxCandidates 10');
   assert.ok(thoughtSrc.includes('opts.maxCacheEntries || 400'), 'thought-translator in-memory cache default must be capped at 400');
-  assert.equal((telemetrySrc.match(/includeMessages:\s*false/g) || []).length >= 2, true, 'telemetry-service.mjs generator metadata calls must pass includeMessages:false');
+  assert.equal(((telemetrySrc + '\n' + rollupHelpersSrc).match(/includeMessages:\s*false/g) || []).length >= 2, true, 'telemetry-service.mjs + telemetry-rollup-helpers.mjs generator metadata calls must pass includeMessages:false');
 
   // 2b) TrajectoryJson zero-allocation discard fast-path preserves strict JSON validation
   const { TrajectoryJson } = await import('../vendor/pulse-dashboard/sidecars/panel/trajectory-json.mjs');
@@ -1974,7 +2015,6 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
 
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
   sb.__agAnimatedIcons = { ...sb.__agAnimatedIcons, renderIcon: (name) => `<svg class="ag-anim-icon" data-icon="${name}"></svg>` };
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'), 'utf8'), sb);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8'), sb);
   vm.runInNewContext(`(${uiMainFactory.toString()})(${JSON.stringify(cdp.DEFAULT_CONFIG)})`, sb);
   const api = sb.window.__agPrism;
@@ -1993,26 +2033,34 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
   assert.equal(extZhBtn.hasAttribute('data-ag-cs-icon-injected'), false, 'External zh switcher must be skipped');
   assert.equal(realSetBtn.getAttribute('data-ag-cs-icon-injected'), 'settings-gear', 'Genuine settings button must still receive settings-gear');
 
-  // Verify Issue #7: clicking a setting button triggers ZERO iconFullRuns and <= 2 Read-then-Write rect reads (not 238x)
+  // Verify Issue #7: lightweight settings Dock bridge + saveSettingsBatch trigger ZERO iconFullRuns and <= 2 rect reads
   const fullRunsBefore = api.getState().perf.iconFullRuns;
   totalRectReads = 0;
   const sec = fakeDoc.getElementById('ag-cs-settings-sec');
-  assert.ok(sec, 'Settings section must be mounted');
-  const cobaltBtn = sec.querySelectorAll('button[data-ag-cs-key="accentTone"]').find((b) => b.getAttribute('data-ag-cs-val') === '"cobalt"');
-  assert.ok(cobaltBtn, 'accentTone=cobalt button must exist');
-  cobaltBtn.click();
+  assert.ok(sec, 'Settings Dock bridge section must be mounted');
+  assert.equal(sec.getAttribute('data-ag-prism-settings-bridge'), '1');
+  const openBtn = sec.querySelector('[data-ag-prism-open-dock-btn="1"]');
+  assert.ok(openBtn, 'Open Prism Dock button must exist');
+  openBtn.click();
+  api.saveSettingsBatch({ accentTone: 'cobalt' });
   flushRaf();
   assert.equal(api.getState().cfg.accentTone, 'cobalt');
-  assert.equal(api.getState().perf.iconFullRuns, fullRunsBefore, 'Issue #7: clicking setting row must NOT trigger full-app 600-button icon rescan');
-  assert.ok(totalRectReads <= 2, `Issue #7: clicking setting row must read <= 2 rects (Read-then-Write), got ${totalRectReads}`);
+  assert.equal(api.getState().perf.iconFullRuns, fullRunsBefore, 'Issue #7: settings actions must NOT trigger full-app 600-button icon rescan');
+  assert.ok(totalRectReads <= 2, `Issue #7: settings actions must read <= 2 rects, got ${totalRectReads}`);
 
-  // Clicking an already-selected setting button performs 0 rect reads and 0 extra syncs
+  // Repeating bridge sync with identical lang performs 0 rect reads and 0 extra runtime syncs
   totalRectReads = 0;
   const syncsBeforeRepeat = api.getState().perf.syncCount;
-  cobaltBtn.click();
+  sb.__agPrismSettingsPanel.mountOrSyncSettingsSection({
+    version: cdp.PLUGIN_VERSION,
+    lang: 'zh-CN',
+    getLang: () => 'zh-CN',
+    document: fakeDoc,
+    runGuardedMut: (fn) => fn(),
+  });
   flushRaf();
-  assert.equal(totalRectReads, 0, 'Re-clicking already active setting button must perform 0 rect reads');
-  assert.equal(api.getState().perf.syncCount, syncsBeforeRepeat, 'Re-clicking already active setting button must be a no-op');
+  assert.equal(totalRectReads, 0, 'Idempotent settings bridge sync must perform 0 rect reads');
+  assert.equal(api.getState().perf.syncCount, syncsBeforeRepeat, 'Idempotent settings bridge sync must be a no-op');
 
   // Plain dialog inner childList / attribute mutations must NOT dirty buttons or trigger icon rescans
   const innerSpan = makeDomNode('span');

@@ -188,10 +188,12 @@
       return applyDomState(wantSaving);
     };
 
+    const readCharging = (bm) => (bm && typeof bm.charging === 'boolean' ? bm.charging : null);
+    const syncCharging = (bm) => { charging = readCharging(bm); reconcile(); };
+
     const onChargingChange = () => {
       if (destroyed || !enabled || !batteryMgr) return;
-      charging = typeof batteryMgr.charging === 'boolean' ? batteryMgr.charging : null;
-      reconcile();
+      syncCharging(batteryMgr);
     };
 
     const stopProbe = () => {
@@ -207,17 +209,12 @@
     const startProbe = () => {
       if (destroyed || !enabled) return;
       if (batteryMgr) {
-        charging = typeof batteryMgr.charging === 'boolean' ? batteryMgr.charging : null;
-        reconcile();
+        syncCharging(batteryMgr);
         return;
       }
       if (probing) return;
       const nav = (win && win.navigator) || (typeof navigator !== 'undefined' ? navigator : null);
-      if (!nav || !isFn(nav.getBattery)) {
-        charging = null;
-        reconcile();
-        return;
-      }
+      if (!nav || !isFn(nav.getBattery)) return syncCharging(null);
       probing = true;
       const ep = ++probeEpoch;
       let p;
@@ -225,29 +222,21 @@
         p = Promise.resolve(nav.getBattery());
       } catch {
         probing = false;
-        charging = null;
-        reconcile();
-        return;
+        return syncCharging(null);
       }
       p.then(
         (bm) => {
           probing = false;
           if (destroyed || !enabled || ep !== probeEpoch) return;
-          if (!bm || typeof bm !== 'object') {
-            charging = null;
-            reconcile();
-            return;
-          }
+          if (!bm || typeof bm !== 'object') return syncCharging(null);
           batteryMgr = bm;
           if (isFn(bm.addEventListener)) safe(() => bm.addEventListener('chargingchange', onChargingChange));
-          charging = typeof bm.charging === 'boolean' ? bm.charging : null;
-          reconcile();
+          syncCharging(bm);
         },
         () => {
           probing = false;
           if (destroyed || ep !== probeEpoch) return;
-          charging = null;
-          reconcile();
+          syncCharging(null);
         }
       );
     };

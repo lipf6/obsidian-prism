@@ -603,7 +603,8 @@ test('moat-3-dual-palette-and-surfaces: Vibrant+Muted, light tinted paper galler
     '[data-main-content-header="true"]',
   ];
   const isLightRule = (r) => r.includes('data-ag-wp-live="light"') || (r.includes('[data-ag-cs-theme="light"]') && !r.includes(':not([data-ag-cs-theme="light"])'));
-  assert.equal(combinedRules.some(isLightRule), false, 'Wave O unified dark cinema CSS must contain 0 light wallpaper rules');
+  const lightDeltaBytes = combinedRules.filter(isLightRule).join('\n').length;
+  assert.ok(lightDeltaBytes > 0 && lightDeltaBytes <= 2048, `#321 surfaces+secondary light rules must stay compact <= 2 KB (got ${lightDeltaBytes} B)`);
   for (const sel of sevenSurfaces) {
     assert.ok(combinedCss.includes(sel), `surfaces+secondary CSS must style surface ${sel}`);
   }
@@ -774,10 +775,11 @@ test('wave-f-line2: prism 4-color spectrum, persona director, washi floating isl
   assert.equal(minEdBrandLight.isMinimal, true);
   assert.notEqual(minEdBrandLight.hex.toLowerCase(), '#484138', 'Light minimal-editorial brand must not fall back to charcoal #484138');
   assert.ok(minEdBrandLight.rgb[2] > minEdBrandLight.rgb[0] && minEdBrandLight.oklch.H >= 210 && minEdBrandLight.oklch.H <= 260 && minEdBrandLight.oklch.C >= 0.05 && minEdBrandLight.oklch.C <= 0.09, `Light minimal-editorial brand must be slate-cerulean (got ${minEdBrandLight.hex}, H=${minEdBrandLight.oklch.H}, C=${minEdBrandLight.oklch.C})`);
-  // Wave O: unified dark cinema prism spectrum keeps #FFFFFFE8 white core & zero light-mode wallpaper CSS rules
+  // v1.1.0 (#321): dark prism spectrum keeps #FFFFFFE8 white core; light prism keeps jewel-ink spectrum <= 1 KB
   const darkPrismRule = SURFACE_CSS_RULES.find((r) => r.includes('data-ag-wp-live="dark"') && r.includes('--_ps:'));
   assert.ok(darkPrismRule && darkPrismRule.includes('--_ps:#FFFFFFE8,'), 'Dark prism spectrum --_ps must keep #FFFFFFE8 white core');
-  assert.equal(SURFACE_CSS_RULES.some((r) => r.includes('data-ag-wp-live="light"')), false, 'Wave O SURFACE_CSS_RULES must remove all light-mode wallpaper rules');
+  const lightSurfaceRules = SURFACE_CSS_RULES.filter((r) => r.includes('data-ag-wp-live="light"'));
+  assert.ok(lightSurfaceRules.length === 1 && Buffer.byteLength(lightSurfaceRules[0], 'utf8') < 1024, 'v1.1.0 SURFACE_CSS_RULES must expose compact light jewel-ink prism rule (< 1 KB)');
   const validPersonas = new Set(['mono', 'washi', 'achromatic-silver', 'muted-pastel', 'monochrome-jewel', 'duotone-contrast', 'polychrome-prism']);
   assert.ok(['mono', 'achromatic-silver'].includes(vision.classifyWallpaperPersona({ meanChroma: 0.01 }, false, true)));
   assert.ok(['mono', 'achromatic-silver'].includes(vision.classifyWallpaperPersona({ meanChroma: 0.01 }, true, true)));
@@ -915,10 +917,10 @@ test('wave-f-line2: prism 4-color spectrum, persona director, washi floating isl
   assert.match(lastDark.overlayBg, /^#[0-9a-f]{6}$/i);
   assert.ok(['#FAFAFA', '#18181B'].includes(lastDark.overlayFg));
 
-  // Unified dark cinema stage locks data-ag-wp-live="dark" even if host attr flips to light
+  // Active wallpaper reflects host light polarity dynamically via data-ag-wp-live="light"
   env.html.setAttribute('data-ag-cs-theme', 'light');
   client.previewVisualVars({});
-  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'light');
   assert.ok(validPersonas.has(env.html.getAttribute('data-ag-wp-persona')), `Unified dark persona must stay valid (got ${env.html.getAttribute('data-ag-wp-persona')})`);
 
   // adaptiveTint=false -> data-ag-wp-tint="0", clears data-ag-wp-persona & --ag-wp-prism-*
@@ -957,11 +959,12 @@ test('wave-i-a2-timeline-b3-gallery-and-trough: secondary module registration, z
   const isDarkRule = (r) => r.includes('html[data-ag-wp-live="dark"]') || r.includes(':not([data-ag-cs-theme="light"])');
   const isLightRule = (r) => r.includes('html[data-ag-wp-live="light"]') || (r.includes('[data-ag-cs-theme="light"]') && !r.includes(':not([data-ag-cs-theme="light"])'));
 
-  // Wave O/R: selector complexity & unified dark cinema single-branch CSS invariants
+  // #321 Luminous Veil: WALLPAPER_CSS_DARK remains pure dark while WALLPAPER_CSS includes <= 2.5 KB light veil layer
   const notCount = (WALLPAPER_CSS.match(/:not\(/g) || []).length;
   assert.ok(notCount < 150, `WALLPAPER_CSS :not( count must be < 150 (got ${notCount})`);
-  assert.equal(WALLPAPER_CSS.includes('data-ag-wp-live="light"'), false, 'WALLPAPER_CSS must contain 0 data-ag-wp-live="light"');
-  assert.equal(WALLPAPER_CSS_DARK, WALLPAPER_CSS, 'WALLPAPER_CSS_DARK must equal unified WALLPAPER_CSS');
+  assert.equal(WALLPAPER_CSS_DARK.includes('data-ag-wp-live="light"'), false, 'WALLPAPER_CSS_DARK must stay pure dark');
+  assert.equal(WALLPAPER_CSS.includes('data-ag-wp-live="light"'), true, '#321 WALLPAPER_CSS must include Luminous Veil light layer');
+  assert.ok(Buffer.byteLength(WALLPAPER_CSS, 'utf8') - Buffer.byteLength(WALLPAPER_CSS_DARK, 'utf8') <= 2650, '#321 light CSS delta must stay compact <= 2.6 KB');
   assert.equal(WALLPAPER_CSS_LIGHT, undefined, 'WALLPAPER_CSS_LIGHT dead alias must be removed');
 
   // 0) Architecture split: optics-css-secondary.js registered in L1 immediately after optics-css-surfaces.js and before optics-css.js
@@ -1014,7 +1017,7 @@ test('wave-i-a2-timeline-b3-gallery-and-trough: secondary module registration, z
   );
   assert.ok(darkExpandIdx >= 0, 'Dark outer SEC_EXPAND must draw a single 1px hairline guide');
   assert.ok(stripIdx > darkExpandIdx, 'Descendant stripping rule must appear after outer SEC_EXPAND rule to guarantee strictly 1 hairline at any nesting depth');
-  assert.equal(SECONDARY_CSS_RULES.some(isLightRule), false, 'Wave O SECONDARY_CSS_RULES must drop all light-mode rules');
+  assert.ok(SECONDARY_CSS_RULES.filter(isLightRule).join('\n').length <= 600, '#321 light secondary stream rules must stay compact');
   const stripRule = SECONDARY_CSS_RULES[stripIdx];
   assert.equal(/,div\.group\.min-h-8\b/.test(stripRule), false, 'NESTED_STRIP must not match bare descendant div.group.min-h-8 inside .rounded-xl.border cards');
 
@@ -1059,10 +1062,10 @@ test('wave-i-a2-timeline-b3-gallery-and-trough: secondary module registration, z
   const brightRes = tokens.computeZonalSmokedGlassAlphas({ meanLuma: 0.90, p15Luma: 0.80, p85Luma: 0.95 }, 'auto', 0.40, true, true, 'clear');
   const darkRes = tokens.computeZonalSmokedGlassAlphas({ meanLuma: 0.14, p15Luma: 0.06, p85Luma: 0.24 }, 'auto', 0.40, true, true, 'clear');
   const darkHairBrightRes = tokens.computeZonalSmokedGlassAlphas({ meanLuma: 0.58, p15Luma: 0.05, p85Luma: 0.90 }, 'auto', 0.40, true, true, 'clear');
-  assert.ok(brightRes.lightVeilAlpha >= 0.26 && brightRes.lightVeilAlpha <= 0.34, `Bright image lightVeilAlpha=${brightRes.lightVeilAlpha}`);
-  assert.ok(darkRes.lightVeilAlpha >= 0.38 && darkRes.lightVeilAlpha <= 0.46, `Dark image lightVeilAlpha=${darkRes.lightVeilAlpha}`);
-  assert.ok(darkHairBrightRes.lightVeilAlpha >= 0.30 && darkHairBrightRes.lightVeilAlpha <= 0.38, `Vivid dark-hair bright image lightVeilAlpha=${darkHairBrightRes.lightVeilAlpha}`);
-  assert.ok(brightRes.sidebarAlpha >= 0.40 && brightRes.sidebarAlpha <= 0.48, `Light clear sidebarAlpha=${brightRes.sidebarAlpha}`);
+  assert.ok(brightRes.lightVeilAlpha >= 0.18 && brightRes.lightVeilAlpha <= 0.28, `Bright image lightVeilAlpha=${brightRes.lightVeilAlpha}`);
+  assert.ok(darkRes.lightVeilAlpha >= 0.50 && darkRes.lightVeilAlpha <= 0.64, `Dark image lightVeilAlpha=${darkRes.lightVeilAlpha}`);
+  assert.ok(darkHairBrightRes.lightVeilAlpha >= 0.26 && darkHairBrightRes.lightVeilAlpha <= 0.44, `Vivid dark-hair bright image lightVeilAlpha=${darkHairBrightRes.lightVeilAlpha}`);
+  assert.ok(brightRes.sidebarAlpha >= 0.66 && brightRes.sidebarAlpha <= 0.80, `Light clear sidebarAlpha=${brightRes.sidebarAlpha}`);
   assert.ok(brightRes.glassSaturatePct <= 125 && darkRes.glassSaturatePct <= 125);
 
   const buildersWpSrc = fs.readFileSync(path.join(ROOT, 'src', 'channels', 'builders-wallpaper.cjs'), 'utf8');
@@ -1081,7 +1084,7 @@ test('wave-i-a2-timeline-b3-gallery-and-trough: secondary module registration, z
   env.doc.querySelector('#ag-prism-wallpaper-root img.ag-prism-wp-media').dispatchEvent({ type: 'load' });
   client.syncVideoPlayback();
   assert.equal(env.doc.getElementById('ag-prism-wp-pulse-line'), null, 'Runtime must never mount #ag-prism-wp-pulse-line');
-  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'dark', 'Unified dark cinema stage keeps data-ag-wp-live="dark"');
+  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'light', 'Light host theme sets data-ag-wp-live="light"');
   assert.equal(env.html.getAttribute('data-ag-wp-bright-veil'), null, 'Wave P: bright image [225,232,240] must NOT activate data-ag-wp-bright-veil (keeps clear feather cloud)');
   assert.equal(stageCss.includes('autoscroll-viewport'), false);
   client.destroy();
@@ -1360,4 +1363,18 @@ test('Codex P2-11: :root #ag-prism-wp-vars-css emits --ag-prism-wp-divider and -
     client.destroy();
   }
   assert.equal(env.doc.getElementById('ag-prism-wp-vars-css'), null, 'destroy() must remove :root stylesheet');
+});
+
+test('PR #407: Markdown table wrappers allow vertical wheel chaining (overscroll-behavior-y:auto) while keeping horizontal contain & 4px scrollbars', () => {
+  const { SECONDARY_CSS_RULES } = require(path.join(WP_DIR, 'optics-css-secondary.js'));
+  const t11Rule = SECONDARY_CSS_RULES[0] || '';
+  assert.ok(
+    t11Rule.includes(':is(.agy-md-table,.agy-md-table.md-table-frame,.md-table-frame,.md-table-host,.md-table-host>.md-table-scroll){overscroll-behavior-x:contain;overscroll-behavior-y:auto;}'),
+    'T1.1 must set overscroll-behavior-x:contain;overscroll-behavior-y:auto; on MD_TBL_WRAP'
+  );
+  const containBlock = t11Rule.match(/& ([^&{}]+)\{overscroll-behavior:contain;\}/);
+  assert.ok(containBlock, 'T1.1 must still scope overscroll-behavior:contain to inner step/thought containers');
+  for (const tblSel of ['.md-table-scroll', '.md-table-host', '.md-table-frame', '.agy-md-table']) {
+    assert.equal(containBlock[1].includes(tblSel), false, `T1.1 overscroll-behavior:contain must NOT trap ${tblSel}`);
+  }
 });

@@ -9,24 +9,52 @@ const RELAUNCH_STATE_FILENAME = '.relaunch-prompt-state.json';
 const PATCHED_SHORTCUTS_FILENAME = '.patched-shortcuts.json';
 
 // 纯线性扫描检测命令行是否已显式携带 --remote-debugging-port（零嵌套正则，杜绝 ReDoS）
-function hasRemoteDebuggingPortSwitch(commandLine) {
+function findSwitchValueIndex(commandLine, needle) {
   const raw = String(commandLine || '');
-  if (!raw) return false;
+  if (!raw) return -1;
   const low = raw.toLowerCase();
-  const needle = '--remote-debugging-port';
   let from = 0;
   while (from <= low.length - needle.length) {
     const idx = low.indexOf(needle, from);
-    if (idx < 0) return false;
+    if (idx < 0) return -1;
     const prev = idx === 0 ? ' ' : low[idx - 1];
     const afterIdx = idx + needle.length;
     const next = afterIdx >= low.length ? ' ' : low[afterIdx];
     const prevOk = prev === ' ' || prev === '\t' || prev === '"' || prev === "'";
     const nextOk = next === '=' || next === ' ' || next === '\t' || next === '"' || next === "'";
-    if (prevOk && nextOk) return true;
+    if (prevOk && nextOk) return afterIdx;
     from = idx + needle.length;
   }
-  return false;
+  return -1;
+}
+
+function hasRemoteDebuggingPortSwitch(commandLine) {
+  return findSwitchValueIndex(commandLine, '--remote-debugging-port') >= 0;
+}
+
+function hasRemoteDebuggingPipeSwitch(commandLine) {
+  return findSwitchValueIndex(commandLine, '--remote-debugging-pipe') >= 0;
+}
+
+// 纯线性提取 --remote-debugging-port=N 或 --remote-debugging-port N 中的有效整数端口（0..65535，不含正则回溯）
+function extractRemoteDebuggingPort(commandLine) {
+  const raw = String(commandLine || '');
+  const idx = findSwitchValueIndex(raw, '--remote-debugging-port');
+  if (idx < 0) return null;
+  let i = idx;
+  if (raw[i] === '=') i++;
+  else while (i < raw.length && (raw[i] === ' ' || raw[i] === '\t')) i++;
+  const quote = raw[i] === '"' || raw[i] === "'" ? raw[i++] : '';
+  let numStr = '';
+  while (i < raw.length && raw[i] >= '0' && raw[i] <= '9' && numStr.length <= 5) {
+    numStr += raw[i++];
+  }
+  if (!numStr) return null;
+  if (quote && raw[i] === quote) i++;
+  const endCh = i >= raw.length ? ' ' : raw[i];
+  if (endCh !== ' ' && endCh !== '\t' && endCh !== '"' && endCh !== "'") return null;
+  const n = Number.parseInt(numStr, 10);
+  return Number.isInteger(n) && n >= 0 && n <= 65535 ? n : null;
 }
 
 // 无损追加 --remote-debugging-port=0（若已含任意 --remote-debugging-port 则原样保留）
@@ -147,6 +175,8 @@ function isMainAntigravityProcessSignature(imageName, commandLine = '') {
     normCmd.includes('language_server') ||
     normCmd.includes('sidecar_sdk') ||
     normCmd.includes('register_loader.js') ||
+    normCmd.includes('sidecars/daemon/boot.mjs') ||
+    normCmd.includes('/daemon/boot.mjs') ||
     normCmd.includes('sidecars/daemon/main.mjs') ||
     normCmd.includes('/daemon/main.mjs') ||
     normCmd.includes('/watch.js') ||
@@ -194,6 +224,8 @@ module.exports = {
   RELAUNCH_STATE_FILENAME,
   PATCHED_SHORTCUTS_FILENAME,
   hasRemoteDebuggingPortSwitch,
+  hasRemoteDebuggingPipeSwitch,
+  extractRemoteDebuggingPort,
   appendCdpFlagToArguments,
   stripCdpFlagFromArguments,
   isAntigravityShortcutTarget,

@@ -586,274 +586,73 @@ test('ui-runtime teardownCore cancels healBlockedExternalPulseBar 220ms timer an
   assert.equal(resizeEvents, resizeBeforeDestroy, 'Destroyed guard must prevent late resize dispatch');
 });
 
-test('settings-panel persists Beta sub-tab, localizes Conversation DB Health across all 5 languages, and routes via __agPrismRepoBridge', async () => {
+test('Ch9 settings Dock bridge routes cleanly and Dock System tab localizes Conversation DB Health across languages via callRepo', async () => {
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
-  const prevStorage = globalThis.localStorage;
 
-  const storeMap = new Map([['ag-prism:settings-open', '1']]);
-  const storage = {
-    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
-    setItem: (k, v) => storeMap.set(k, String(v)),
-    removeItem: (k) => storeMap.delete(k),
+  const { doc: sDoc } = createSettingsMiniDom({ headingText: 'Appearance' });
+  const dockOpened = [];
+  globalThis.document = sDoc;
+  globalThis.window = {
+    document: sDoc,
+    __agPrismDock: { open: (o) => dockOpened.push(o) },
   };
-
-  function makeEl(tag, ownerDoc) {
-    const cls = new Set();
-    const attrs = new Map();
-    const listeners = new Map();
-    const el = {
-      nodeType: 1,
-      tagName: tag.toUpperCase(),
-      ownerDocument: ownerDoc,
-      id: '',
-      _text: '',
-      innerHTML: '',
-      hidden: false,
-      disabled: false,
-      style: {},
-      children: [],
-      parentElement: null,
-      parentNode: null,
-      get isConnected() {
-        let p = el;
-        while (p) {
-          if (p === ownerDoc.documentElement) return true;
-          p = p.parentElement;
-        }
-        return false;
-      },
-      get className() {
-        return [...cls].join(' ');
-      },
-      set className(v) {
-        cls.clear();
-        for (const c of String(v || '').split(/\s+/).filter(Boolean)) cls.add(c);
-      },
-      get textContent() {
-        return el.children.length ? el._text + el.children.map((c) => c.textContent).join('') : el._text;
-      },
-      set textContent(v) {
-        el._text = String(v ?? '');
-        el.children.length = 0;
-      },
-      classList: {
-        add: (...a) => a.forEach((c) => c && cls.add(c)),
-        remove: (...a) => a.forEach((c) => cls.delete(c)),
-        contains: (c) => cls.has(c),
-      },
-      setAttribute(k, v) {
-        attrs.set(k, String(v));
-        if (k === 'id') el.id = String(v);
-        if (k === 'hidden') el.hidden = true;
-      },
-      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
-      hasAttribute: (k) => attrs.has(k),
-      removeAttribute(k) {
-        attrs.delete(k);
-        if (k === 'hidden') el.hidden = false;
-      },
-      toggleAttribute(k, f) {
-        const on = f === undefined ? !attrs.has(k) : Boolean(f);
-        if (on) attrs.set(k, '');
-        else attrs.delete(k);
-        return on;
-      },
-      appendChild(c) {
-        if (c.parentElement) c.remove();
-        c.parentElement = el;
-        c.parentNode = el;
-        el.children.push(c);
-        return c;
-      },
-      removeChild(c) {
-        const i = el.children.indexOf(c);
-        if (i >= 0) el.children.splice(i, 1);
-        c.parentElement = null;
-        c.parentNode = null;
-        return c;
-      },
-      remove() {
-        if (el.parentElement) el.parentElement.removeChild(el);
-      },
-      closest(sel) {
-        let cur = el;
-        while (cur) {
-          if (matches(cur, sel)) return cur;
-          cur = cur.parentElement;
-        }
-        return null;
-      },
-      querySelectorAll(sel) {
-        const out = [];
-        const walk = (n) => {
-          for (const c of n.children) {
-            if (matches(c, sel)) out.push(c);
-            walk(c);
-          }
-        };
-        walk(el);
-        return out;
-      },
-      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
-      addEventListener(t, fn) {
-        if (!listeners.has(t)) listeners.set(t, []);
-        listeners.get(t).push(fn);
-      },
-      click() {
-        for (const fn of listeners.get('click') || []) fn({ stopPropagation() {}, preventDefault() {} });
-      },
-    };
-    return el;
-  }
-
-  function matches(el, selList) {
-    return selList.split(',').some((raw) => {
-      const s = raw.trim();
-      if (!s) return false;
-      if (s.startsWith('#')) return el.id === s.slice(1);
-      let rest = s;
-      const tm = rest.match(/^[a-zA-Z0-9-]+/);
-      if (tm) {
-        if (el.tagName !== tm[0].toUpperCase()) return false;
-        rest = rest.slice(tm[0].length);
-      }
-      for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
-        if (!el.classList.contains(m[1])) return false;
-      }
-      for (const m of rest.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
-        if (!el.hasAttribute(m[1])) return false;
-        if (m[2] !== undefined && el.getAttribute(m[1]) !== m[2]) return false;
-      }
-      return true;
-    });
-  }
-
-  const doc = {
-    documentElement: null,
-    head: null,
-    body: null,
-    createElement: (t) => makeEl(t, doc),
-    getElementById: (id) => doc.documentElement.querySelector('#' + id),
-    querySelectorAll: (s) => doc.documentElement.querySelectorAll(s),
-    querySelector: (s) => doc.documentElement.querySelector(s),
-  };
-  doc.documentElement = makeEl('html', doc);
-  doc.head = makeEl('head', doc);
-  doc.body = makeEl('body', doc);
-  doc.documentElement.appendChild(doc.head);
-  doc.documentElement.appendChild(doc.body);
-
-  const dialog = makeEl('div', doc);
-  dialog.setAttribute('role', 'dialog');
-  const panel = makeEl('div', doc);
-  const h2 = makeEl('h2', doc);
-  h2.textContent = 'Appearance';
-  const anchor = makeEl('div', doc);
-  anchor.className = 'space-y-2';
-  panel.appendChild(h2);
-  panel.appendChild(anchor);
-  dialog.appendChild(panel);
-  doc.body.appendChild(dialog);
-
-  const repoActions = [];
-  const win = {
-    document: doc,
-    localStorage: storage,
-    __agPrismRepoBridge: ({ action }) => {
-      repoActions.push(action);
-      if (action === 'storage-health') {
-        return { ok: true, totalMb: 1280, mainCount: 18, subagentCount: 42, subagentMb: 780, warn: true };
-      }
-      if (action === 'prepare-archive') {
-        return { ok: true, archivableSubagentCount: 39, archivableSubagentMb: 720, archiveScriptPath: '/tmp/archive-subagents.sh' };
-      }
-      return { ok: true, noRemote: true, branch: 'local' };
-    },
-  };
-
-  globalThis.document = doc;
-  globalThis.window = win;
-  globalThis.localStorage = storage;
-
-  const state = settingsPanel.getDefaultSettingsPatch();
-  const mount = () =>
-    settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.6',
-      getLang: () => state.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => state.language !== 'en' && state.language !== 'ja',
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => state[k],
-      isSettingButtonMatch: (_k, valJson, cur) => JSON.parse(valJson) === cur,
-      saveSetting: (k, v) => { state[k] = v; },
-      saveSettingsBatch: (p) => Object.assign(state, p),
-      getThoughtTranslateMode: () => state.thoughtTranslate,
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
-      runGuardedMut: (fn) => fn(),
-    });
-
   try {
-    // 1) Beta sub-tab persists across panel close/reopen
-    mount();
-    let sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-    const betaTab = sec.querySelector('button[data-ag-cs-subtab="beta"]');
-    assert.ok(betaTab, 'Beta subtab button must exist');
-    betaTab.click();
-    assert.equal(storage.getItem('ag-prism:settings-subtab'), 'beta');
-
-    // Simulate panel close & reopen
-    sec.remove();
-    mount();
-    sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-    assert.equal(sec.querySelector('button[data-ag-cs-subtab="beta"]').getAttribute('aria-selected'), 'true', 'Beta subtab must stay selected on reopen');
-    assert.equal(sec.querySelector('[data-ag-cs-group="beta"]').hidden, false, 'Beta group must remain visible on reopen');
-    assert.equal(sec.querySelector('[data-ag-cs-group="appearance"]').hidden, true, 'Non-Beta groups must stay hidden when Beta subtab is restored');
-
-    // 2) Storage health & archive UI uses 5-language i18n-locales entries and __agPrismRepoBridge
-    const requiredStorageKeys = [
-      'storageHealthTitle',
-      'storageHealthIdle',
-      'storageArchiveBtn',
-      'storageOk',
-      'storageWarn',
-      'storageSummaryTpl',
-      'storageReadyTpl',
-    ];
-    for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
-      const ui = i18nLocales.getUiStrings(lang);
-      for (const k of requiredStorageKeys) {
-        assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} for ${lang}`);
-      }
-      state.language = lang;
-      sec.remove();
-      mount();
-      sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-      const chip = sec.querySelector('[data-ag-cs-storage-status]');
-      const archiveBtn = sec.querySelector('[data-ag-cs-storage-archive="1"]');
-      assert.equal(archiveBtn.textContent, ui.storageArchiveBtn, `Archive button must localize for ${lang}`);
-      await new Promise((r) => setTimeout(r, 10));
-      assert.equal(chip.getAttribute('data-status'), 'warn');
-      assert.ok(chip.textContent.includes(ui.storageWarn), `Health chip must include localized warn copy for ${lang}: ${chip.textContent}`);
-
-      archiveBtn.click();
-      await new Promise((r) => setTimeout(r, 10));
-      assert.equal(chip.getAttribute('data-status'), 'updated');
-      assert.ok(chip.textContent.includes('/tmp/archive-subagents.sh'), `Ready chip must display script path for ${lang}`);
-    }
-    assert.ok(repoActions.includes('storage-health') && repoActions.includes('prepare-archive'), 'Storage actions must route through __agPrismRepoBridge');
-
-    const spSrc = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
-    assert.equal(spSrc.includes('localRepoPending'), false, 'Duplicate localRepoPending RPC bridge must be removed from settings-panel.js');
+    settingsPanel.mountOrSyncSettingsSection({ version: cdp.PLUGIN_VERSION, getLang: () => 'zh-CN', document: sDoc });
+    const sec = sDoc.getElementById(settingsPanel.SETTINGS_SEC_ID);
+    assert.ok(sec && sec.getAttribute('data-ag-prism-settings-bridge') === '1');
+    settingsPanel.openSettings('system');
+    assert.deepEqual(dockOpened, [{ tab: 'system' }]);
   } finally {
-    if (prevDoc === undefined) delete globalThis.document;
-    else globalThis.document = prevDoc;
-    if (prevWin === undefined) delete globalThis.window;
-    else globalThis.window = prevWin;
-    if (prevStorage === undefined) delete globalThis.localStorage;
-    else globalThis.localStorage = prevStorage;
+    if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+  }
+
+  const spSrc = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
+  assert.equal(spSrc.includes('localRepoPending'), false, 'Duplicate localRepoPending RPC bridge must be removed from settings-panel.js');
+
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
+  for (const lang of ['zh-CN', 'zh-TW', 'yue', 'en', 'ja']) {
+    const { doc } = createSettingsMiniDom();
+    const repoCalls = [];
+    const sb = { document: doc, console, setTimeout, clearTimeout };
+    sb.window = sb;
+    sb.globalThis = sb;
+    const vmCtx = vm.createContext(sb);
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+      vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
+    }
+    const sysHost = doc.createElement('div');
+    const st = { lang, activeSubtab: 'general', config: { ...cdp.DEFAULT_CONFIG, language: lang } };
+    const br = sb.__agPrismDockBridges;
+    const tr = br.createTranslator(st, { doc, win: sb });
+    sb.__agPrismDockModules.system.render(sysHost, {
+      doc, win: sb, lang, uiKit: sb.__agPrismDockUiKit, bridges: br,
+      store: sb.__agPrismDockStore, el: br.createEl(doc), t: tr, state: st,
+      toast: () => {}, showHumanError: () => {},
+      patchConfig: async () => ({ ok: true }),
+      callDock: async () => ({ ok: true, snapshots: [] }),
+      callRepo: async (action, payload) => {
+        repoCalls.push({ action, payload });
+        if (action === 'storage-health') {
+          return { ok: true, totalMb: 1280, mainCount: 18, subagentCount: 42, subagentMb: 780, warn: true };
+        }
+        if (action === 'prepare-archive') {
+          return { ok: true, archivableSubagentCount: 39, archivableSubagentMb: 720, archiveScriptPath: '/tmp/archive-subagents.sh' };
+        }
+        return { ok: true };
+      },
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    const badge = sysHost.querySelector('[data-testid="prism-sys-storage-health-badge"]');
+    const prepBtn = sysHost.querySelector('[data-testid="prism-sys-prepare-archive"]');
+    assert.ok(badge && prepBtn, `Dock System storage controls must render for ${lang}`);
+    assert.equal(badge.classList.contains('is-warn'), true);
+    assert.equal(prepBtn.textContent, tr('sysPrepSub'));
+    prepBtn.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.ok(repoCalls.some((c) => c.action === 'storage-health') && repoCalls.some((c) => c.action === 'prepare-archive'));
   }
 });
 

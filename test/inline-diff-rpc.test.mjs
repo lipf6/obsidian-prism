@@ -617,3 +617,81 @@ test('inline-diff-rpc 5: inline-diff-service guards promise.finally with .catch(
     fs.rmSync(repoDir, { recursive: true, force: true });
   }
 });
+
+test('inline-diff-rpc 6: handleInlineDiffRpcBinding falls back to entry.workspaceRoot for relative paths while keeping standalone explicit checkPath strict', async () => {
+  const { checkInlineDiffPath, handleInlineDiffRpcBinding } = await import('../src/daemon/inline-diff-rpc.mjs');
+  const explicitEmpty = checkInlineDiffPath({ path: 'src/app.ts', workspaceRoot: '' });
+  assert.equal(explicitEmpty.allowed, false);
+  assert.equal(explicitEmpty.code, 'invalid_uri');
+
+  const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-ws-fallback-'));
+  try {
+    const evals = [];
+    const entry = {
+      workspaceRoot: tmpWs,
+      sidebarDocument: 1,
+      contextFrames: new Map([[9, { docGen: 1 }]]),
+      session: { send: async () => ({}) },
+    };
+    const resp = await handleInlineDiffRpcBinding(
+      null,
+      entry,
+      JSON.stringify({ id: 7, action: 'checkPath', path: 'packages/web/styles.css' }),
+      9,
+      {
+        isTrustedHostContext: () => true,
+        sendFireAndForgetEval: async (_s, expr) => { evals.push(expr); },
+      }
+    );
+    assert.equal(resp?.ok, true);
+    assert.equal(resp?.allowed, true);
+    assert.equal(evals.length, 1);
+
+    const sensResp = await handleInlineDiffRpcBinding(
+      null,
+      entry,
+      JSON.stringify({ id: 8, action: 'checkPath', path: '.env.local' }),
+      9,
+      {
+        isTrustedHostContext: () => true,
+        sendFireAndForgetEval: async (_s, expr) => { evals.push(expr); },
+      }
+    );
+    assert.equal(sensResp?.ok, true);
+    assert.equal(sensResp?.allowed, false);
+    assert.equal(sensResp?.sensitive, true);
+
+    // file:// workspaceRoot normalization (.candidatePath) for relative path + uri, plus Windows 8.3 short-path rejection
+    const wsFileUri = pathToFileURL(tmpWs).href;
+    const relFromFileUri = checkInlineDiffPath({
+      path: 'packages/web/styles.css',
+      uri: 'packages/web/app.ts',
+      workspaceRoot: wsFileUri,
+    });
+    assert.equal(relFromFileUri.ok, true);
+    assert.equal(relFromFileUri.allowed, true);
+
+    const sensFromFileUri = checkInlineDiffPath({
+      path: 'sub/.env',
+      workspaceRoot: wsFileUri,
+    });
+    assert.equal(sensFromFileUri.ok, true);
+    assert.equal(sensFromFileUri.allowed, false);
+    assert.equal(sensFromFileUri.sensitive, true);
+
+    const { resolveInlineDiffCandidatePath } = await import('../src/daemon/inline-diff-filter.mjs');
+    for (const shortPath of [
+      'C:\\Users\\ADMINI~1\\project\\app.js',
+      'file:///C:/Users/PROGRA~1/project/app.js',
+    ]) {
+      const filtRes = resolveInlineDiffCandidatePath(shortPath);
+      assert.equal(filtRes.ok, false, `Expected 8.3 short path blocked: ${shortPath}`);
+      assert.equal(filtRes.error, 'blocked_sensitive');
+      const chkShort = checkInlineDiffPath({ uri: shortPath });
+      assert.equal(chkShort.allowed, false);
+      assert.equal(chkShort.sensitive, true);
+    }
+  } finally {
+    fs.rmSync(tmpWs, { recursive: true, force: true });
+  }
+});

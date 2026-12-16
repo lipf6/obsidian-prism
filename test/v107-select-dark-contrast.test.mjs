@@ -112,15 +112,18 @@ test('Issue #15: style.css obeys zero :has(), zero non-ASCII, balanced braces, h
   );
 });
 
-test('Issue #15: home-studio-panel.js STUDIO_EXTRA_CSS includes fallback dark-contrast option rule and survives cdp minification & Channel 1 build', () => {
-  const studioSrc = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
+test('Issue #15: Ch12 home-studio STUDIO_EXTRA_CSS includes fallback dark-contrast option rule and survives cdp minification & Channel 1 build', () => {
+  const studioSrc =
+    fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-models-chart.js'), 'utf8');
   assert.ok(
     studioSrc.includes('.ag-cs-home-ws-select{') && studioSrc.includes('color-scheme:inherit'),
-    'home-studio-panel.js must set color-scheme:inherit on .ag-cs-home-ws-select'
+    'Ch12 home-studio bundle must set color-scheme:inherit on .ag-cs-home-ws-select'
   );
   assert.ok(
     studioSrc.includes('.ag-cs-home-ws-select option{background:var(--card,#141418);color:var(--foreground,#F2F2F5);}'),
-    'home-studio-panel.js STUDIO_EXTRA_CSS must include fallback opaque option background and foreground color'
+    'Ch12 home-studio STUDIO_EXTRA_CSS must include fallback opaque option background and foreground color'
   );
 
   // Verify cdp.minifyCss preserves both host color-scheme and shared select/option contrast rules

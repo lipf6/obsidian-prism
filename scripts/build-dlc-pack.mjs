@@ -10,6 +10,7 @@ import { assertNoSymlink } from '../src/security/net-guard.mjs';
 
 import { buildZip } from './build-common.mjs';
 import { PERIODIC_3D_ONLY_FILES } from '../src/channels/builders-studio.cjs';
+import { buildDlcIntegritySignPayload } from '../src/config/dlc-trust-roots.cjs';
 
 export const DLC_CATALOG_SCHEMA_VERSION = 1;
 const PACK_ID = 'periodic-keyboard-3d';
@@ -260,18 +261,53 @@ function makeManifest(files) {
   };
 }
 
-export function buildPeriodic3dZip({ rootDir = ROOT_DIR, outDir = null, mergeManifest = true, mergeManifestPath = '' } = {}) {
+export function maybeSignDlcManifest(manifest, privateKeyInput = '') {
+  let keyObj = null;
+  if (privateKeyInput && typeof privateKeyInput === 'object' && typeof privateKeyInput.asymmetricKeyType === 'string') {
+    keyObj = privateKeyInput;
+  } else {
+    const raw = String(privateKeyInput ?? '').trim() || String(process.env.DLC_ED25519_PRIVATE_KEY ?? '').trim();
+    if (!raw) return manifest;
+    const pem = raw.includes('\\n') ? raw.replace(/\\r\\n|\\n/g, '\n') : raw;
+    keyObj = crypto.createPrivateKey({ key: pem, format: 'pem' });
+  }
+  if (keyObj.type !== 'private' || keyObj.asymmetricKeyType !== 'ed25519') {
+    throw new Error('invalid_dlc_ed25519_private_key');
+  }
+  const payload = buildDlcIntegritySignPayload(manifest);
+  if (!payload) throw new Error('invalid_dlc_sign_payload');
+  const sig = crypto.sign(null, Buffer.from(payload, 'utf8'), keyObj);
+  manifest.integrity.sigAlg = 'ed25519';
+  manifest.integrity.signature = sig.toString('base64');
+  return manifest;
+}
+
+export function buildPeriodic3dZip({
+  rootDir = ROOT_DIR,
+  outDir = null,
+  mergeManifest = true,
+  mergeManifestPath = '',
+  ed25519PrivateKey = '',
+  ed25519PublicKeys = null,
+} = {}) {
   const resolvedRoot = path.resolve(rootDir);
   const resolvedOut = path.resolve(outDir || path.join(resolvedRoot, 'dist', 'dlc'));
   const files = readSources(resolvedRoot);
   const manifest = makeManifest(files);
+  maybeSignDlcManifest(manifest, ed25519PrivateKey);
   const manifestData = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   const entries = [{ name: 'dlc.manifest.json', data: manifestData }, ...[...files].map(([name, data]) => ({ name, data }))];
   const zip = buildZip(entries);
   const trustedUiReleases = {
     [PACK_ID]: { files: Object.fromEntries(Object.entries(manifest.integrity.files).map(([k, v]) => [k, [v]])) },
   };
-  const prepared = prepareDlcZipInstall(zip, { expectedPackId: PACK_ID, expectedKind: 'ui-addon', currentPrismVersion: '1.0.9', trustedUiReleases }, {
+  const prepared = prepareDlcZipInstall(zip, {
+    expectedPackId: PACK_ID,
+    expectedKind: 'ui-addon',
+    currentPrismVersion: '1.0.9',
+    trustedUiReleases,
+    ...(ed25519PublicKeys ? { trustedEd25519Pubkeys: ed25519PublicKeys } : {}),
+  }, {
     parseSafeZipBuffer, validateDlcPackManifest, validateZipEntryPath, sha256Hex,
   });
   if (!prepared.ok) throw new Error(`periodic_3d_zip_self_check_failed:${prepared.error}`);
@@ -352,6 +388,8 @@ export function buildWallpaperSceneEngineZip({
   allowUnregisteredDevExe = false,
   mergeManifest = true,
   mergeManifestPath = '',
+  ed25519PrivateKey = '',
+  ed25519PublicKeys = null,
 } = {}) {
   if (typeof exePath !== 'string' || !exePath.trim() || exePath.includes('\0')) {
     throw new Error('missing_wgc_bridge_exe');
@@ -382,6 +420,7 @@ export function buildWallpaperSceneEngineZip({
       files: { [ENGINE_BRIDGE_REL]: exeSha256 },
     },
   };
+  maybeSignDlcManifest(manifest, ed25519PrivateKey);
   const manifestData = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   const entries = [
     { name: 'dlc.manifest.json', data: manifestData },
@@ -395,6 +434,7 @@ export function buildWallpaperSceneEngineZip({
     platform: 'win32',
     arch: 'x64',
     sha256Verified: true,
+    ...(ed25519PublicKeys ? { trustedEd25519Pubkeys: ed25519PublicKeys } : {}),
     ...(allowUnregisteredDevExe === true
       ? { trustedEngineReleases: { [ENGINE_PACK_ID]: { files: { [ENGINE_BRIDGE_REL]: [exeSha256] } } } }
       : {}),
@@ -453,6 +493,7 @@ function parseCliArgs(args) {
     else if (arg === '--register-wgc-exe') opts.registerWgcExe = args[++i] || '';
     else if (arg === '--register-wgc-sha256') opts.registerWgcSha256 = args[++i] || '';
     else if (arg === '--allow-unregistered-dev-exe') opts.allowUnregisteredDevExe = true;
+    else if (arg === '--ed25519-key') opts.ed25519Key = args[++i] || '';
   }
   return opts;
 }
@@ -462,6 +503,7 @@ function cli() {
   const mergeOpts = {
     ...(opts.mergeManifest === false ? { mergeManifest: false } : {}),
     ...(opts.mergeManifestPath ? { mergeManifestPath: opts.mergeManifestPath } : {}),
+    ...(opts.ed25519Key ? { ed25519PrivateKey: opts.ed25519Key } : {}),
   };
   let result;
   if (opts.registerWgcExe) {

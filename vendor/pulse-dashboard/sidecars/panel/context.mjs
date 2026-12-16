@@ -118,7 +118,7 @@ const CAPACITY_SOURCES=new Set([
  'default-fallback',
 ]);
 const cleanRouteTag=v=>typeof v==='string'&&v.trim()?v.trim().replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,256):null;
-export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=false,estimatedAfterCompaction=false,source=null,capacitySource=null,routedModel=null,selectedModel=null,modelEnum=null,routeMismatch=false}={}){
+export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=false,estimatedAfterCompaction=false,compactedCount=0,source=null,capacitySource=null,routedModel=null,selectedModel=null,modelEnum=null,routeMismatch=false}={}){
  if(!metadata||typeof metadata!=='object'||Array.isArray(metadata))return null;
  const usedTokens=count(metadata.estimatedTokensUsed),rawMax=count(metadata.maxContextTokens);
  if(usedTokens===null)return null;
@@ -132,6 +132,7 @@ export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=fal
  const providerMaxTokens=keepExplicitRef?rawMax:(reference?.tokens??null);
  const providerCapacityLabel=keepExplicitRef?rawMax.toLocaleString('en-US'):(reference?.label??null);
  const isCompacted=compacted===true||estimatedAfterCompaction===true;
+ const cmpCount=Number.isFinite(Number(compactedCount))&&Number(compactedCount)>0?Math.floor(Number(compactedCount)):(isCompacted?1:0);
  const resolvedSource=typeof source==='string'&&CONTEXT_SOURCES.has(source)?source:'Antigravity context window metadata';
  const rm=cleanRouteTag(routedModel),sm=cleanRouteTag(selectedModel),me=cleanRouteTag(modelEnum);
  return {
@@ -146,7 +147,7 @@ export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=fal
   model:formatModelName(model),
   sampledAt:typeof sampledAt==='string'&&Number.isFinite(Date.parse(sampledAt))?new Date(sampledAt).toISOString():null,
   source:resolvedSource,estimated:true,
-  ...(isCompacted?{compacted:true,estimatedAfterCompaction:true}:{}),
+  ...(isCompacted?{compacted:true,estimatedAfterCompaction:true,compactedCount:cmpCount}:(cmpCount>0?{compactedCount:cmpCount}:{})),
   ...(rm?{routedModel:rm}:{}),...(sm?{selectedModel:sm}:{}),...(me?{modelEnum:me}:{}),
   ...(routeMismatch===true?{routeMismatch:true}:{}),
  };
@@ -156,11 +157,12 @@ export function safeContext(value){
  // Recalculate all derived fields and provider references. Never trust ratios,
  // arbitrary source URLs, unsupported limits or additional saved properties.
  const isCompacted=value.compacted===true||value.estimatedAfterCompaction===true;
+ const cmpCount=Number.isFinite(Number(value.compactedCount))&&Number(value.compactedCount)>0?Math.floor(Number(value.compactedCount)):(isCompacted?1:0);
  const source=typeof value.source==='string'&&CONTEXT_SOURCES.has(value.source)?value.source:null;
  const capacitySource=typeof value.capacitySource==='string'&&CAPACITY_SOURCES.has(value.capacitySource)?value.capacitySource:null;
  return contextMetrics(
   {estimatedTokensUsed:value.usedTokens,maxContextTokens:value.maxTokens},
-  {model:value.model,sampledAt:value.sampledAt,compacted:isCompacted,estimatedAfterCompaction:isCompacted,source,capacitySource,
+  {model:value.model,sampledAt:value.sampledAt,compacted:isCompacted,estimatedAfterCompaction:isCompacted,compactedCount:cmpCount,source,capacitySource,
    routedModel:value.routedModel,selectedModel:value.selectedModel,modelEnum:value.modelEnum,routeMismatch:value.routeMismatch===true}
  );
 }

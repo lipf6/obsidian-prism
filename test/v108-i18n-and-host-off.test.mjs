@@ -18,7 +18,7 @@ const hostI18nRuntime = require(path.join(ROOT, 'vendor/host-i18n/host-i18n-runt
 const reversePatterns = require(path.join(ROOT, 'vendor/host-i18n/reverse-patterns.js'));
 const zhDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/host-i18n/zh-CN.json'), 'utf8'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function createMiniDom(htmlLang = 'en') {
@@ -339,31 +339,33 @@ test('Battle 2: 8-language contract, zero yue in UI/VALIDATORS, and smooth legac
   assert.equal(i18nCore.normalizeLanguage('es-MX'), 'es');
   assert.equal(i18nCore.normalizeLanguage('fr-CA'), 'fr');
   assert.equal(i18nCore.normalizeLanguage('de-AT'), 'de');
-  assert.equal(i18nCore.normalizeLanguage('pt-BR', 'en'), 'en');
+  assert.equal(i18nCore.normalizeLanguage('vi-VN'), 'vi');
+  assert.equal(i18nCore.normalizeLanguage('pt-BR'), 'pt-BR');
+  assert.equal(i18nCore.normalizeLanguage('it-IT', 'en'), 'en');
 
   // isCjkLanguage strictly true only for zh-CN / zh-TW / ja / ko
   for (const cjk of ['zh-CN', 'zh-TW', 'ja', 'ko']) {
     assert.equal(i18nCore.isCjkLanguage(cjk), true, `${cjk} should be CJK`);
   }
-  for (const latin of ['en', 'es', 'fr', 'de']) {
+  for (const latin of ['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     assert.equal(i18nCore.isCjkLanguage(latin), false, `${latin} must NOT be CJK`);
   }
 });
 
-test('Battle 2 CI Guard: 100% 9-locale parity in i18n-locales.js and 0 CJK leakage in Latin locales', () => {
+test('Battle 2 CI Guard: 100% 11-locale parity in i18n-locales.js and 0 CJK leakage in Latin locales', () => {
   assert.deepEqual(i18nLocales.LANG_IDS, SUPPORTED_8);
   const keys = Object.keys(i18nLocales.UI_TABLE);
   assert.ok(keys.length >= 270, `Expected >=270 UI_TABLE keys, got ${keys.length}`);
 
   for (const key of keys) {
     const row = i18nLocales.UI_TABLE[key];
-    assert.ok(Array.isArray(row) && row.length === 9, `UI_TABLE.${key} must have exactly 9 locales`);
-    for (let i = 0; i < 9; i++) {
+    assert.ok(Array.isArray(row) && row.length === 11, `UI_TABLE.${key} must have exactly 11 locales`);
+    for (let i = 0; i < 11; i++) {
       assert.equal(typeof row[i], 'string', `UI_TABLE.${key}[${i}] must be string`);
       assert.ok(row[i].trim().length > 0, `UI_TABLE.${key}[${i}] must be non-empty`);
     }
-    // Pure EN / ES / FR / DE / TR must never leak CJK characters
-    for (const [idx, code] of [[2, 'en'], [5, 'es'], [6, 'fr'], [7, 'de'], [8, 'tr']]) {
+    // Pure EN / ES / FR / DE / TR / VI / PT-BR must never leak CJK characters
+    for (const [idx, code] of [[2, 'en'], [5, 'es'], [6, 'fr'], [7, 'de'], [8, 'tr'], [9, 'vi'], [10, 'pt-BR']]) {
       assert.equal(
         CJK_RE.test(row[idx]),
         false,
@@ -372,14 +374,14 @@ test('Battle 2 CI Guard: 100% 9-locale parity in i18n-locales.js and 0 CJK leaka
     }
   }
 
-  for (const lang of ['en', 'es', 'fr', 'de', 'tr']) {
+  for (const lang of ['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.equal(CJK_RE.test(ui.swarmSplitSub(68, 32)), false, `swarmSplitSub leaked CJK in ${lang}`);
     assert.equal(CJK_RE.test(ui.showMoreN(4)), false, `showMoreN leaked CJK in ${lang}`);
   }
 
   // Unknown language falls back to EN, never zh-CN
-  const unknownUi = i18nLocales.getUiStrings('pt-BR');
+  const unknownUi = i18nLocales.getUiStrings('it-IT');
   const enUi = i18nLocales.getUiStrings('en');
   assert.equal(unknownUi.sectionTitle, enUi.sectionTitle);
   assert.equal(CJK_RE.test(unknownUi.foldExpandHint), false);
@@ -434,7 +436,7 @@ test('Battle 2 Channel 1 Slimming (< 550 KB across all 9 language modes), SYNC_R
     cdp.resetBundleCacheStats();
     const sCold = cdp.buildSettingsChannelExpression(null, { cachePath });
     const mCold = cdp.buildMascotChannelExpression({ mascot: 'crab' }, { cachePath });
-    assert.ok(sCold.length > 20_000);
+    assert.ok(sCold.length > 1_000 && sCold.length <= 8_192);
     assert.ok(mCold.length > 10_000);
 
     // Reload fresh cdp module to verify cold-process disk hit
@@ -558,7 +560,7 @@ test('Battle 2 hostLocalization="off": reverse English restoration, 3-tier gentl
   assert.equal(inst.getStatus().status, 'off');
 });
 
-test('Battle 2 Settings Panel: displays off-enforced chip and off-blocked amber notice without CJK leak in EN', () => {
+test('Battle 2 Settings Bridge & UI Table: zero CJK leak in EN bridge and hostLocStatus copies remain intact', () => {
   const env = createMiniDom('en');
   const dlg = env.doc.createElement('div');
   dlg.setAttribute('role', 'dialog');
@@ -578,62 +580,19 @@ test('Battle 2 Settings Panel: displays off-enforced chip and off-blocked amber 
   globalThis.document = env.doc;
   globalThis.window = env.win;
 
-  const mountWithStatus = (statusAttr) => {
-    if (statusAttr) env.rootEl.setAttribute('data-ag-prism-host-i18n', statusAttr);
-    else env.rootEl.removeAttribute('data-ag-prism-host-i18n');
-    const sec = env.doc.getElementById('ag-cs-settings-sec');
-    if (sec) sec.remove();
+  try {
+    env.rootEl.setAttribute('data-ag-prism-host-i18n', 'off-enforced');
     settingsPanel.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
       getLang: () => 'en',
-      uiText: (l) => i18nLocales.getUiStrings(l || 'en'),
-      isZh: () => false,
-      i18nCore,
-      formatSettingsSummary: () => 'Obsidian · Daylight Crystal · Ultra',
-      resolveSettingRowActiveValue: (k) => (k === 'hostLocalization' ? 'off' : k === 'language' ? 'en' : undefined),
-      isSettingButtonMatch: (k, btnValJson, curVal) => JSON.stringify(curVal) === btnValJson,
-      saveSetting: () => {},
-      saveSettingsBatch: () => {},
-      getConfig: () => ({ ...cdp.DEFAULT_CONFIG, language: 'en', hostLocalization: 'off' }),
-      getThoughtTranslateMode: () => 'off',
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
+      document: env.doc,
       runGuardedMut: (fn) => fn(),
     });
-    env.doc.getElementById('ag-cs-settings-sec')?.__ensureFoldBody?.();
-  };
-
-  const stripAllowedProperNouns = (txt) =>
-    String(txt || '')
-      .replace(/简体中文|繁體中文|日本語|한국어|月上寒/g, '');
-
-  try {
-    mountWithStatus('off-enforced');
     const secEnforced = env.doc.getElementById('ag-cs-settings-sec');
-    assert.ok(secEnforced, 'Settings section must mount');
-    assert.equal(
-      CJK_RE.test(stripAllowedProperNouns(secEnforced.textContent)),
-      false,
-      `EN settings panel leaked CJK: ${stripAllowedProperNouns(secEnforced.textContent)}`
-    );
-    const langBtns = secEnforced.querySelectorAll('button[data-ag-cs-key="language"]');
-    assert.equal(langBtns.length, 9, 'Must render exactly 9 language buttons (no yue)');
-    assert.ok(
-      secEnforced.textContent.includes(i18nLocales.getUiStrings('en').hostLocStatusEnforced),
-      'Must show off-enforced status text'
-    );
-
-    mountWithStatus('off-blocked');
-    const secBlocked = env.doc.getElementById('ag-cs-settings-sec');
-    assert.ok(
-      secBlocked.textContent.includes(i18nLocales.getUiStrings('en').hostLocStatusBlocked),
-      'Must show off-blocked amber notice text'
-    );
-    assert.equal(
-      CJK_RE.test(stripAllowedProperNouns(secBlocked.textContent)),
-      false,
-      'EN settings panel (off-blocked) must have 0 CJK'
-    );
+    assert.ok(secEnforced && secEnforced.getAttribute('data-ag-prism-settings-bridge') === '1', 'Settings bridge must mount');
+    assert.equal(CJK_RE.test(secEnforced.textContent), false, `EN settings bridge leaked CJK: ${secEnforced.textContent}`);
+    assert.equal(CJK_RE.test(i18nLocales.getUiStrings('en').hostLocStatusEnforced), false);
+    assert.equal(CJK_RE.test(i18nLocales.getUiStrings('en').hostLocStatusBlocked), false);
   } finally {
     globalThis.document = origDoc;
     globalThis.window = origWin;
@@ -699,7 +658,7 @@ test('Battle 2 Regression: hostLocalization="off" restores under data-ag-cs-win-
   assert.equal(seeAllBtn.textContent, '查看全部 (24)');
 });
 
-test('Battle 2 Regression: Channel 1 hot-reload never clobbers full UI_TABLE with 43-key lite shim & requests Ch9 if stale settingsPanel has only lite shim', () => {
+test('Battle 2 Regression: Channel 1 hot-reload requests Ch9 when __agPrismSettingsPanel is missing and syncs bridge cleanly once Ch9 loads', () => {
   const env = createMiniDom('en');
   const dlg = env.doc.createElement('div');
   dlg.setAttribute('role', 'dialog');
@@ -732,8 +691,6 @@ test('Battle 2 Regression: Channel 1 hot-reload never clobbers full UI_TABLE wit
     performance: { now: () => 0 },
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     [cdp.SETTING_BINDING]: (payload) => bindingCalls.push(JSON.parse(payload)),
-    // Simulate stale settingsPanel left from previous hot-reload WITHOUT full locales
-    __agPrismSettingsPanel: settingsPanel,
   };
   sandbox.window = sandbox;
   sandbox.self = sandbox;
@@ -743,24 +700,22 @@ test('Battle 2 Regression: Channel 1 hot-reload never clobbers full UI_TABLE wit
   const ch1Expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN' });
   vm.runInNewContext(ch1Expr, sandbox);
 
-  // Must NOT mount broken English settings panel with only 43-key lite shim; MUST request Channel 9!
-  assert.equal(env.doc.getElementById('ag-cs-settings-sec'), null, 'Must not render partial English settings panel before full locales arrive');
+  assert.equal(env.doc.getElementById('ag-cs-settings-sec'), null, 'Must not mount settings bridge before Channel 9 loads');
   assert.ok(
     bindingCalls.some((c) => c && c.action === 'request-settings-panel'),
-    'Must request Channel 9 when stale __agPrismSettingsPanel lacks full locales'
+    'Must request Channel 9 when __agPrismSettingsPanel is missing'
   );
 
-  // Delivering Channel 9 mounts full Chinese settings panel immediately
+  // Delivering Channel 9 mounts lightweight Chinese settings bridge immediately
   vm.runInNewContext(cdp.buildSettingsChannelExpression(), sandbox);
   const sec = env.doc.getElementById('ag-cs-settings-sec');
-  assert.ok(sec, 'Settings panel must mount once Channel 9 delivers full locales');
-  sec.__ensureFoldBody?.();
-  assert.equal(sec.querySelector('[data-ag-cs-row="language"] [data-k="t"]')?.textContent, '界面语言');
+  assert.ok(sec && sec.getAttribute('data-ag-prism-settings-bridge') === '1');
+  assert.equal(sec.getAttribute('data-ag-locale'), 'zh-CN');
 
-  // Subsequent Channel 1 hot-reload must NEVER overwrite full locales (UI_TABLE) with lite shim!
+  // Subsequent Channel 1 hot-reload preserves Ch9 bridge & __agSettingsReady cleanly
   vm.runInNewContext(ch1Expr, sandbox);
-  assert.equal(Boolean(sandbox.__agCsLocales.__isFullLocales || sandbox.__agCsLocales.UI_TABLE), true);
-  assert.equal(sandbox.__agCsLocales.getUiStrings('zh-CN').setLanguageTitle, '界面语言');
+  assert.equal(sandbox.__agSettingsReady, true);
+  assert.equal(env.doc.getElementById('ag-cs-settings-sec')?.getAttribute('data-ag-locale'), 'zh-CN');
 });
 
 test('Battle 2 Regression: Isolated Context pause/resume expressions reversibly mute yiheng8023 __AGY_CACHE__ without mutating Map.prototype or entries', () => {
@@ -986,16 +941,16 @@ test('Pre-release hardening: Ch1->Ch9 brand-mark slimming, Mascot cleanup select
   assert.ok(ch1Bytes < 549_500, `Channel 1 must keep safe headroom (< 549,500 B), got ${ch1Bytes} B`);
 
   const ch9Expr = cdp.buildSettingsChannelExpression();
-  assert.ok(ch9Expr.includes('ag-cs-brand-logo-svg'), 'Channel 9 must bundle assets/brand-mark-svg.js');
-  assert.ok(ch9Expr.includes('__agPrismBrandLogoSvg'), 'Channel 9 must define __agPrismBrandLogoSvg');
-  assert.ok(cdp.SETTINGS_REMOVE_EXPRESSION.includes('__agPrismBrandLogoSvg'), 'SETTINGS_REMOVE_EXPRESSION must clean __agPrismBrandLogoSvg');
+  assert.ok(Buffer.byteLength(ch9Expr, 'utf8') <= 8192, `Channel 9 bridge must stay <= 8,192 B (got ${Buffer.byteLength(ch9Expr, 'utf8')})`);
+  assert.equal(ch9Expr.includes('ag-cs-brand-logo-svg'), false, 'Lightweight Channel 9 bridge must not inline brand-mark-svg.js');
+  assert.ok(cdp.SETTINGS_REMOVE_EXPRESSION.includes('__agPrismSettingsPanel'));
 
-  // Verify SETTINGS_REMOVE_EXPRESSION removes __agPrismBrandLogoSvg at runtime
+  // Verify SETTINGS_REMOVE_EXPRESSION cleans __agSettingsReady & __agPrismSettingsPanel at runtime
   const sEnv = createMiniDom('en');
-  sEnv.win.__agPrismBrandLogoSvg = '<svg/>';
+  sEnv.win.__agSettingsReady = true;
   sEnv.win.__agPrismSettingsPanel = {};
   vm.runInNewContext(cdp.SETTINGS_REMOVE_EXPRESSION, sEnv.win);
-  assert.equal(sEnv.win.__agPrismBrandLogoSvg, undefined);
+  assert.equal(sEnv.win.__agSettingsReady, undefined);
   assert.equal(sEnv.win.__agPrismSettingsPanel, undefined);
 
   // 2) Mascot cleanup selectors + dispose()/sync() + [data-ag-cs-crab-anchor] & data-ag-cs-mascot-drag

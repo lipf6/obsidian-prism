@@ -285,10 +285,10 @@ test('context-menu-btw mounts menu/toast/copy-textarea in #ag-prism-overlay-port
   assert.equal(menu.parentElement, portal, 'context menu must mount inside #ag-prism-overlay-portal, not directly under <body>');
   assert.equal(env.bodyDirectAppends.length, 1, '<body> must receive only the persistent portal node');
 
-  // 2) Strictly 0 <hr> tags; separators must be <div role="separator"> to prevent .md-divider-spacing hr + * invalidation
+  // 2) Strictly 0 <hr> tags; M4 renders top icon rail + 1 <div role="separator"> + <=5 items (0 Shift footer)
   assert.equal(menu.querySelectorAll('hr').length, 0, 'context menu must render strictly 0 <hr> elements');
   const seps = menu.querySelectorAll('[role="separator"]');
-  assert.equal(seps.length, 2, 'selection mode must render 2 <div role="separator"> dividers');
+  assert.equal(seps.length, 1, 'selection mode must render 1 <div role="separator"> divider between rail and items');
   for (const sep of seps) {
     assert.equal(sep.tagName, 'DIV', 'separator must be a <div> element');
   }

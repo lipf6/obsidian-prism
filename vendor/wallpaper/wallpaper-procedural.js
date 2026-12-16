@@ -163,7 +163,7 @@
       if (old.className) nx.className = old.className;
       if (old.style && nx.style && typeof old.style.cssText === 'string' && old.style.cssText) nx.style.cssText = old.style.cssText;
       if (typeof old.getAttribute === 'function' && typeof nx.setAttribute === 'function') {
-        for (const a of ['aria-hidden', 'translate', 'data-no-translate', 'data-ag-localization-skip', 'data-agy-no-translate', 'data-antigravity-zh-skip', 'data-ag-no-i18n', 'data-ag-owned']) {
+        for (const a of ['aria-hidden', 'translate', 'data-no-translate', 'data-ag-localization-skip', 'data-agy-no-translate', 'data-antigravity-zh-skip', 'data-ag-no-i18n', 'data-agi18n-ignore', 'data-ag-owned']) {
           const v = old.getAttribute(a);
           if (v !== null) nx.setAttribute(a, v);
         }

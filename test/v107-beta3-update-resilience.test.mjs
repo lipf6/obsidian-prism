@@ -255,6 +255,7 @@ test('盲区 1 & 4 (Windows C#): 死端口探活、非默认目录快捷方式�
         '/r:System.Net.Http.dll',
         path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
         probeCs,
       ],
       { stdio: 'pipe' }
@@ -376,6 +377,7 @@ test('盲区 1 (Windows Watcher E2E): 残留死端口 DevToolsActivePort 不再�
     windowsHide: true,
   });
 
+  let standaloneWatcher = null;
   try {
     buildInstaller({ outputPath: installerExe });
     const env = {
@@ -413,7 +415,15 @@ test('盲区 1 (Windows Watcher E2E): 残留死端口 DevToolsActivePort 不再�
       child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`installer exit ${code}`))));
     });
 
-    // 即使 DevToolsActivePort 存在残留死端口，Watcher 必须穿透进入裸启检测并写入 .relaunch-prompt-state.json
+    assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false, 'installer.exe must NOT spawn resident watcher');
+    standaloneWatcher = spawn(
+      path.join(installDir, 'obsidian-prism-watcher.exe'),
+      ['--watch', '--dir', installDir, '--plugin-dir', pluginDir, '--no-native-daemon'],
+      { stdio: 'ignore', windowsHide: true, env }
+    );
+    standaloneWatcher.unref();
+
+    // 即使 DevToolsActivePort 存在残留死端口，Watcher --watch 必须穿透进入裸启检测并写入 .relaunch-prompt-state.json
     const promptStatePath = path.join(pluginDir, '.relaunch-prompt-state.json');
     const stateObj = await waitFor(() => {
       if (!fs.existsSync(promptStatePath)) return null;
@@ -438,6 +448,7 @@ test('盲区 1 (Windows Watcher E2E): 残留死端口 DevToolsActivePort 不再�
     const staleMatches = logText.match(/检测到残留无效调试端口|Detected stale debug port/g) || [];
     assert.equal(staleMatches.length, 1, `Expected stale-port log deduplicated to 1 occurrence, got ${staleMatches.length}`);
   } finally {
+    try { if (standaloneWatcher) standaloneWatcher.kill(); } catch {}
     try { dummyBareHost.kill(); } catch {}
     try {
       const pidFile = path.join(installDir, '.watch.pid');
@@ -991,6 +1002,7 @@ test('#229 [P1-6] (Windows C#): 内存级 hostKey 去重兜底、ACCESS_DENIED/�
         '/r:System.Net.Http.dll',
         path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
         probeCs,
       ],
       { stdio: 'pipe' }

@@ -474,7 +474,7 @@ test('3) host-workbench-enhancer.js marks fold button and nav outline popover on
 });
 
 test('4) thought-client.js & thought-settings-ui.js mark owned UI roots/badges/buttons/errors only and leave host thought panel untouched', async () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const settingsUiSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-settings-ui.js'), 'utf8');
 
   const env = createDomEnv();

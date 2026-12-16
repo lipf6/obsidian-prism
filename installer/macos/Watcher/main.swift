@@ -269,7 +269,7 @@ final class WatcherApp {
         var attaching: Set<String> = []
         var lastDirStamp: [String: String] = [:]
 
-        // 懒加载兜底脚本：仅在确认原生 Daemon 离线、由 Watcher 接管时才读取拼接
+        // Lazy-load fallback scripts when native Daemon is offline
         let ensureFallbackScriptsLoaded: () -> Void = {
             stateLock.lock(); if fallbackScriptsLoaded { stateLock.unlock(); return }; stateLock.unlock()
             guard let m = try? PluginManifest.load(baseDir: self.baseDir), let expr = try? CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: m) else { return }
@@ -603,7 +603,7 @@ final class WatcherApp {
 
         let runMainWatchLoop: () -> Void = { [self] in
             while !isExiting() {
-            // Drain autoreleased Foundation/CFNetwork objects on every poll iteration.
+            // Drain autoreleased objects each iteration.
             autoreleasepool {
             stateLock.lock()
             var isManualInFlight = manualArchiveInFlight
@@ -638,13 +638,13 @@ final class WatcherApp {
                         livePages = probed
                     }
                 }
-                if !noNativeDaemon && !pluginDir.isEmpty && !self.shouldSuppressNativeDaemonRespawn(manualInFlight: isManualInFlight) {
+                if !noNativeDaemon && !pluginDir.isEmpty && !self.shouldSuppressNativeDaemonRespawn(pluginDir: pluginDir, manualInFlight: isManualInFlight) {
                     if let activeLivePort = livePort, Date().timeIntervalSince(lastDaemonSpawnAttempt) >= 6.0 {
                         lastDaemonSpawnAttempt = Date()
                         if CdpHelper.ensureNativeDaemonRunning(pluginDir: pluginDir, cdpPort: activeLivePort, log: { msg in
                             self.log("[+] \(msg)")
                         }) {
-                            // 1.5s 避让窗口等待原生 Daemon 落锁接管，防未压缩 codeHash 抢注引发二次全量重注
+                            // Wait up to 1.5s for native Daemon lock
                             for _ in 0..<10 where !isExiting() {
                                 if CdpHelper.isNativeDaemonAlive(pluginDir: pluginDir) { break }
                                 _ = exitSem.wait(timeout: .now() + .milliseconds(150))
@@ -676,7 +676,7 @@ final class WatcherApp {
                 log(InstallerI18n.tr("[+] 原生 Sidecar Daemon 已离线，Watcher 接管实时注入", "[+] Native Sidecar Daemon went offline; Watcher taking over live injection"))
             }
 
-            // DispatchSource 已监听目录变更；仅在 dirSource 不可用且进入兜底态时才降级扫描
+            // Fallback scan when dirSource is unavailable
             if dirSource == nil && fallbackScriptsLoaded {
                 reloadQueue.sync { performReload(nil) }
             }
@@ -906,7 +906,7 @@ final class WatcherApp {
             }
             return parsedRows == 0
         } catch {
-            // 进程查询失败一律 fail-closed，绝不冒险移动文件
+            // Fail-closed on process query error
             return true
         }
     }
@@ -953,8 +953,18 @@ final class WatcherApp {
         return ageSec >= -15.0 && ageSec < 120.0
     }
 
-    private func shouldSuppressNativeDaemonRespawn(manualInFlight: Bool) -> Bool {
-        return manualInFlight || hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore()
+    private func hasSidecarManifest(pluginDir: String) -> Bool {
+        guard !pluginDir.isEmpty else { return false }
+        let s = (pluginDir as NSString).appendingPathComponent("sidecars")
+        let d = (s as NSString).appendingPathComponent("daemon")
+        let f = (d as NSString).appendingPathComponent("sidecar.json")
+        guard ![s, d, f].contains(where: CdpHelper.isSymbolicLinkOrUnsafePath) else { return false }
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: f, isDirectory: &isDir) && !isDir.boolValue
+    }
+
+    private func shouldSuppressNativeDaemonRespawn(pluginDir: String, manualInFlight: Bool) -> Bool {
+        return hasSidecarManifest(pluginDir: pluginDir) || manualInFlight || hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore()
     }
 
     private func tryClaimPendingArchiveTask() -> String? {
@@ -1117,7 +1127,7 @@ final class WatcherApp {
     }
 
     private func stateObjMatchesCurrentHost(_ obj: [String: JsonValue], pid: Int32, startTimeMs: Int64, hostVersion: String) -> Bool {
-        // 跨版本更新自动复位：若宿主版本发生变化，旧版本的“稍后”决定不再静音新版本
+        // Reset stale "later" on host version change
         let savedVersion = (obj["hostVersion"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !hostVersion.isEmpty && !savedVersion.isEmpty && savedVersion != hostVersion {
             return false
@@ -1216,7 +1226,7 @@ final class WatcherApp {
                 matched = true
                 rememberPromptedInMemory(pid: bare.pid, startTimeMs: bare.startTimeMs, hostVersion: hostVersion)
             } else {
-                // 新进程 PID 或新版本出现时自动复位旧的跳过记录，防止旧“稍后”永久静音
+                // Reset stale skip record on new PID/version
                 try? fm.removeItem(atPath: statePath)
                 if !resetLogged {
                     resetLogged = true
@@ -1230,7 +1240,7 @@ final class WatcherApp {
 
     private func recordPromptedForHostWithVersion(bare: BareHostAppInfo, hostVersion: String, decision: String) {
         guard bare.pid > 0 else { return }
-        // 先记入进程内 Set<String> 兜底，即使磁盘只读/满或写盘失败也绝不每 2s 无限弹窗
+        // Cache in-memory first to avoid repeat prompts on write failure
         rememberPromptedInMemory(pid: bare.pid, startTimeMs: bare.startTimeMs, hostVersion: hostVersion)
         let hostKey = makePromptHostKey(pid: bare.pid, startTimeMs: bare.startTimeMs, hostVersion: hostVersion)
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
@@ -1252,7 +1262,7 @@ final class WatcherApp {
             do {
                 try fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: nil)
                 try payload.write(toFile: tmpPath, atomically: true, encoding: .utf8)
-                // 写盘前无条件移除旧路径（含 lstat 存在但目标失效的悬空软链，避免 fileExists 为 false 导致 moveItem 报 EEXIST）
+                // Remove stale path/dangling symlink before rename
                 removePathIncludingDanglingSymlink(statePath)
                 try? fm.removeItem(atPath: statePath)
                 #if canImport(Darwin)

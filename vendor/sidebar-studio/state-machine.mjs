@@ -1,5 +1,7 @@
 // Obsidian Prism 双极工作台共享纯状态机（零 DOM/IO 纯函数）
 import { TR_GREETING_POOL, TR_HERO_GREETING_POOL } from './greetings-tr.mjs';
+import { VI_GREETING_POOL, VI_HERO_GREETING_POOL } from './greetings-vi.mjs';
+import { PT_BR_GREETING_POOL, PT_BR_HERO_GREETING_POOL } from './greetings-pt-br.mjs';
 
 export const SCHEMA_VERSION = 2;
 
@@ -188,23 +190,16 @@ export const GREETING_POOLS = Object.freeze({
     ]),
   }),
   de: Object.freeze({
-    withUser: Object.freeze([
-      'Hallo, {user}!',
-      'Schön, dass du da bist, {user}!',
-      'Worüber möchtest du heute sprechen, {user}?',
-      'Bereit, wann immer du willst, {user}.',
-    ]),
-    anonymous: Object.freeze([
-      'Hallo!',
-      'Worüber möchtest du heute sprechen?',
-      'Bereit, wann immer du willst.',
-    ]),
+    withUser: Object.freeze(['Hallo, {user}!', 'Schön, dass du da bist, {user}!', 'Worüber möchtest du heute sprechen, {user}?', 'Bereit, wann immer du willst, {user}.']),
+    anonymous: Object.freeze(['Hallo!', 'Worüber möchtest du heute sprechen?', 'Bereit, wann immer du willst.']),
   }),
   tr: TR_GREETING_POOL,
+  vi: VI_GREETING_POOL,
+  'pt-BR': PT_BR_GREETING_POOL,
 });
 
 export function normalizeGreetingLang(rawLang) {
-  const s = String(rawLang || 'zh-CN').trim().toLowerCase();
+  const s = String(rawLang || 'zh-CN').trim().toLowerCase().replace(/_/g, '-');
   if (s === 'zh-tw' || s === 'zh-hk' || s === 'zh-mo' || s === 'zh-hant' || s.startsWith('zh-hant')) return 'zh-TW';
   if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
   if (s.startsWith('ja')) return 'ja';
@@ -213,6 +208,8 @@ export function normalizeGreetingLang(rawLang) {
   if (s.startsWith('fr')) return 'fr';
   if (s.startsWith('de')) return 'de';
   if (s.startsWith('tr') || s === 'turkish' || s === 'türkçe') return 'tr';
+  if (s.startsWith('vi') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+  if (/^pt(?:$|-)|^portugu[eê]s|^portuguese/.test(s)) return 'pt-BR';
   if (s.startsWith('en')) return 'en';
   return 'zh-CN';
 }
@@ -368,6 +365,8 @@ export const HERO_GREETING_POOLS = Object.freeze({
     ]),
   }),
   tr: TR_HERO_GREETING_POOL,
+  vi: VI_HERO_GREETING_POOL,
+  'pt-BR': PT_BR_HERO_GREETING_POOL,
 });
 
 export function formatHeroGreeting(lang = 'zh-CN', userName = '', seedIndex = 0) {

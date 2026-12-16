@@ -4,19 +4,19 @@ import { OMNI_BINDING } from '../../vendor/omni-viewer/omni-server.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
 import {
   METRICS_BINDING, REPO_BINDING, THOUGHT_BINDING, USAGE_BINDING, INLINE_DIFF_BINDING,
-  SIDEBAR_BINDING, WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING,
+  SIDEBAR_BINDING, WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING, CODEX_MEDIA_BINDING, VISUAL_CAPTURE_BINDING,
   WALLPAPER_MAX_PAYLOAD_BYTES, WALLPAPER_ALLOWED_ACTIONS, SUGGESTER_MAX_PAYLOAD_BYTES, SUGGESTER_ALLOWED_ACTIONS,
 } from './constants.mjs';
 import { serializeJsonForEval, formatJsonArgForEval } from './fs-atomic.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
-import { INLINE_DIFF_MAX_PAYLOAD_BYTES, INLINE_DIFF_MAX_URI_LENGTH } from './inline-diff-filter.mjs';
-import { readSafeInlineDiff } from './inline-diff-service.mjs';
-import { readProjectGitStatus } from './project-git-service.mjs'; // Ch27 侧栏项目 Git 角标，复用本绑定的可信上下文校验
+import { handleInlineDiffRpcBinding } from './inline-diff-rpc.mjs';
 import { deliverPeriodicPickerFullToEntry } from './channel-sync-engine.mjs';
 import { buildMetricsBindingReply } from './metrics-delta.mjs';
 import { handleProjectPartitionsBinding } from './project-partitions-rpc.mjs';
 import { handlePromptEnhancerBinding } from './prompt-enhancer-rpc.mjs';
 import { handleComposerDraftsBinding } from './composer-drafts-rpc.mjs';
+import { handleCodexMediaBinding } from './codex-media-rpc.mjs';
+import { handleVisualCaptureRpcBinding } from './visual-capture-rpc.mjs';
 import { createPrismDockDispatcher } from './rpc-dock-dispatch.mjs';
 import { handlePrismDockBinding, REFRESH_DOCK_AI, refreshLlmCacheFromLegacy } from './prism-dock-rpc.mjs';
 
@@ -323,8 +323,10 @@ async function handleUsageBinding(rpc, entry, payload, executionContextId) {
     tel.beginActivity();
     try {
       const scopeKey = typeof parsed.scopeKey === 'string' ? parsed.scopeKey.trim() : '';
+      const action = parsed.action || 'fetch-batch';
       result = await tel.fetchUsageRollupBatch(parsed.items, {
-        action: parsed.action || 'fetch-batch', includeSummaries: Boolean(parsed.includeSummaries), entry,
+        action, includeSummaries: Boolean(parsed.includeSummaries), entry,
+        ...(action !== 'list-summaries' ? { cachedOnly: parsed.allowRemoteFetch !== true } : {}),
         ...(scopeKey ? { scopeKey } : {}),
       });
     } catch (err) {
@@ -338,53 +340,8 @@ async function handleUsageBinding(rpc, entry, payload, executionContextId) {
   }
 }
 
-async function handleInlineDiffBinding(_rpc, entry, payload, executionContextId) {
-  const initialCtx = typeof executionContextId === 'number' ? entry.contextFrames?.get(executionContextId) : undefined;
-  const expectedDocGen = typeof entry.sidebarDocument === 'number' ? entry.sidebarDocument : null;
-  const checkCtx = () =>
-    isTrustedHostContext(entry, executionContextId, expectedDocGen, {
-      expectedContext: initialCtx,
-      requireTrackedFrames: true,
-    });
-  if (!checkCtx()) return;
-  if (typeof payload !== 'string' || payload.length > INLINE_DIFF_MAX_PAYLOAD_BYTES) return;
-  if (Buffer.byteLength(payload, 'utf8') > INLINE_DIFF_MAX_PAYLOAD_BYTES) return;
-  let parsed;
-  try { parsed = JSON.parse(payload); } catch { return; }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-  if (!Number.isSafeInteger(parsed.id) || parsed.id < 0) return;
-  if (parsed.action === 'readProjectGitStatus') {
-    const gitResp = await readProjectGitStatus(parsed.projects).catch(() => ({ ok: false, error: 'internal_error' }));
-    if (checkCtx()) await sendFireAndForgetEval(entry.session, `window.__agPrismProjectGitResolve?.(${serializeJsonForEval(Math.trunc(Number(parsed.id)))}, ${formatJsonArgForEval(gitResp)})`, executionContextId);
-    return gitResp;
-  }
-  if (parsed.action !== 'readInlineDiff') return;
-  if (typeof parsed.uri !== 'string' || parsed.uri.length > INLINE_DIFF_MAX_URI_LENGTH) return;
-
-  const reqId = serializeJsonForEval(Math.trunc(Number(parsed.id)));
-  const hints =
-    parsed.hints && typeof parsed.hints === 'object' && !Array.isArray(parsed.hints)
-      ? {
-          additions: Number.isSafeInteger(parsed.hints.additions) && parsed.hints.additions >= 0 ? parsed.hints.additions : 0,
-          deletions: Number.isSafeInteger(parsed.hints.deletions) && parsed.hints.deletions >= 0 ? parsed.hints.deletions : 0,
-          ...(parsed.hints.isCreated === true ? { isCreated: true } : {}),
-        }
-      : undefined;
-  const rpcOpts = {};
-  if (hints) rpcOpts.hints = hints;
-  if (parsed.expand === true) rpcOpts.expand = true;
-  let resp;
-  try {
-    resp = await readSafeInlineDiff(parsed.uri, rpcOpts);
-  } catch {
-    resp = { ok: false, error: 'internal_error' };
-  }
-  if (checkCtx()) {
-    const resolveExpr = `window.__agPrismInlineDiffResolve?.(${reqId}, ${formatJsonArgForEval(resp)})`;
-    await sendFireAndForgetEval(entry.session, resolveExpr, executionContextId);
-  }
-  return resp;
-}
+const handleInlineDiffBinding = (rpc, entry, payload, executionContextId) =>
+  handleInlineDiffRpcBinding(rpc, entry, payload, executionContextId, PARTITIONS_RPC_HELPERS);
 
 async function handleOmniBinding(rpc, entry, payload, executionContextId) {
   if (typeof payload !== 'string' || payload.length > 65536) return;
@@ -579,6 +536,8 @@ const PARTITIONS_RPC_HELPERS = Object.freeze({ isTrustedHostContext, resolveTrus
 const dispatchProjectPartitionsBinding = (rpc, entry, payload, ctxId) => handleProjectPartitionsBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchPromptEnhancerBinding = (rpc, entry, payload, ctxId) => handlePromptEnhancerBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchComposerDraftsBinding = (rpc, entry, payload, ctxId) => handleComposerDraftsBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
+const dispatchCodexMediaBinding = (rpc, entry, payload, ctxId) => handleCodexMediaBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
+const dispatchVisualCaptureBinding = (rpc, entry, payload, ctxId) => handleVisualCaptureRpcBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchPrismDockBinding = createPrismDockDispatcher(handlePrismDockBinding, PARTITIONS_RPC_HELPERS);
 
 const STATIC_BINDING_TABLE = Object.freeze({
@@ -587,6 +546,8 @@ const STATIC_BINDING_TABLE = Object.freeze({
   [SIDEBAR_BINDING]: handleSidebarBinding, [WALLPAPER_BINDING]: handleWallpaperBinding, [SUGGESTER_BINDING]: handleSuggesterBinding,
   [PROMPT_ENHANCER_BINDING]: dispatchPromptEnhancerBinding, [PARTITIONS_BINDING]: dispatchProjectPartitionsBinding,
   [COMPOSER_DRAFTS_BINDING]: dispatchComposerDraftsBinding,
+  [CODEX_MEDIA_BINDING]: dispatchCodexMediaBinding,
+  [VISUAL_CAPTURE_BINDING]: dispatchVisualCaptureBinding,
   [PRISM_DOCK_BINDING]: dispatchPrismDockBinding,
 });
 
@@ -632,6 +593,7 @@ export class RpcDispatcher {
     if (name === (cdp?.SUGGESTER_BINDING || SUGGESTER_BINDING)) return handleSuggesterBinding(this, entry, payload, executionContextId);
     if (name === (cdp?.PROMPT_ENHANCER_BINDING || PROMPT_ENHANCER_BINDING)) return dispatchPromptEnhancerBinding(this, entry, payload, executionContextId);
     if (name === (cdp?.COMPOSER_DRAFTS_BINDING || COMPOSER_DRAFTS_BINDING)) return dispatchComposerDraftsBinding(this, entry, payload, executionContextId);
+    if (name === (cdp?.CODEX_MEDIA_BINDING || CODEX_MEDIA_BINDING)) return dispatchCodexMediaBinding(this, entry, payload, executionContextId);
     if (name === (cdp?.PARTITIONS_BINDING || PARTITIONS_BINDING)) return dispatchProjectPartitionsBinding(this, entry, payload, executionContextId);
     const handler = STATIC_BINDING_TABLE[name];
     if (typeof handler === 'function') return handler(this, entry, payload, executionContextId);

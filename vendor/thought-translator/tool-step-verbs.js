@@ -42,6 +42,8 @@
     fr: 'Analysé|Recherché|Exécuté|Exécution|Modifié|Consulté|Exploré|Créé|Mis à jour|Supprimé|Listé|Vérifié|Lu|Arrêté|Publié|En attente|Demande|Lancé|Lancement|Écrit|Récupéré|Arrêté|Annulé|Annulé',
     de: 'Analysiert|Gesucht|Ausgeführt|Läuft|Bearbeitet|Angesehen|Erkundet|Erstellt|Aktualisiert|Gelöscht|Aufgelistet|Geprüft|Gelesen|Beendet|Gepostet|Wartet|Fragt|Gestartet|Wird gestartet|Geschrieben|Abgerufen|Gestoppt|Abgebrochen|Abgebrochen',
     tr: 'İncelendi|Arandı|Çalıştırıldı|Çalışıyor|Düzenlendi|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Okundu|Sonlandırıldı|Gönderildi|Bekleniyor|Soruluyor|Başlatıldı|Başlatılıyor|Yazıldı|Alındı|Durduruldu|İptal edildi|İptal edildi',
+    vi: 'Đã phân tích|Đã tìm kiếm|Đã chạy|Đang chạy|Đã chỉnh sửa|Đã xem|Đã khám phá|Đã tạo|Đã cập nhật|Đã xóa|Đã liệt kê|Đã kiểm tra|Đã đọc|Đã dừng|Đã đăng|Đang chờ|Đang hỏi|Đã khởi chạy|Đang khởi chạy|Đã ghi|Đã tải|Đã dừng|Đã hủy|Đã hủy',
+    'pt-BR': 'Analisado|Pesquisado|Executado|Executando|Editado|Visualizado|Explorado|Criado|Atualizado|Excluído|Listado|Verificado|Lido|Encerrado|Publicado|Aguardando|Perguntando|Iniciado|Iniciando|Gravado|Obtido|Parado|Cancelado|Cancelado',
   });
 
   const TOOL_STEP_VERB_MAP = Object.create(null);
@@ -65,6 +67,8 @@
     if (s === 'fr' || s.startsWith('fr-')) return 'fr';
     if (s === 'de' || s.startsWith('de-')) return 'de';
     if (s === 'tr' || s.startsWith('tr-') || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
+    if (s === 'vi' || s.startsWith('vi-') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+    if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
     if (s === 'en' || s.startsWith('en-')) return 'en';
     return '';
   }

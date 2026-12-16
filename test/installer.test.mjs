@@ -539,7 +539,7 @@ test(
       assert.equal(installResult.ok, true);
       assert.equal(installResult.nativePluginDeployed, true);
       assert.equal(installResult.preservedExistingConfig, false);
-      assert.deepEqual(installResult.injectedPages, ['Antigravity']);
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false, 'installer.exe must NOT leave a resident watcher running');
       const hostRegistryAfterInstall = JSON.parse(fs.readFileSync(sandboxHostCfgPath, 'utf8'));
       assert.deepEqual(hostRegistryAfterInstall.plugins['obsidian-prism'], { enabled: true });
       assert.ok(fs.existsSync(path.join(installDir, 'obsidian-prism-watcher.exe')));
@@ -553,7 +553,16 @@ test(
       for (const chId of ['telemetry', 'effortSlider', 'workbenchEnhancer', 'contextMenu']) {
         assert.ok(fs.existsSync(path.join(installDir, 'runtime-channels', `${chId}.js`)), `installer.exe must deploy runtime-channels/${chId}.js`);
       }
-      assert.ok(fs.existsSync(path.join(installDir, '.watch.pid')));
+
+      // Explicitly launch legacy --watch mode to exercise watcher CDP injection, hot-reload & yield contracts
+      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
+      const standaloneWatcher = spawn(
+        watcherExe,
+        ['--watch', '--dir', installDir, '--plugin-dir', nativePluginDir, '--cdp-port', String(port), '--no-native-daemon'],
+        { stdio: 'ignore', windowsHide: true }
+      );
+      standaloneWatcher.unref();
+      await waitFor(() => (fs.existsSync(path.join(installDir, '.watch.pid')) && mockCdp.getLastInjectedExpr() ? true : null), 10000, 100);
 
       // Verify full 5-channel native Sidecar plugin directory deployed cleanly
       assert.ok(fs.existsSync(path.join(nativePluginDir, 'plugin.json')));
@@ -606,7 +615,6 @@ test(
       assert.ok(injectedExpr.includes(`"lightPreset":"${expectedCfgObj.lightPreset}"`));
 
       // Verify watcher --once CLI mode works standalone against CDP
-      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
       const onceOut = path.join(workDir, 'once.json');
       await runExe(
         watcherExe,
@@ -947,6 +955,10 @@ test(
       );
       const statusObj = JSON.parse(fs.readFileSync(outStatus, 'utf8'));
       assert.equal(statusObj.nativeDaemonAlive, true);
+      assert.equal(typeof statusObj.startupShortcut, 'boolean');
+      assert.equal(statusObj.watcherResident, false);
+      assert.equal(statusObj.watcherMode, 'on-demand');
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false, 'installer.exe must NOT spawn resident watcher');
 
       // Wait for all 6 privileged 5-channel bindings to be registered by sidecars/daemon/main.mjs
       const requiredBindings = [
@@ -965,7 +977,7 @@ test(
             .map((c) => c.params.name)
         );
         return requiredBindings.every((b) => bound.has(b)) ? true : null;
-      }, 15000, 120);
+      }, 30000, 120);
 
       // Verify Untitled Conversation Swarm Full View was injected alongside Antigravity main window (2 pages, bare Untitled/launchpad skipped).
       // Under loaded CI runners the native Sidecar daemon may finish initial bundling right after installer.exe returns installRes,
@@ -973,7 +985,7 @@ test(
       await waitFor(() => {
         const ids = mockCdp.getInjectedTargetIds();
         return ids.includes('SWARM_FULL_VIEW_1') ? ids : null;
-      }, 10000, 120);
+      }, 20000, 120);
       if (installRes.injectedPages.length > 0) {
         assert.ok(
           installRes.injectedPages.some((t) => t.startsWith('Untitled Conversation')),
@@ -984,20 +996,39 @@ test(
       assert.equal(mockCdp.getInjectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must never be injected');
       assert.equal(mockCdp.getConnectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must not even be connected');
 
-      // Kill the native daemon and verify background C# Watcher auto-respawns it
+      // Explicitly launch legacy --watch watcher to verify #433 single-sovereignty lock while sidecar.json exists vs removed
+      const watchProc433 = spawn(
+        path.join(installDir, 'obsidian-prism-watcher.exe'),
+        ['--watch', '--dir', installDir, '--plugin-dir', nativePluginDir, '--cdp-port', String(port)],
+        { stdio: 'ignore', windowsHide: true, env: bareEnv }
+      );
+      watchProc433.unref();
+      await waitFor(() => (fs.existsSync(path.join(installDir, '.watch.pid')) ? true : null), 8000, 100);
+
+      // Kill the native daemon: #433 single-sovereignty yields while sidecar.json exists, then auto-respawns once sidecar.json is removed
       const pidFile = path.join(nativePluginDir, '.daemon.pid');
+      const sidecarManifest = path.join(nativePluginDir, 'sidecars', 'daemon', 'sidecar.json');
       const firstLock = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
       assert.ok(firstLock.pid > 0);
       try {
         process.kill(firstLock.pid);
       } catch {}
 
+      await new Promise((r) => setTimeout(r, 2200));
+      const lockWhileSidecarExists = fs.existsSync(pidFile) ? JSON.parse(fs.readFileSync(pidFile, 'utf8')) : null;
+      assert.equal(
+        Boolean(lockWhileSidecarExists && lockWhileSidecarExists.pid > 0 && lockWhileSidecarExists.pid !== firstLock.pid),
+        false,
+        '#433 single-sovereignty: Watcher must NOT respawn while sidecars/daemon/sidecar.json exists'
+      );
+
+      fs.unlinkSync(sidecarManifest);
       const respawnedLock = await waitFor(() => {
         if (!fs.existsSync(pidFile)) return null;
         const parsed = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
         return parsed.pid > 0 && parsed.pid !== firstLock.pid ? parsed : null;
-      }, 12000, 200);
-      assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon');
+      }, 20000, 200);
+      assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon in standalone mode');
 
       // Clean uninstall stops both Watcher and Electron RunAsNode native daemon
       await runExe(
@@ -1157,7 +1188,14 @@ test(
       );
       assert.ok(Array.isArray(patchedRecord.patchedPaths) && patchedRecord.patchedPaths.length === 1);
 
-      // Verify background Watcher writes shared .relaunch-prompt-state.json deduplication lock once
+      // Verify installer.exe did not start a resident watcher; launch legacy --watch to test .relaunch-prompt-state.json deduplication lock
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false);
+      const bareWatcher = spawn(
+        path.join(installDir, 'obsidian-prism-watcher.exe'),
+        ['--watch', '--dir', installDir, '--plugin-dir', nativePluginDir, '--no-native-daemon'],
+        { stdio: 'ignore', windowsHide: true, env: testEnv }
+      );
+      bareWatcher.unref();
       const promptStatePath = path.join(nativePluginDir, '.relaunch-prompt-state.json');
       const stateObj = await waitFor(() => {
         if (!fs.existsSync(promptStatePath)) return null;
@@ -1420,6 +1458,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -1869,8 +1908,8 @@ test('Windows C# installer & watcher bilingual i18n coverage: InstallerI18n cont
   ]) {
     assert.ok(setupCs.includes(`"${phrase}"`), `setup/Program.cs must include English UI phrase: ${phrase}`);
   }
-  assert.ok(cdpCs.includes('"Obsidian Prism · Restore UI Connection"'));
-  assert.ok(cdpCs.includes('Reopen Antigravity now to restore the Obsidian Prism interface?'));
+  assert.ok(cdpCs.includes('"Enable Obsidian Prism Connection"'));
+  assert.ok(cdpCs.includes('Repair and reopen the window now?'));
 
   // 4. Static audit: every non-comment CJK string literal in the 3 C# files must be inside InstallerI18n.Tr/TrFormat
   // (except explicit CJK keyword matching in IndexOf), and every Tr/TrFormat call must have a clean non-CJK English second arg.
@@ -2094,6 +2133,8 @@ test(
           '    res["textZh"] = CdpHelper.GetCdpRelaunchPromptText();',
           '    Thread.CurrentThread.CurrentUICulture = new CultureInfo("zh-TW");',
           '    res["cultureZhTw"] = InstallerI18n.EffectiveLang;',
+          '    res["captionZhTw"] = CdpHelper.GetCdpRelaunchPromptCaption();',
+          '    res["textZhTw"] = CdpHelper.GetCdpRelaunchPromptText();',
           '    Environment.SetEnvironmentVariable("AG_PRISM_LANG", "en");',
           '    res["envEnOverZh"] = InstallerI18n.EffectiveLang;',
           '    Thread.CurrentThread.CurrentUICulture = new CultureInfo("en-US");',
@@ -2141,6 +2182,7 @@ test(
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2158,13 +2200,15 @@ test(
       assert.equal(out.parsePairOk, true);
       assert.equal(out.parseEqOk, true);
 
-      assert.equal(out.captionEn, 'Obsidian Prism · Restore UI Connection');
+      assert.equal(out.captionEn, 'Enable Obsidian Prism Connection');
       assert.equal(/[\u4e00-\u9fa5]/.test(out.captionEn), false);
       assert.equal(/[\u4e00-\u9fa5]/.test(out.textEn), false);
-      assert.ok(out.textEn.includes('--remote-debugging-port=0'));
+      assert.equal(out.textEn.includes('--remote-debugging-port=0'), false, 'English relaunch prompt must avoid CLI jargon');
       assert.ok(out.textEn.includes('Obsidian Prism'));
-      assert.ok(out.captionZh.includes('恢复界面连接'));
-      assert.ok(out.textZh.includes('--remote-debugging-port=0'));
+      assert.ok(out.captionZh.includes('启用 Obsidian Prism 连接'));
+      assert.equal(out.textZh.includes('--remote-debugging-port=0'), false, 'Chinese relaunch prompt must avoid CLI jargon');
+      assert.ok(out.captionZhTw.includes('啟用 Obsidian Prism 連線'));
+      assert.ok(out.textZhTw.includes('24 小時內不再提示'));
 
       // Verify English WinForms button labels fit comfortably inside 96-DPI button widths with >= 12px horizontal padding
       assert.ok(out.widths.uninstallEn <= 136 - 12, `Uninstall & Reset width ${out.widths.uninstallEn}px exceeds safe fit in 136px`);
@@ -2259,10 +2303,18 @@ test(
 
       const installEnRes = JSON.parse(fs.readFileSync(outInstallEn, 'utf8'));
       assert.equal(installEnRes.ok, true);
-      assert.deepEqual(installEnRes.injectedPages, ['Antigravity']);
+      assert.equal(fs.existsSync(path.join(installDir, '.watch.pid')), false, 'installer.exe must NOT spawn resident watcher');
       assert.equal(/[\u4e00-\u9fa5]/.test(installEnRes.headline), false, `English headline had CJK: ${installEnRes.headline}`);
       assert.equal(/[\u4e00-\u9fa5]/.test(installEnRes.detail), false, `English detail had CJK: ${installEnRes.detail}`);
       assert.ok(installEnRes.headline.includes('Installed!'));
+
+      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
+      const enWatcher = spawn(
+        watcherExe,
+        ['--watch', '--lang=en', '--dir', installDir, '--plugin-dir', nativePluginDir, '--cdp-port', String(port), '--no-native-daemon'],
+        { stdio: 'ignore', windowsHide: true, env: { ...process.env, AG_PRISM_LANG: 'zh' } }
+      );
+      enWatcher.unref();
 
       const watchLogPath = path.join(installDir, 'watch.log');
       const watchLogEn = await waitFor(() => {
@@ -2275,11 +2327,12 @@ test(
       assert.equal(/[\u4e00-\u9fa5]/.test(watchLogEn), false, `English watch.log must not contain CJK: ${watchLogEn}`);
 
       // 4. Watcher --help --lang en
-      const watcherExe = path.join(installDir, 'obsidian-prism-watcher.exe');
       await runExe(watcherExe, ['--help', '--lang', 'en', '--out', outWatcherHelpEn], 10000, { ...process.env, AG_PRISM_LANG: 'zh' });
       const watcherHelpEn = fs.readFileSync(outWatcherHelpEn, 'utf8');
       assert.equal(/[\u4e00-\u9fa5]/.test(watcherHelpEn), false);
       assert.ok(watcherHelpEn.includes('Obsidian Prism Background Watcher'));
+      assert.ok(watcherHelpEn.includes('--once-archive'));
+      assert.ok(watcherHelpEn.includes('--once-relaunch'));
 
       // 5. Silent uninstall in English mode via AG_PRISM_LANG=en
       await runExe(
@@ -2459,6 +2512,7 @@ test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runti
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs'),
           probeCs,
         ],
@@ -2627,6 +2681,7 @@ test(
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2817,6 +2872,7 @@ test('C# & Swift features 嵌套校验、63 键对齐与 InstallManifest 默认�
         '/r:System.IO.Compression.dll',
         path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
         probeCs,
       ],
@@ -2955,6 +3011,7 @@ test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder lis
         '/r:System.Net.Http.dll',
         path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
         probeCs,
       ],
       { stdio: 'pipe' }
@@ -2984,3 +3041,389 @@ test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder lis
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Wave 5 Slice 5-C: teardown.cjs & Ch26/Ch27/Ch28 cleanup parity strips root/sheet/mini attrs without removing host elements', () => {
+  const { HOST_PERF_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch26.cjs'));
+  const { CODEX_FLOW_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch27.cjs'));
+  const { SIDE_STAGE_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch28-ch29.cjs'));
+
+  function makeMiniDom() {
+    function makeEl(tagName) {
+      const attrs = new Map();
+      const styles = new Map();
+      const classes = new Set();
+      const children = [];
+      const el = {
+        nodeType: 1,
+        tagName: String(tagName || 'DIV').toUpperCase(),
+        id: '',
+        parentNode: null,
+        children,
+        childNodes: children,
+        isConnected: true,
+        style: {
+          setProperty: (k, v) => styles.set(String(k), String(v)),
+          getPropertyValue: (k) => styles.get(String(k)) || '',
+          removeProperty: (k) => styles.delete(String(k)),
+        },
+        classList: {
+          add: (...cs) => cs.forEach((c) => classes.add(c)),
+          remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+          contains: (c) => classes.has(c),
+        },
+        setAttribute(k, v) {
+          const val = String(v);
+          attrs.set(k, val);
+          if (k === 'id') el.id = val;
+          if (k === 'class') {
+            classes.clear();
+            val.split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+          }
+        },
+        getAttribute(k) {
+          if (k === 'class') return classes.size ? Array.from(classes).join(' ') : (attrs.has('class') ? attrs.get('class') : null);
+          return attrs.has(k) ? attrs.get(k) : null;
+        },
+        hasAttribute(k) {
+          return attrs.has(k);
+        },
+        removeAttribute(k) {
+          attrs.delete(k);
+          if (k === 'id') el.id = '';
+          if (k === 'class') classes.clear();
+        },
+        appendChild(ch) {
+          ch.parentNode = el;
+          ch.isConnected = el.isConnected;
+          children.push(ch);
+          return ch;
+        },
+        remove() {
+          el.isConnected = false;
+          if (el.parentNode) {
+            const idx = el.parentNode.children.indexOf(el);
+            if (idx >= 0) el.parentNode.children.splice(idx, 1);
+            el.parentNode = null;
+          }
+        },
+        normalize() {},
+        querySelectorAll(sel) {
+          return queryAll(el, sel);
+        },
+      };
+      return el;
+    }
+
+    function matchesSimpleToken(el, tok) {
+      if (!tok) return false;
+      if (tok.startsWith('#')) return el.id === tok.slice(1);
+      if (tok.startsWith('.')) return el.classList.contains(tok.slice(1));
+      const mPrefix = tok.match(/^\[([a-zA-Z0-9_-]+)\^="([^"]*)"\]$/);
+      if (mPrefix) {
+        const val = el.getAttribute(mPrefix[1]);
+        return typeof val === 'string' && val.startsWith(mPrefix[2]);
+      }
+      const mAttr = tok.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/);
+      if (mAttr) {
+        const val = el.getAttribute(mAttr[1]);
+        if (val === null) return false;
+        return mAttr[2] === undefined ? true : val === mAttr[2];
+      }
+      return false;
+    }
+
+    function matchesSelector(el, rawSel) {
+      const sel = rawSel.trim();
+      if (!sel) return false;
+      // Handle compound simple tokens like style[data-ag-turbo-dedup] or #id[attr="1"]
+      const tagMatch = sel.match(/^([a-zA-Z][a-zA-Z0-9-]*)(?=[.#\[])/);
+      let rest = sel;
+      if (tagMatch) {
+        if (el.tagName !== tagMatch[1].toUpperCase()) return false;
+        rest = sel.slice(tagMatch[1].length);
+      }
+      const parts = rest.match(/(?:#[a-zA-Z0-9_-]+|\.[a-zA-Z0-9_-]+|\[[^\]]+\])/g);
+      if (!parts || parts.join('') !== rest) return false;
+      return parts.every((p) => matchesSimpleToken(el, p));
+    }
+
+    function queryAll(rootNode, selector) {
+      const out = [];
+      const parts = String(selector || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const walk = (node) => {
+        for (const ch of node.children) {
+          if (parts.some((p) => matchesSelector(ch, p))) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(rootNode);
+      return out;
+    }
+
+    const html = makeEl('html');
+    const body = makeEl('body');
+    html.appendChild(body);
+    const doc = {
+      documentElement: html,
+      body,
+      getElementById: (id) => queryAll(html, '#' + id)[0] || null,
+      querySelector: (sel) => queryAll(html, sel)[0] || null,
+      querySelectorAll: (sel) => queryAll(html, sel),
+    };
+    return { doc, html, body, makeEl };
+  }
+
+  function seedDirtyDom() {
+    const dom = makeMiniDom();
+    const { html, body, makeEl } = dom;
+    html.setAttribute('data-ag-hp-blur', '1');
+    html.setAttribute('data-ag-hp-hidden', '1');
+    html.setAttribute('data-ag-cs-codex-flow', 'on');
+    html.setAttribute('data-ag-prism-codex-flow', '1');
+    html.setAttribute('data-ag-prism-side-stage', '1');
+
+    const sheet = makeEl('div');
+    sheet.setAttribute('class', 'agy-sheet');
+    sheet.setAttribute('data-ag-prism-main-tab', '1');
+    sheet.setAttribute('data-ag-prism-browser-hole', '1');
+    body.appendChild(sheet);
+
+    const hostTurn = makeEl('div');
+    hostTurn.setAttribute('data-testid', 'conversation-turn');
+    hostTurn.setAttribute('data-ag-cf-mini', '1');
+    hostTurn.style.setProperty('--ag-cf-mini-thumb', 'url("blob:mock")');
+    body.appendChild(hostTurn);
+
+    const ownedNodes = [];
+    for (const [cls, attr] of [
+      ['ag-af-new-out-dot', null],
+      ['ag-af-new-out-pill', null],
+      ['ag-cf-hover-pop', null],
+      ['ag-ss-native-tab', null],
+      ['ag-ss-icon-btn', null],
+      [null, ['data-ag-cf-inline', '1']],
+    ]) {
+      const n = makeEl('div');
+      if (cls) n.setAttribute('class', cls);
+      if (attr) n.setAttribute(attr[0], attr[1]);
+      body.appendChild(n);
+      ownedNodes.push(n);
+    }
+
+    const ctx = { window: {}, globalThis: {}, document: dom.doc };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    return { ...dom, sheet, hostTurn, ownedNodes, ctx };
+  }
+
+  // 1) Individual channel remove expressions
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(HOST_PERF_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.html.hasAttribute('data-ag-hp-blur'), false);
+    assert.equal(env.html.hasAttribute('data-ag-hp-hidden'), false);
+  }
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(CODEX_FLOW_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.html.hasAttribute('data-ag-cs-codex-flow'), false);
+    assert.equal(env.html.hasAttribute('data-ag-prism-codex-flow'), false);
+    assert.equal(env.doc.querySelector('.ag-af-new-out-dot'), null);
+    assert.equal(env.doc.querySelector('[data-ag-cf-inline="1"]'), null);
+    assert.equal(env.doc.querySelector('.ag-cf-hover-pop'), null);
+    assert.equal(env.hostTurn.isConnected, true, 'CODEX_FLOW_REMOVE_EXPRESSION must NOT remove host turn with data-ag-cf-mini');
+    assert.equal(env.hostTurn.hasAttribute('data-ag-cf-mini'), false);
+    assert.equal(env.hostTurn.style.getPropertyValue('--ag-cf-mini-thumb'), '');
+  }
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(SIDE_STAGE_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.doc.querySelector('.ag-ss-native-tab'), null);
+    assert.equal(env.doc.querySelector('.ag-ss-icon-btn'), null);
+    assert.equal(env.sheet.isConnected, true, 'SIDE_STAGE_REMOVE_EXPRESSION must preserve .agy-sheet');
+    assert.equal(env.sheet.hasAttribute('data-ag-prism-main-tab'), false);
+    assert.equal(env.sheet.hasAttribute('data-ag-prism-browser-hole'), false);
+  }
+
+  // 2) Full REMOVE_EXPRESSION (teardown.cjs) static + runtime parity
+  const teardownSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'teardown.cjs'), 'utf8');
+  const { REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'teardown.cjs'));
+  for (const attr of ['data-ag-hp-blur', 'data-ag-hp-hidden', 'data-ag-cs-codex-flow', 'data-ag-prism-codex-flow', 'data-ag-prism-main-tab', 'data-ag-prism-browser-hole', 'data-ag-cf-mini']) {
+    assert.ok(teardownSrc.includes(attr), `teardown.cjs itself must cover ${attr}`);
+    assert.ok(REMOVE_EXPRESSION.includes(attr), `teardown.cjs REMOVE_EXPRESSION must cover ${attr}`);
+  }
+  for (const sel of ['.ag-af-new-out-dot', '[data-ag-cf-inline="1"]', '.ag-cf-hover-pop', '.ag-ss-native-tab', '.ag-ss-icon-btn']) {
+    assert.ok(teardownSrc.includes(sel), `teardown.cjs itself must cover ${sel}`);
+    assert.ok(REMOVE_EXPRESSION.includes(sel), `teardown.cjs REMOVE_EXPRESSION must cover ${sel}`);
+  }
+
+  const fullEnv = seedDirtyDom();
+  vm.runInNewContext(REMOVE_EXPRESSION, fullEnv.ctx);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-hp-blur'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-hp-hidden'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-cs-codex-flow'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-prism-codex-flow'), false);
+  assert.equal(fullEnv.sheet.isConnected, true, 'REMOVE_EXPRESSION must preserve .agy-sheet');
+  assert.equal(fullEnv.sheet.hasAttribute('data-ag-prism-main-tab'), false);
+  assert.equal(fullEnv.sheet.hasAttribute('data-ag-prism-browser-hole'), false);
+  assert.equal(fullEnv.hostTurn.isConnected, true, 'REMOVE_EXPRESSION must NEVER call .remove() on [data-ag-cf-mini] host element');
+  assert.equal(fullEnv.hostTurn.hasAttribute('data-ag-cf-mini'), false);
+  assert.equal(fullEnv.hostTurn.style.getPropertyValue('--ag-cf-mini-thumb'), '');
+  for (const node of fullEnv.ownedNodes) {
+    assert.equal(node.isConnected, false, 'REMOVE_EXPRESSION must remove Prism-owned nodes');
+  }
+});
+
+test('#433 Watcher single-sovereignty lock: ShouldSuppressNativeDaemonRespawn suppresses respawn when sidecars/daemon/sidecar.json exists', () => {
+  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  const fnMatch = watcherCs.match(/private\s+static\s+bool\s+ShouldSuppressNativeDaemonRespawn\s*\(\)[\s\S]*?\n\s{8}\}/);
+  assert.ok(fnMatch, 'ShouldSuppressNativeDaemonRespawn must exist in installer/watcher/Program.cs');
+  assert.ok(fnMatch[0].includes('"sidecars", "daemon", "sidecar.json"'), 'ShouldSuppressNativeDaemonRespawn must check sidecars/daemon/sidecar.json');
+  assert.ok(fnMatch[0].includes('hasSc ||'), 'ShouldSuppressNativeDaemonRespawn must return true immediately when native sidecar.json exists');
+});
+
+test(
+  'Windows watcher.exe de-residency: setup removes startup shortcut & resident --watch; --once-archive and --once-relaunch escape 0x2000 Job Object safely',
+  { skip: process.platform !== 'win32' ? 'Windows-only de-residency E2E test' : false },
+  async () => {
+    const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+    const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+    const oneShotCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs'), 'utf8');
+    assert.equal(setupCs.includes('CreateStartupShortcut('), false, 'setup must NOT call or define CreateStartupShortcut');
+    assert.ok(setupCs.includes('RemoveLegacyStartupShortcut('), 'setup must clean legacy Startup shortcut');
+    assert.equal(setupCs.includes('--watch --dir '), false, 'setup must NOT launch resident --watch on install');
+    assert.ok(setupCs.includes('st["watcherResident"]'), 'setup --status must report watcherResident');
+    assert.ok(setupCs.includes('st["watcherMode"] = "on-demand"'), 'setup --status must report on-demand mode');
+    assert.ok(watcherCs.includes('9BA05972-F6A8-11CF-A442-00A0C90A8F39'), 'watcher must use Explorer IShellWindows COM CLSID');
+    assert.ok(watcherCs.includes('--once-archive') && watcherCs.includes('--once-relaunch') && watcherCs.includes('--once-relaunch-prompt'), 'watcher must implement all one-shot modes');
+    assert.ok(watcherCs.includes('NeedsJobEscape()') && watcherCs.includes('CreateProcessW(') && watcherCs.includes('ErrorAccessDenied'), 'watcher must use Level 1 CreateProcessW + Level 2 Explorer COM escape on err=5');
+    assert.ok(watcherCs.includes('EnforceChildEscapedJobGuard(') && oneShotCs.includes('EnforceChildEscapedJobGuard('), 'watcher must enforce bidirectional fail-closed job escape');
+    assert.ok(watcherCs.includes('OneShotWatchdogMs = 210000') && watcherCs.includes('180000, out ec'), 'watcher must allow up to 180s archive + 210s watchdog');
+    assert.ok(watcherCs.includes('string.IsNullOrEmpty(_logFile)'), 'watcher Log() must record --once-* diagnostics when _logFile is set');
+
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-oneshot-'));
+    const watcherExe = path.join(workDir, 'obsidian-prism-watcher.exe');
+    const archDir = path.join(workDir, 'archive');
+    const pluginDir = path.join(workDir, 'plugin');
+    const scDir = path.join(pluginDir, 'sidecars', 'daemon');
+    fs.mkdirSync(archDir, { recursive: true });
+    fs.mkdirSync(scDir, { recursive: true });
+    let cdpSrv = null;
+    try {
+      buildInstaller({ watcherOnly: true, outputPath: watcherExe });
+
+      // 1) --once-archive claims pending task, runs script, exits 0, leaves zero .watch.pid
+      const archMarker = path.join(workDir, 'arch-marker.txt');
+      fs.writeFileSync(
+        path.join(scDir, 'conversation-archive.mjs'),
+        `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(archMarker)}, process.argv.slice(2).join('|'), 'utf8');\n`,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(archDir, '.archive-task-pending.json'),
+        JSON.stringify({ id: 'oneshot-1', action: 'archive-and-restart', requestedAt: new Date().toISOString() }),
+        'utf8'
+      );
+      const archOut = path.join(workDir, 'arch-out.json');
+      await runExe(watcherExe, ['--once-archive', '--dir', workDir, '--archive-dir', archDir, '--plugin-dir', pluginDir, '--out', archOut], 15000);
+      await waitFor(() => (fs.existsSync(archMarker) && fs.existsSync(archOut) ? true : null), 8000, 100);
+      assert.ok(fs.readFileSync(archMarker, 'utf8').startsWith('--run-task='));
+      assert.equal(fs.existsSync(path.join(archDir, '.archive-task-pending.json')), false);
+      assert.equal(fs.existsSync(path.join(workDir, '.watch.pid')), false);
+      assert.ok(fs.existsSync(path.join(workDir, 'watch.log')), '--once-archive must persist watch.log diagnostics');
+
+      // 1b) --once-relaunch-prompt exits cleanly (0) when suppressed and logs nothing invasive
+      const promptOut = path.join(workDir, 'prompt-out.json');
+      await runExe(watcherExe, ['--once-relaunch-prompt', '--dir', workDir, '--plugin-dir', pluginDir, '--out', promptOut, '--no-relaunch-prompt'], 10000);
+      assert.equal(JSON.parse(fs.readFileSync(promptOut, 'utf8')).ok, true);
+
+      // 2) --once-relaunch refuses non-Antigravity exePath & unsafe args and deletes task file
+      const badTask = path.join(workDir, '.relaunch-task-bad.json');
+      const badOut = path.join(workDir, 'bad-out.json');
+      fs.writeFileSync(badTask, JSON.stringify({ hostPid: 999999, exePath: process.execPath, args: ['--remote-debugging-port=0'] }), 'utf8');
+      await assert.rejects(() => runExe(watcherExe, ['--once-relaunch', '--task-file', badTask, '--escaped', '--out', badOut], 10000));
+      assert.equal(fs.existsSync(badTask), false, 'Rejected task file must be cleaned up');
+      assert.equal(JSON.parse(fs.readFileSync(badOut, 'utf8')).ok, false);
+
+      const badArgTask = path.join(workDir, '.relaunch-task-badarg.json');
+      const stubDir = path.join(workDir, 'stub');
+      fs.mkdirSync(stubDir, { recursive: true });
+      const stubExe = path.join(stubDir, 'Antigravity.exe');
+      const relaunchMarker = path.join(workDir, 'relaunch-marker.txt');
+      const stubCs = path.join(workDir, 'stub.cs');
+      fs.writeFileSync(
+        stubCs,
+        `using System; using System.IO; class S { static void Main(string[] a) { File.WriteAllText(${JSON.stringify(relaunchMarker)}, string.Join("|", a) + "|ENV=" + (Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE") ?? "")); } }`,
+        'utf8'
+      );
+      const csc = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+      execFileSync(csc, ['/nologo', `/out:${stubExe}`, stubCs]);
+
+      fs.writeFileSync(badArgTask, JSON.stringify({ hostPid: 999999, exePath: stubExe, args: ['not-a-flag'] }), 'utf8');
+      await assert.rejects(() => runExe(watcherExe, ['--once-relaunch', '--task-file', badArgTask, '--escaped'], 10000));
+      assert.equal(fs.existsSync(badArgTask), false);
+
+      // 3) --once-relaunch valid stub Antigravity.exe + app_storage.json suspend/restore + loopback CDP Browser.close
+      let browserCloseHit = false;
+      const appStoragePath = path.join(workDir, 'app_storage.json');
+      fs.writeFileSync(appStoragePath, JSON.stringify({ runInBackground: 'true', keep: 1 }), 'utf8');
+      cdpSrv = http.createServer((req, res) => {
+        const p = cdpSrv.address().port;
+        if (req.url === '/json/version') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ Browser: 'Electron/35', webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/browser/test` }));
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+      });
+      cdpSrv.on('upgrade', (req, socket) => {
+        socket.on('error', () => {});
+        const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+        socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+        socket.on('data', (chunk) => {
+          if (chunk.length < 6) return;
+          const masked = (chunk[1] & 0x80) !== 0;
+          const len = chunk[1] & 0x7f;
+          const off = masked ? 6 : 2;
+          const raw = chunk.subarray(off, off + len);
+          const text = (masked ? Buffer.from(raw.map((b, i) => b ^ chunk[2 + (i & 3)])) : raw).toString('utf8');
+          if (text.includes('Browser.close')) {
+            browserCloseHit = true;
+            const resp = Buffer.from('{"id":1,"result":{}}', 'utf8');
+            socket.write(Buffer.concat([Buffer.from([0x81, resp.length]), resp]));
+            socket.end();
+          }
+        });
+      });
+      await new Promise((r) => cdpSrv.listen(0, '127.0.0.1', r));
+      const goodTask = path.join(workDir, '.relaunch-task-good.json');
+      const goodOut = path.join(workDir, 'good-out.json');
+      fs.writeFileSync(
+        goodTask,
+        JSON.stringify({
+          schema: 1,
+          hostPid: 999999,
+          exePath: stubExe,
+          args: ['--remote-debugging-port=0'],
+          cdpPort: cdpSrv.address().port,
+          appStoragePath,
+          maxWaitMs: 3000,
+          pollMs: 50,
+          settleMs: 50,
+        }),
+        'utf8'
+      );
+      await runExe(watcherExe, ['--once-relaunch', '--task-file', goodTask, '--escaped', '--out', goodOut], 15000, { ...process.env, ELECTRON_RUN_AS_NODE: '1' });
+      assert.equal(browserCloseHit, true, 'must send CDP Browser.close');
+      assert.equal(fs.existsSync(goodTask), false, 'must clean up task file');
+      assert.equal(JSON.parse(fs.readFileSync(appStoragePath, 'utf8')).runInBackground, 'true', 'must restore runInBackground');
+      await waitFor(() => (fs.existsSync(relaunchMarker) ? true : null), 5000, 50);
+      assert.equal(fs.readFileSync(relaunchMarker, 'utf8'), '--remote-debugging-port=0|ENV=', 'must relaunch without ELECTRON_RUN_AS_NODE');
+      assert.equal(JSON.parse(fs.readFileSync(goodOut, 'utf8')).ok, true);
+    } finally {
+      if (cdpSrv) await new Promise((r) => cdpSrv.close(r)).catch(() => {});
+      try { fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 }); } catch {}
+    }
+  }
+);

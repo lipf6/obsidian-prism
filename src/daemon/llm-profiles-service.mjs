@@ -17,7 +17,7 @@ import {
   verifyOutboundUrlSafety,
 } from '../security/net-guard.mjs';
 import {
-  changeProfileAvailability, cleanProfileInput, clearAllProfileApiKeys, commitBindings, fetchModels,
+  applyProviderCompatHeaders, changeProfileAvailability, cleanProfileInput, clearAllProfileApiKeys, commitBindings, fetchModels,
   isNonLoopbackHttpUrl, maskApiKey, PAUSED_NEEDS_PROFILE, pinnedProbeRequest, reconcileProfileModelOverrides,
   redactProfileSecrets, requestModelsViaProxy, resolveConfiguredProxy, resolveConfiguredProxyMode, undoDeleteProfile, validateAndSaveProfile,
 } from './llm-profiles-ops.mjs';
@@ -289,7 +289,7 @@ function buildProbeRequest(profile) {
     );
   }
   const protocol = inferProtocol(profile.protocol, cleanBase);
-  const headers = { Accept: 'application/json' };
+  const headers = applyProviderCompatHeaders({ Accept: 'application/json' }, cleanBase);
   let url;
   if (protocol === 'gemini') {
     url = /\/models$/i.test(cleanBase) ? cleanBase : /\/v\d+(?:alpha|beta)?$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1beta/models`;

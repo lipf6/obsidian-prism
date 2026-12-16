@@ -494,10 +494,10 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     }
   }
 
-  // 4) Settings panel segmented selector updates ONLY performanceMode (never touches motion/fps/ripple/mascot)
+  // 4) Wave 0b: lightweight settings bridge mounts cleanly alongside domBus without mutating visual preferences
   const { doc: sDoc } = createSettingsMiniDom();
   const sState = {
-    ...settingsPanel.getDefaultSettingsPatch(),
+    ...cdp.DEFAULT_CONFIG,
     language: 'zh-CN',
     performanceMode: 'balanced',
     motionLevel: 'ultra',
@@ -506,7 +506,6 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     convRipple: 'medium',
     mascot: 'crab',
   };
-  const savedKeys = [];
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevBus = globalThis.__agPrismDomBus;
@@ -522,28 +521,13 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
   try {
     settingsPanel.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
-      lazyFold: false,
       getLang: () => sState.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => sState[k],
-      isSettingButtonMatch: (k, valJson, cur) => JSON.stringify(cur) === valJson,
-      saveSetting: (k, v) => { sState[k] = v; savedKeys.push([k, v]); },
-      saveSettingsBatch: (p) => Object.assign(sState, p),
-      getThoughtTranslateMode: () => 'off',
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
+      document: sDoc,
       runGuardedMut: (fn) => fn(),
     });
     const sec = sDoc.getElementById('ag-cs-settings-sec');
-    const perfRow = sec.querySelector('[data-ag-cs-row="performanceMode"]');
-    assert.ok(perfRow, 'Settings panel must mount performanceMode segmented row');
-    const perfBtn = perfRow.querySelector('button[data-ag-cs-ext-perf="performance"]');
-    assert.ok(perfBtn);
-    perfBtn.click();
-    assert.deepEqual(savedKeys, [['performanceMode', 'performance']]);
+    assert.ok(sec, 'Settings Dock bridge must mount');
+    sWin.__agPrismDomBus.applyPerformanceMode('performance', sDoc, sWin);
     assert.equal(sDoc.documentElement.getAttribute('data-ag-cs-perf-mode'), 'performance');
     assert.equal(sState.motionLevel, 'ultra');
     assert.equal(sState.targetFps, '180');
@@ -622,8 +606,19 @@ test('Issue #97 flexible model selector width, Blink CSS pruning, scoped motion=
     'model selector wrapper must flex to 100% available space'
   );
   assert.ok(
-    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){flex:0 1 auto !important;max-width:100% !important;min-width:0 !important;overflow:hidden !important;text-overflow:ellipsis !important;'),
+    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){flex:0 1 auto !important;max-width:100% !important;min-width:0 !important;overflow:clip visible!important;text-overflow:ellipsis !important;'),
     'model selector text span must allow full width while keeping ellipsis shrink'
+  );
+  assert.ok(
+    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){') &&
+      css.includes('overflow:clip visible!important;') &&
+      css.includes('& [data-testid="permissions-selector-trigger"]>span{max-width:128px;color:inherit!important;overflow:clip visible;'),
+    'PR #413 / Issue #426: model & permissions triggers must prevent vertical text-box clipping while preserving overflow-x clip'
+  );
+  const effortSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js'), 'utf8');
+  assert.ok(
+    effortSrc.includes('min-width:0;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;text-box:normal'),
+    'PR #413: model selector menuitem Extra High label must avoid vertical clipping'
   );
   // Narrow collapse guard still intact so telemetry/right buttons never break
   assert.ok(css.includes('&[data-t~="1"] [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap)'));
@@ -716,11 +711,11 @@ test('Conversation viewport stability: bottom-16 content-visibility exemption & 
   // 2) Eliminate double-counted native 48px spacer and recalibrate native 75cqh turn min-height under 76px crab clearance
   const crabNonChat = 'html[data-ag-cs-style][data-ag-cs-has-crab="1"]:not([data-ag-prism-mode="chat"])';
   assert.ok(
-    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col+.h-px+div:not([data-testid])[style*="height: 48px"]{height:0 !important`),
+    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col+.h-px+div:not([data-testid])[style*="height: 48px"]{height:0!important`),
     'only the unlabelled 48px decoration may collapse; detached history loading space must keep its native height'
   );
   assert.ok(
-    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start[style*="75cqh"]{min-height:max(0px,calc(75cqh - 77px)) !important`),
+    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start[style*="75cqh"]{min-height:max(0px,calc(75cqh - 77px))!important`),
     'flattened CSS must recalibrate native 75cqh last-turn min-height to keep total footprint at 75cqh'
   );
 });
@@ -785,7 +780,8 @@ test('Wave P3-B (Refs #151): two-tier top-level :is() expansion eliminates runti
   );
 
   // 3) 真实 Ch1 VM 沙盒验证：加载期一次性展开进 adoptedStyleSheets，universal-via-:is 降至 0，总 universal 降幅 >= 85%
-  const rawStyleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const tokenCss = fs.readFileSync(path.join(ROOT, 'src', 'theme', 'prism-theme-tokens.css'), 'utf8');
+  const rawStyleCss = tokenCss + '\n' + fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const flatMin = cssPack.minifyCss(flattenNestedCss(cssPack.minifyCss(rawStyleCss)));
   const countBuckets = (css) => {
     const counts = { id: 0, class: 0, attr: 0, tag: 0, 'universal-via-:is': 0, 'universal-other': 0 };

@@ -411,6 +411,17 @@ test('ChannelServiceManager + createWallpaperService(rootDir) 共享插件 dlc �
       platform: 'win32',
       arch: 'x64',
       execFileImpl: (_f, _a, _o, cb) => cb(new Error('mock'), '', ''),
+      detectEnvironmentImpl: async () => ({
+        ok: true,
+        supported: true,
+        platform: 'win32',
+        weFound: true,
+        weExe: 'C:\\Steam\\wallpaper64.exe',
+        ffmpegFound: true,
+        ffmpegExe: 'C:\\ffmpeg\\ffmpeg.exe',
+        preferredEncoder: 'libx264',
+        wgcAvailable: false,
+      }),
     });
     const envRes = await directSvc.handleRpc('we-scene-env', {});
     assert.equal(envRes.dlcInstalled, true);
@@ -1007,9 +1018,8 @@ test('Wave L #2/#3/#4/#5 (后端): 跨切换记忆、enabled 复开/主题切换
     assert.equal(reEnable.config.liveScene.switchSeq, 3);
     assert.equal(wgc1.startCalls[2].fps, 30);
 
-    // 5) dispatchSetThemeAction 单槽下切主题且未暂关壁纸时不冗余重连；若暂关壁纸 (pausedWallpaper:true) 则立即真关窗停桥
+    // 5) dispatchSetThemeAction 切至浅色/auto 不暂停壁纸、不关停 live-scene，并按 effTheme 协调场景
     const hostEvalExprs = [];
-    let pauseOnNextLight = false;
     const hostEntry = {
       id: 'win-theme-1',
       session: {
@@ -1019,7 +1029,7 @@ test('Wave L #2/#3/#4/#5 (后端): 跨切换记忆、enabled 复开/主题切换
           if (String(params?.expression || '').includes('__agPrismToggleTheme')) {
             const m = /"([a-z]+)"/.exec(String(params.expression));
             const mode = m ? m[1] : 'toggle';
-            return { result: { value: { ok: true, themeOverride: mode, effectiveTheme: mode, ...(pauseOnNextLight && mode === 'light' ? { pausedWallpaper: true } : {}) } } };
+            return { result: { value: { ok: true, themeOverride: mode, effectiveTheme: mode } } };
           }
           return { result: { value: { ok: true } } };
         },
@@ -1037,17 +1047,12 @@ test('Wave L #2/#3/#4/#5 (后端): 跨切换记忆、enabled 复开/主题切换
     assert.equal(wgc1.stopCalls.length, 2, '壁纸开启期间切 auto 不得关停 live-scene');
     assert.equal(wgc1.startCalls.length, 3, '壁纸开启期间切主题不得冗余重建 live-scene');
 
-    pauseOnNextLight = true;
-    const toLightPause = await dispatchSetThemeAction(fakeRpc, { mode: 'light' });
-    assert.equal(toLightPause.ok, true);
-    assert.equal(wgc1.stopCalls.length, 3, '点太阳暂关壁纸切浅色必须立即真关窗停桥');
-    assert.equal(wgc1.standbyCalls.length, 0, '暂关壁纸不得进入 WARM_STANDBY');
-    const reEnabled = await svc1.handleRpc('save-config', { enabled: true });
-    assert.equal(reEnabled.ok, true);
-    assert.equal(svc1.getConfigSync('dark').liveScene.workshopId, '887766');
-    assert.equal(svc1.getConfigSync('dark').liveScene.switchSeq, 4);
+    const toLightKeep = await dispatchSetThemeAction(fakeRpc, { mode: 'light' });
+    assert.equal(toLightKeep.ok, true);
+    assert.equal(toLightKeep.effectiveTheme, 'light');
+    assert.equal(wgc1.stopCalls.length, 2, '切至浅色模式必须保持壁纸开启，不得关窗停桥');
+    assert.equal(svc1.getConfigSync('dark').enabled, true);
 
-    // 5b) Codex P1 回归：多窗延迟广播期间若用户点击恢复壁纸，迟到的 set-theme 绝不可再次覆盖为 enabled=false
     const slaveEntry = {
       id: 'win-theme-slave',
       session: {
@@ -1063,13 +1068,10 @@ test('Wave L #2/#3/#4/#5 (后端): 跨切换记忆、enabled 复开/主题切换
       },
     };
     fakeRpc.sessionRegistry.sessions.set('win-theme-slave', slaveEntry);
-    const raceTask = dispatchSetThemeAction(fakeRpc, { mode: 'light' });
-    await new Promise((r) => setTimeout(r, 10));
-    await svc1.handleRpc('save-config', { enabled: true });
-    const raceRes = await raceTask;
+    const raceRes = await dispatchSetThemeAction(fakeRpc, { mode: 'light' });
     assert.equal(raceRes.ok, true);
-    assert.equal(svc1.getConfigSync('dark').enabled, true, '并发恢复后迟到的跨窗广播绝不可撤销 enabled=true');
-    assert.ok(hostEvalExprs.at(-1).includes('"enabled":true'), '并发恢复后跨窗广播必须携带 enabled:true');
+    assert.equal(svc1.getConfigSync('dark').enabled, true, '切浅色广播后壁纸仍必须保持 enabled=true');
+    assert.ok(hostEvalExprs.at(-1).includes('"enabled":true'), '跨窗广播必须携带 enabled:true');
     fakeRpc.sessionRegistry.sessions.delete('win-theme-slave');
 
     // 6) we-scene-props-reset 与 we-scene-props-sync-we 实时应用全量 wePayload
@@ -2115,5 +2117,73 @@ test('dock-we-props: 脏属性 flushSave 返回 config_write_failed 时中止切
   } finally {
     slotHost?.__agWePropsDispose?.();
     await new Promise((r) => setTimeout(r, 10));
+  }
+});
+
+test('dock-dlc-errors dlc_untrusted_engine_binary distinguishes outdated plugin vs unofficial ZIP across all 11 locales with 0 non-CJK leaks', async () => {
+  const { DLC_ACTION_IDS, DLC_COPY } = await import('../src/daemon/dock-dlc-errors.mjs');
+  const { formatDockHumanError } = await import('../src/daemon/dock-human-errors.mjs');
+  const locales = ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  const untrustedIdx = Object.keys(DLC_ACTION_IDS).indexOf('dlc_untrusted_engine_binary');
+  assert.equal(untrustedIdx, 3);
+
+  for (const loc of locales) {
+    const entry = DLC_COPY[loc]?.[untrustedIdx];
+    assert.ok(Array.isArray(entry) && entry.length === 3, `Missing 3-part entry for ${loc}`);
+    const human = formatDockHumanError('dlc_untrusted_engine_binary', {}, loc);
+    assert.equal(human.code, 'dlc_untrusted_engine_binary');
+    assert.ok(human.message.includes('Obsidian Prism'), `${loc} must mention updating Obsidian Prism`);
+    assert.ok(/ZIP/i.test(human.message), `${loc} must mention importing an official verified ZIP`);
+    if (nonCjk.includes(loc)) {
+      assert.equal(cjkRe.test(human.message), false, `CJK leak in ${loc}: ${human.message}`);
+    }
+  }
+});
+
+test('Ed25519-signed wallpaper-scene-engine offline ZIP passes importOfflineZip & verifyTrustedBridgeExeTransport and rejects tampering', async () => {
+  const { buildWallpaperSceneEngineZip } = await import('../scripts/build-dlc-pack.mjs');
+  const { verifyTrustedBridgeExeTransport } = await import('../src/daemon/wgc-transport.mjs');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spki = publicKey.export({ format: 'der', type: 'spki' });
+  const pubB64 = spki.subarray(spki.length - 32).toString('base64');
+  const privPem = privateKey.export({ format: 'pem', type: 'pkcs8' });
+
+  const tmp = makeTmp('prism-we-ed25519-');
+  try {
+    const exePath = path.join(tmp, 'obsidian-prism-wgc-bridge.exe');
+    fs.writeFileSync(exePath, Buffer.from('MZ-WE-DLC-ED25519-EXE'));
+    const built = buildWallpaperSceneEngineZip({
+      exePath,
+      rootDir: ROOT,
+      outDir: path.join(tmp, 'dist'),
+      ed25519PrivateKey: privPem,
+      ed25519PublicKeys: [pubB64],
+    });
+    assert.equal(built.ok, true);
+
+    const dlcDir = path.join(tmp, 'dlc');
+    const imp = importOfflineZip(built.zipPath, { dlcDir, platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] });
+    assert.equal(imp.ok, true, imp.error);
+
+    const installedExe = path.join(dlcDir, 'wallpaper-scene-engine', 'bin', 'obsidian-prism-wgc-bridge.exe');
+    const checkOk = verifyTrustedBridgeExeTransport(installedExe, {
+      shouldVerifyBinary: true,
+      resolvedDlcDir: dlcDir,
+      opts: { platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] },
+    });
+    assert.equal(checkOk.ok, true);
+    assert.equal(checkOk.supportsControlToken, true);
+
+    fs.writeFileSync(installedExe, Buffer.from('MZ-TAMPERED'));
+    const checkTampered = verifyTrustedBridgeExeTransport(installedExe, {
+      shouldVerifyBinary: true,
+      resolvedDlcDir: dlcDir,
+      opts: { platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] },
+    });
+    assert.equal(checkTampered.ok, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

@@ -72,6 +72,7 @@ const PROMPT_ENHANCER_CLEANUP_SNIPPET = `
         '__agPrismPromptEnhancerPanelFactory',
         '__agPrismPromptEnhancerI18n',
         '__agPrismPromptEnhancerPending',
+        '__agPrismPromptEnhancerChunk',
       ]) {
         try { if (typeof window !== 'undefined') delete window[k]; } catch {}
         try { delete globalThis[k]; } catch {}
@@ -111,6 +112,7 @@ const CONTEXT_GUARD_CLEANUP_SNIPPET = `
         '__agPrismContextGuard',
         '__agPrismContextGuardFactory',
         '__agPrismContextGuardShield',
+        '__agPrismContextGuardUi',
         '__agPrismContextGuardI18n',
         '__agPrismContextGuardPending',
       ]) {

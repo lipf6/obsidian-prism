@@ -14,7 +14,7 @@
 
 <p>
   <a href="https://github.com/RMvdesi/obsidian-prism/releases"><img src="https://img.shields.io/github/v/release/RMvdesi/obsidian-prism?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.0.9-0f172a?style=flat-square" alt="Version 1.0.9" />
+  <img src="https://img.shields.io/badge/Version-1.1.0--beta.5-0f172a?style=flat-square" alt="Version 1.1.0-beta.5" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20Universal%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <a href="https://github.com/RMvdesi/obsidian-prism/actions"><img src="https://img.shields.io/github/actions/workflow/status/RMvdesi/obsidian-prism/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square" alt="License: GPL-3.0" /></a>
@@ -24,7 +24,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/hero-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="../assets/screenshots/hero-light.webp" />
-  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.0.9 界面演示" />
+  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.0-beta.5 界面演示" />
 </picture>
 
 <sub>以上画面由离线渲染舞台直接运行本仓库前端源码逐帧录制，示例工作区与对话内容均为虚构。</sub>
@@ -34,7 +34,7 @@
 > **非官方社区项目与商标免责声明 (Non-Affiliation Disclaimer)**
 >
 > **Obsidian Prism is an independent open-source project and is not affiliated with or endorsed by Google LLC.**
-> 本项目为独立的开源社区工程，与 Google LLC 无任何隶属、赞助或官方背书关系；文中提及的 “Antigravity” 与 “Google” 仅作兼容性说明用途。
+> 本项目为独立的开源社区工程，与 Google LLC 无任何隶属、赞助或官方背书关系；文中提及的 “Antigravity” 与 “Google” 仅作兼容性说明用途。安装前请先阅读文末完整 [**五维免责声明与安全边界说明**](#免责声明与安全边界说明)。
 
 ---
 
@@ -42,12 +42,12 @@
 
 - **四套配色，一键换装**：深空黑曜、暖炭玄岩两套深色，白昼冷晶、暖白画册两套浅色（多阶瓷白质感精修），支持跟随系统亮暗自动切换与 `external` 宿主调色盘穿透，统一 Smoked Obsidian 烟熏切面质感。
 - **右侧统一 Prism Dock 工作台（`Ch20`）与 2D/3D 周期表（`Ch8`）**：贴靠右侧的可隐藏 Shadow DOM 控制坞（`380–560px` 拖拽调宽、`Alt+Shift+P` 呼出、`1–6` 快捷键），收拢为 **3 项核心页签**（外观 / 工作区 / 系统）与 **3 项可隐藏模块**（壁纸 / 桌宠 / AI，支持即时停用与 6 秒撤销），同时保留 Antigravity 原生设置页兼容入口。`Ch8` 默认启用纯 DOM **2D 扁平元素周期表**（`-80%+` 体积载荷，`~160 KB vs ~831 KB`，`0` 常驻 WebGL2/AudioContext/`rAF`），喜欢立体按键光效的用户可按需安装官方 `periodic-keyboard-3d` DLC 扩展包并随时热切回 **3D 键盘模式**（`periodicModelPicker: "keyboard3d"`）。
-- **零假死遥测与双窗口配额（适配 `Antigravity v2.39.0`）**：512K 上下文试管点击即可展开用量浮窗，呈现配对 `5 小时 + 周度（Weekly）` 配额预测（适配 `v2.39.0` `core.cloudCodeService`）、实时 `routedModel` 与灰路由微标（`⚡`）、可点击切换的单次/平均 Cache 命中率、`/btw` 前缀切片独立计费、`daemon/*.json` OS PID-端口归属直连发现，并彻底根治 7.2 秒长会话遥测假死。
+- **零假死遥测与双窗口配额（适配 `Antigravity v2.40.0`）**：512K 上下文试管点击即可展开用量浮窗，呈现配对 `5 小时 + 周度（Weekly）` 配额预测、实时 `routedModel` 与灰路由微标（`⚡`）、可点击切换的单次/平均 Cache 命中率、`/btw` 前缀切片独立计费与本机回环进程校验，彻底根治 7.2 秒长会话遥测假死。
 - **推理等级，一拨就换**：模型菜单里内置星空滑块；选中 Orchestrator 时滑块变为会折射光线的切工水晶，周期表键帽实时同步当前实际调用的子模型。
 - **Paint 前 0ms 思考与标题翻译**：通过 Paint 前微任务 `thought-fast-cache` 水合消除思考/工具/标题首帧英文闪屏；支持免配置机翻与兼容模型流式转译（保留自定义中转路径不强拼 `/v1`）、**一键诊断**、OS 系统代理自动检测与手动 HTTP/SOCKS5 及 Fake-IP 自动模式支持。
 - **300Hz 零降质性能优化与焦点/滚屏人体工学**：坚持 A 类真减负、零砍画质——完整保留默认档毛玻璃质感与丝滑 GPU 动画，同时运行时零通用 `:is()` 规则（`230 → 0`）、消除交互回流抖动（鼠标扫过 `92.7 → 300.0 fps`）、失焦/性能档严格 `0fps` 休眠（前台 `balanced`/`quality` 恢复 `conv-aura` 轻柔空闲微动效），并提供 `strictInputFocus` 防抢焦与 Windows 鼠标中键双模顺滑滚屏。
 - **转正的动静态与实时场景壁纸（`Ch7`）+ 官方 DLC 体系**：统一收纳于 **画廊与素材 | 画面调节 | 场景**（`Gallery | Optics | Scene`），支持内置精选世界、100% 本机只读图片（JPG/PNG/WebP/GIF/AVIF）与 MP4/WebM 视频，以及 Steam 创意工坊媒体与实时场景（Steam 网页壁纸因沙盒安全策略默认禁用），具备 **`convOverlay`（`0%..100%`）对话遮罩滑块**、Browser Hole 避让与失焦 `0fps` 暂停；官方 **DLC 扩展包**（`wallpaper-scene-engine` 原生 WGC 实时舞台与 `periodic-keyboard-3d` 3D 机械键盘）支持按需安装与干净卸载（未安装时主包 `0 B`）。
-- **26 条按需通道（关态 `0 B`）与全栈 9 语种一等公民**：完整覆盖 `en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr`（非 CJK 语种 0 汉字），新增 `Ch17 projectPartitions`、`Ch18 sidePanelVtabs`（右栏竖向标签轨）、`Ch19 customAssets`（全局 UI/终端字体与 `custom.css` 热重载）、`Ch22 visualAccents`（`prism`/`aura` 气泡质感与 `duotone` 权限图标）、`Ch23 promptEnhancer`、`Ch24 contextGuard`、`Ch25 composerDrafts`、`Ch26 hostPerf` 与 `batterySaver`。
+- **29 条按需通道（关态 `0 B`）与全栈 11 语种一等公民**：完整覆盖 `en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR`（非 CJK 语种 0 汉字），含 `Ch17 projectPartitions`、`Ch18 sidePanelVtabs`（右栏竖向标签轨）、`Ch19 customAssets`（全局 UI/终端字体与 `custom.css` 热重载）、`Ch22 visualAccents`（`prism`/`aura` 气泡质感与 `duotone` 权限图标）、`Ch23 promptEnhancer`、`Ch24 contextGuard`、`Ch25 composerDrafts`、`Ch26 hostPerf`、`Ch27 codexFlow`、`Ch28 sideStage`、`Ch29 nativeSkin` 与 `batterySaver`。
 - **像素伙伴、可选 Chat 模式（`Ch3`）与 Omni 工作台**：11 款昼夜像素摆件搭载 2.5D 方向性环境光与背光轮廓光、`mascotBond` 18 项互动图鉴（`Ch10.5`）、Clawd 冬日针织装扮与打字落雪粒子池、独立可选的 Chat 对话空间（`sidebarStudio`，支持 `Pure`/`Spark` 分模式指令）、侧栏内置浏览器 + `127.0.0.1` 流式检视台 + `Ch6 inlineDiff` 独立开关、右键 `/btw` 与原生斜杠指令。
 
 ---
@@ -93,7 +93,7 @@
 
 ### 5. 更多能力
 
-- **右侧统一 Prism Dock 工作台（`Ch20`）与兼容设置入口**：可隐藏贴边 Shadow DOM 控制坞（支持 `380–560px` 拖拽调宽、`Alt+Shift+P` 快捷键、`1–6` 切页与 `/` 全域搜索），包含 **3 项核心页签**（外观 / 工作区 / 系统）与 **3 项可隐藏模块**（壁纸 / 桌宠 / AI，支持即时停用与 6 秒撤销）、**9 种界面语言**（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr`）、主题配色与字体调节、场景预设、更新通道切换（正式版 / Beta）、脱敏配置导出/导入与快照恢复，同时保留 Antigravity 原生 **设置 → 外观** 兼容入口（`v1.0.9` 起功能冻结，仅作维护兼容）。
+- **右侧统一 Prism Dock 工作台（`Ch20`）与兼容设置入口**：可隐藏贴边 Shadow DOM 控制坞（支持 `380–560px` 拖拽调宽、`Alt+Shift+P` 快捷键、`1–6` 切页与 `/` 全域搜索），包含 **3 项核心页签**（外观 / 工作区 / 系统）与 **3 项可隐藏模块**（壁纸 / 桌宠 / AI，支持即时停用与 6 秒撤销）、**11 种界面语言**（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR`）、主题配色与字体调节、场景预设、更新通道切换（正式版 / Beta）、脱敏配置导出/导入与快照恢复，同时保留 Antigravity 原生 **设置 → 外观** 兼容入口（`v1.0.9` 起功能冻结，仅作维护兼容）。
 - **2D 扁平周期表模型选择器（默认）& `periodic-keyboard-3d` 官方 DLC（`Ch8`）**：默认启用纯 DOM 2D 扁平模式（载荷 `-80%+`，`~160 KB vs ~831 KB`，0 WebGL 常驻），并将基于原作者独立设计稿仓库 [`RMvdesi/prism-periodic-console`](https://github.com/RMvdesi/prism-periodic-console) 集成并以 `GPL-3.0` 开源的 **3D 键盘模式**剥离为可按需安装/卸载的官方 DLC 扩展包（未安装时主包 `0 B`）。
 - **壁纸工作室（`Ch7`）与 `wallpaper-scene-engine` 官方 DLC**：通过 **画廊与素材 | 画面调节 | 场景**（`Gallery | Optics | Scene`）三段结构整合内置精选世界、100% 本机只读图片（JPG/PNG/WebP/GIF/AVIF）与动态视频（MP4/WebM），以及 Steam 创意工坊媒体与实时场景（Steam 网页壁纸因沙盒安全策略禁用），支持透明度/模糊/护眼遮罩及**对话页蒙版透明度滑块 `convOverlay`（`0%..100%`）**、Browser Hole 避让、失焦 `0fps` 暂停与 Windows 原生 `wallpaper-scene-engine` WGC 实时场景引擎 DLC。
 - **思考转译与标题翻译（`Ch5`）**：按需加载模块（关闭态 `0 B`），内置 Paint 前 `0ms` 微任务防闪屏直贴通道（`thought-fast-cache` 三池预热）、免配置机器翻译与 OpenAI 兼容模型流式转译（保留自定义中转路径不强拼 `/v1`）、OS 系统代理自动检测与手动 HTTP/SOCKS5 及 Fake-IP 自动模式支持、可选工具摘要与会话标题自动翻译、卡片顶部「一键诊断」及源码路径/行号跳转。
@@ -104,16 +104,16 @@
 <details>
 <summary><strong>技术细节：性能、安全边界、遥测与配置（点击展开）</strong></summary>
 
-**Obsidian Prism (`v1.0.9`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供 Smoked Obsidian 视觉界面、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及官方按需 DLC 扩展：
+**Obsidian Prism (`v1.1.0-beta.5`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供 Smoked Obsidian 视觉界面、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及官方按需 DLC 扩展：
 
 - **四套深浅配色与细节微调**：内置深色（`obsidian` 深空黑曜、`warm` 暖炭玄岩）与瓷白精修浅色（`crystal` 白昼冷晶、`alabaster` 暖白画册）共四套主题，支持跟随系统/宿主亮暗切换与 `external` 主题穿透；统一 Smoked Obsidian 烟熏黑曜切面；提供 5 档工业强调色（跟随模型 / 钴蓝 `cobalt` / 鸢尾紫 `iris` / 琥珀金 `amber` / 纯银钛单色 `mono`）、可选 `Ch22` `prism`/`aura` 用户气泡与 `duotone` 权限图标、3 档全局圆角、4 档代码等宽字体与连字开关、环境光浓度调节。
 - **300Hz 零降质性能优化、五级水墨流式淡入与 `0fps` 语义余晖**：坚持零砍画质——保留核心浮层毛玻璃质感与丝滑 GPU 合成动画，通过作用域 `WeakMap` 可见性缓存与 `ResizeObserver` 消除交互回流（鼠标连续扫过 `92.7 → 300.0 fps`），加载期展开顶层 `:is()`（Blink `universal-via-:is` `230 → 0`、总通用规则 `-85.93%`），将 `overview-panel` 毛玻璃解耦至独立静态 `::before` 层，采用线性光 `lmix()` + 3 通道 TPDF 抖动消除暗部色带；流式吐字基于 `CSS.highlights` 五级水墨淡入（零 DOM 包裹、零回流），在前台 `balanced`/`quality` 恢复 `conv-aura` 低频双谐波轻柔空闲微动效并在失焦或 `performance` 档进入严格 `0fps` 休眠。
 - **工作台与扩展面板集成**：通过宿主原生 `preload` 协议向 `plugin://*` 扩展面板同步 24 项主题色彩变量消除浅色闪白；Markdown 与 Artifacts 代码块顶栏支持 Sticky 吸顶，已完成且 `>= 48` 行的长代码块支持手动折叠/展开；左侧原生会话导轨支持章节刻度、悬停提问大纲与关键词过滤、`Alt+↑` / `Alt+↓` 上下轮跳转；统一底部终端与后台任务 Console Well 样式，并集成 `strictInputFocus` 防抢焦守卫与 Windows 鼠标中键防卡死双模滚屏。
 - **Omni 宿主原生内置浏览器联动、右键菜单与流式检视台**：支持开关控制（`omniModule`）与链接打开位置（`linkTarget`），100% 礼让官方原生链接、页内搜索与 `<= 200MB` 预览；通过 `CSS.highlights` 零 DOM 篡改激活裸 URL 与本地路径，宿主报超限或无预览时原位升级为基于 `127.0.0.1` HTTP `206 Range` 的流式检视台（大视频逐帧、音频波形、SVG 缩放导出 PNG、HTML 沙盒、PDF、CSV/TSV/JSONL 与字体瀑布流）。
 - **纵深安全边界与本地隔离**：CDP 特权绑定强制校验顶层主 Frame 上下文；本地流式网关与守护服务实施 Fail-Closed `Host` 与跨站校验、UNC/NT 设备路径拦截、`realpath` 敏感凭据防护（安全放行受信任的 `~/.gemini/{config,antigravity,antigravity-cli}` Junction 与 macOS `/var` 系统软链）与更新包 SHA-256 内存校验；行内 Diff 强制校验 Git 仓边界；本地 HTML 预览采用单目录 `HMAC-SHA256` 只读子令牌与受限 `sandbox` 隔离；思考转译防跨源 `apiKey` 复用并阻断内网/云元数据 SSRF。
-- **零假死遥测、双窗口配额与 512K 上下文指示**：通过 `PeekContextState` 对齐根治 7.2 秒轨迹重载假死，严格执行 `daemon/*.json` 与回环地址 OS PID-端口归属验证，支持 `/btw`（`ephemeralFork`）前缀切片防双倍计费、实时 `routedModel` 与灰路由微标（`⚡`）、可点击切换单次/平均 Cache 命中率，适配 `Antigravity v2.39.0` 配对 `core.cloudCodeService` 周配额发现并与上游 [`ATtacK030130/antigrative-dashboard`](https://github.com/ATtacK030130/antigrative-dashboard) `v0.9.1` 对齐，在 Home Studio 提供 6-KPI 等高双栏展开视图与 `5h`/`weekly` 配额池，并在外部插件启用时自动礼貌避让。
+- **零假死遥测、双窗口配额与 512K 上下文指示**：通过增量状态对齐根治 7.2 秒轨迹重载假死，严格执行本机回环地址 OS PID-端口归属验证，支持 `/btw`（`ephemeralFork`）前缀切片防双倍计费、实时 `routedModel` 与灰路由微标（`⚡`）、可点击切换单次/平均 Cache 命中率，适配配对 5h/周度配额预测并与上游 [`ATtacK030130/antigrative-dashboard`](https://github.com/ATtacK030130/antigrative-dashboard) `v0.9.1` 对齐，在 Home Studio 提供 6-KPI 等高双栏展开视图与 `5h`/`weekly` 配额池，并在外部插件启用时自动礼貌避让。
 - **双模思考转译工作台**：独立按需加载模块（关闭态 `0 B`），支持 Paint 前 `0ms` 直贴防闪屏（`thought-fast-cache`）、免配置机器翻译与 OpenAI 兼容流式转译、异步 OS 代理检测（含 Fake-IP TUN 自动模式）与免密本地端点（Ollama/LM Studio/vLLM）、保留自定义中转路径不强拼 `/v1`，`file://` 白名单还原源码跳转，`0600` 权限保存配置。
-- **26 通道按需微内核与官方 DLC 范式**：前端拆解为 `ui-runtime.js` 微内核与 **26 条按需/延迟通道（`Ch2–Ch26`）**，结合零-`eval` UTF-16 LZSS 压缩与统一磁盘缓存（`.bundle-cache.json`）加快冷启动，配置变更通过单飞增量广播在 `< 10 ms` 内生效，支持 API 密钥脱敏导出/导入，并通过 `src/dlc/dlc-paradigm.mjs` 为官方 DLC 提供白名单约束、1:1 ZIP 完整性与多版本 SHA-256 信任根校验。
+- **29 通道按需微内核与官方 DLC 范式**：前端拆解为 `ui-runtime.js` 微内核与 **29 条按需/延迟通道（`Ch2–Ch29`）**，结合零-`eval` UTF-16 LZSS 压缩与统一磁盘缓存（`.bundle-cache.json`）加快冷启动，配置变更通过单飞增量广播在 `< 10 ms` 内生效，支持 API 密钥脱敏导出/导入，并通过 `src/dlc/dlc-paradigm.mjs` 为官方 DLC 提供白名单约束、1:1 ZIP 完整性与多版本 SHA-256 信任根校验。
 
 </details>
 
@@ -121,7 +121,7 @@
 
 ## 快速安装指南 (Quick Start)
 
-Obsidian Prism 提供 **「免环境图形安装包」**、**「AGY Dock 托管插件包」** 与 **「Node CLI / 源码部署」** 安装方式，原生兼容 **`Antigravity v2.33.0–v2.39.0`**（`Chrome/152`，自动维护启动入口 `--remote-debugging-port=0` 并在客户端在线更新后支持一键带参重开恢复），随时可无痕卸载还原：
+Obsidian Prism 提供 **「免环境图形安装包」**、**「AGY Dock 托管插件包」** 与 **「Node CLI / 源码部署」** 安装方式，原生兼容 **`Antigravity v2.33.0–v2.40.0`**（`Chrome/152`，自动维护启动入口 `--remote-debugging-port=0` 并在客户端在线更新后支持一键带参重开恢复），随时可无痕卸载还原：
 
 > [!IMPORTANT]
 > **请自行运行安装器或终端命令，切勿让 Antigravity 宿主内的 AI 代理替你安装或重启它自己！**
@@ -166,10 +166,10 @@ node tools/install-plugin.cjs --status
 
 ---
 
-## 常见问题与 `Antigravity v2.33.0–v2.39.0` 兼容说明 (FAQ)
+## 常见问题与 `Antigravity v2.33.0–v2.40.0` 兼容说明 (FAQ)
 
 - **当前已验证兼容哪些 Antigravity 宿主版本？**
-  支持 **`Antigravity v2.33.0–v2.39.0`**（`Chrome/152`）客户端版本；各版本 DOM / CSS / RPC 已知变更与实测适配状态见 [**宿主版本兼容矩阵 (`docs/host-compat/matrix.md`)**](./host-compat/matrix.md)。
+  支持 **`Antigravity v2.33.0–v2.40.0`**（`Chrome/152`）客户端版本；各版本 DOM / CSS / 接口已知变更与实测适配状态见 [**宿主版本兼容矩阵 (`docs/host-compat/matrix.md`)**](./host-compat/matrix.md)。
 - **为什么卡巴斯基（Kaspersky）或其他杀毒软件会误报 `obsidian-prism-installer.exe`？**
   未商业 EV 签名的 C# 自解压安装包在拉起后台 Node/Antigravity 进程时，容易触发卡巴斯基等严格安全软件的启发式误报（可复现 SignPath Foundation `@v3.2` 签名流程已集成于 [`.github/workflows/release.yml`](../.github/workflows/release.yml)，正式开源代码签名计划于公开 CI 签名管道启用后生效，见 [`CODE_SIGNING_POLICY.md`](./CODE_SIGNING_POLICY.md)）。**遇到误报无需冒险加白 `.exe`**：直接采用上方 **方式二（免 `.exe` 纯 Node CLI 安装：`git clone` + `npm run install:plugin`）**，全仓 100% 开源 JS/ESM 可审计，零二进制可执行文件、零外部 npm 依赖、零隐藏 PowerShell/WMI 调用。
 - **可以让 Antigravity 里面的 AI 助手直接帮我安装 Obsidian Prism 吗？**
@@ -201,7 +201,7 @@ npm run build:agy-dock         # 构建 AGY Dock 官方托管插件包 (.zip)
 #### 仓库核心目录结构
 ```text
 obsidian-prism/
-├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.0.9)
+├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.1.0-beta.5)
 ├── LICENSE / NOTICE / CITATION.cff     # GPL-3.0 许可证、附加署名声明与仓库引用元数据
 ├── THIRD_PARTY_NOTICES.md              # 吸收整合的上游 MIT 项目完整版权与许可声明
 ├── assets/                             # 插件矢量图标与说明文档截图资源
@@ -223,7 +223,7 @@ obsidian-prism/
 ├── prism-rim-canvas.js                 # 控制器 5：近场指针边框高光控制器
 ├── host-workbench-enhancer.js          # 控制器 6：扩展面板主题同步桥、代码折叠与导轨大纲控制器
 ├── ui-runtime.js                       # 前端微内核：配置热同步、DOM 观察器与生命周期编排
-├── src/                                # 分层核心库 (L0–L3)：config / utils / cdp / compat / compiler / channels (26 条按需/延迟通道) / dlc / security / runtime (含 mascotBond Ch10.5、visualAccents Ch22、hostPerf Ch26) / platform / daemon
+├── src/                                # 分层核心库 (L0–L3)：config / utils / cdp / compat / compiler / channels (29 条按需/延迟通道) / dlc / security / runtime (含 mascotBond Ch10.5、visualAccents Ch22、hostPerf Ch26、codexFlow Ch27、sideStage Ch28、nativeSkin Ch29) / platform / daemon
 ├── sidecars/daemon/                    # 本地常驻守护服务 (设置/遥测/用量/Git/归档/思考/Omni/行内Diff/壁纸/项目分区/DLC)
 ├── vendor/                             # 按需通道模块实现：pulse-dashboard (v0.9.1)、effort-slider、thought-translator、inline-diff、wallpaper、omni-viewer、sidebar-studio、host-i18n、periodic-picker、clawd-mascot、prompt-suggester、project-partitions (Ch17)、side-panel-vtabs (Ch18)、custom-assets (Ch19)、prism-dock (Ch20)、prompt-enhancer (Ch23)、context-guard (Ch24) 与 composer-drafts (Ch25)
 └── installer/ & tools/                 # Windows (C#) / macOS (Swift) / Linux 原生插件安装器、WGC 场景桥接器与工具链
@@ -255,7 +255,7 @@ obsidian-prism/
   author       = {RMvdesi},
   title        = {{Obsidian Prism: Modular Optical UI, Workbench Enhancements, Omni File Viewer, Quota Telemetry & Thought Translator for Antigravity}},
   year         = {2026},
-  version      = {1.0.9},
+  version      = {1.1.0-beta.5},
   license      = {GPL-3.0-only},
   url          = {https://github.com/RMvdesi/obsidian-prism}
 }
@@ -293,3 +293,13 @@ obsidian-prism/
 - **代码签名计划与策略**：完整签名范围、公开 CI 签名流程与团队审签治理请见 [**`docs/CODE_SIGNING_POLICY.md`**](./CODE_SIGNING_POLICY.md)。Windows 官方发版产物（`obsidian-prism-wgc-bridge.exe`、`obsidian-prism-watcher.exe` 与 `obsidian-prism-installer.exe`）计划采用 [SignPath.io](https://signpath.io/) 提供的免费开源代码签名服务，并由 [SignPath Foundation](https://signpath.org/) 颁发证书；可复现 `@v3.2` 签名流水线已集成于 [`.github/workflows/release.yml`](../.github/workflows/release.yml)，**待公开仓库 CI 签名管道启用后于官方公开标签发版生效**（在签名管道正式启用前，未签名构建仍可能触发系统初次运行提示）。
 - **开源协议、项目成员与安全政策**：本项目采用 **[`GPL-3.0-only`](../LICENSE)** 开源许可（附 [`NOTICE`](../NOTICE) 归属声明），全部源码公开可审计且零运行期外部 npm 依赖；项目维护者与社区贡献者名单见 [`docs/CONTRIBUTORS.md`](./CONTRIBUTORS.md)，安全漏洞披露与证书撤销机制见 [`.github/SECURITY.md`](../.github/SECURITY.md)。
 - **发版产物验真**：每次 GitHub Release 均附带由公开 CI 生成的 `SHA256SUMS.txt` 校验清单；用户可随时核对文件 SHA-256 哈希，并在签名管道启用后通过 PowerShell `Get-AuthenticodeSignature` 核验 Authenticode 数字签名。
+
+---
+
+## 免责声明与安全边界说明
+
+1. **非官方归属与商标边界**：**Obsidian Prism** 是基于 `GPL-3.0-only` 协议发布的独立非官方社区开源项目，**与 Google LLC 及 Antigravity 官方团队无任何隶属、赞助或官方背书关系**；文档中出现的 `"Google"` 与 `"Antigravity"` 仅用于兼容性描述与说明。
+2. **GPL-3.0 `"AS IS"` 无担保条款与宿主升级兼容风险**：本软件依据 [`GPL-3.0-only`](../LICENSE) 第 15–16 条按**「现状（`"AS IS"`）」**提供，不附带任何明示或默示担保。上游 Antigravity 宿主客户端升级（UI / DOM / CSS / 宿主通信接口变更）在适配完成前可能暂时影响或中断部分视觉增强与桥接体验，用户须自行评估并承担使用风险。
+3. **账号合规安全与高危工具严格划界**：上游账号风控策略与服务条款会独立演进，用户须自行评估其所在组织规范与上游条款的合规性。**核心安全底线**：Obsidian Prism **严格定位于纯界面与工作台体验增强**——**零 `app.asar` 二进制篡改**、**零凭据/令牌窃取**、**零 API 代理/中转**、**零多号切换器**；`Ch13` 遥测默认运行于本地/内存态只读监控模式（`auto`），可随时切换为严格被动配额模式（`telemetryPassiveQuotaOnly`）或直接关闭，`Ch5` 思考转译与 `Ch11` 提示词建议器保持按需开启（Opt-in）。
+4. **数据备份与供应链/篡改分支验真**：安装或升级前请务必备份本地设置与工作区数据（可使用内置配置 `export` 导出与会话 `archive` 归档工具）。请**仅**从官方 [**`RMvdesi/obsidian-prism` Releases**](https://github.com/RMvdesi/obsidian-prism/releases) 下载二进制与安装归档，并核对公开 CI 生成的 `SHA256SUMS.txt` 校验摘要（以及签名管道启用后的代码签名，见 [`CODE_SIGNING_POLICY.md`](./CODE_SIGNING_POLICY.md)），防范非官方篡改分支或二次打包产物。
+5. **用户自带 API Key、费用及自定义素材版权**：当用户自行配置外部 LLM 接口或密钥（如思考转译 `Ch5` 或提示词建议器 `Ch11` 的 BYOK 场景）时，密钥安全、账单费用、配额限制及数据隐私合规均由用户自行承担；用户自行导入的 `custom.css`、自定义字体、图片、视频或 Steam 创意工坊壁纸素材，其版权与许可合规亦由用户自行负责。

@@ -193,6 +193,7 @@ function createSuggesterPerfDom() {
     hidden: false,
     activeElement: editor,
     createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
     createTextNode: makeText,
     getElementById: (id) => html.querySelector(`#${id}`),
     querySelector: (s) => html.querySelector(s),
@@ -278,7 +279,12 @@ test('suggester-client performs tail-scan pruning, drains MutationObserver via t
       } else if (msg.action === 'suggest') {
         suggestCalls += 1;
         capturedTurns = msg.payload?.turns || [];
-        env.win.__agPrismSuggesterResolve(msg.id, { ok: true, engine: 'ai', suggestion: 'Run the full test suite next' });
+        env.win.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          engine: 'ai',
+          suggestions: ['Run the full test suite next', 'Check edge-case mocks'],
+          suggestion: 'Run the full test suite next',
+        });
       } else {
         env.win.__agPrismSuggesterResolve(msg.id, { ok: true });
       }
@@ -311,23 +317,27 @@ test('suggester-client performs tail-scan pruning, drains MutationObserver via t
     'Nested container pruning must not duplicate inner message text'
   );
 
-  // 2) Overlay tagged as suggester-owned & takeRecords() drained after mounting overlay
-  const overlay = env.doc.querySelector('[data-testid="prism-ghost-overlay"]');
-  assert.ok(overlay, 'ghost overlay must mount');
-  assert.equal(overlay.getAttribute('data-ag-prism-suggester-owned'), '1');
+  // 2) Follow-up cards container tagged as suggester-owned & takeRecords() drained after mounting cards
+  const cards = env.doc.querySelector('[data-testid="prism-followup-cards"]');
+  assert.ok(cards, 'follow-up cards container must mount');
+  assert.equal(cards.getAttribute('data-ag-prism-suggester-owned'), '1');
+  const cardBtns = env.doc.querySelectorAll('[data-testid="prism-followup-card"]');
+  assert.equal(cardBtns.length, 2, 'Should render multi-item follow-up cards');
   const takeAfterMount = env.getTakeRecordsCalls();
-  assert.ok(takeAfterMount >= 1, 'syncOverlayForActiveCascade must drain MutationObserver via takeRecords()');
+  assert.ok(takeAfterMount >= 1, 'syncFollowupCardsForActiveCascade must drain MutationObserver via takeRecords()');
 
-  // 3) Steady-state fast path: re-syncing identical suggestion skips DOM rebuild & forced offsetHeight reflow
-  const readsBefore = overlay._getOffsetHeightReads();
-  const removesBefore = overlay._getRemoveChildCalls();
+  // 3) Steady-state fast path: re-syncing identical suggestions skips DOM rebuild & forced offsetHeight reflow
+  const readsBefore = cards._getOffsetHeightReads();
+  const removesBefore = env.convView._getRemoveChildCalls();
+  const cardRemovesBefore = cards._getRemoveChildCalls();
   const mo = env.getMo();
   mo.cb([
     { type: 'attributes', target: env.html, attributeName: 'data-ag-cs-lang' },
     { type: 'attributes', target: env.html, attributeName: 'data-ag-prism-lang' },
   ]);
-  assert.equal(overlay._getOffsetHeightReads(), readsBefore, 'Steady-state sync must skip forced offsetHeight reflow');
-  assert.equal(overlay._getRemoveChildCalls(), removesBefore, 'Steady-state sync must skip rebuilding overlay children');
+  assert.equal(cards._getOffsetHeightReads(), readsBefore, 'Steady-state sync must skip forced offsetHeight reflow');
+  assert.equal(env.convView._getRemoveChildCalls(), removesBefore, 'Steady-state sync must not detach follow-up cards container');
+  assert.equal(cards._getRemoveChildCalls(), cardRemovesBefore, 'Steady-state sync must skip rebuilding follow-up card children');
 
   // 4) Hidden document defers mutation checks until visibilitychange restores visibility
   env.doc.hidden = true;
@@ -335,12 +345,16 @@ test('suggester-client performs tail-scan pruning, drains MutationObserver via t
   env.doc.hidden = false;
   env.doc.dispatchEvent({ type: 'visibilitychange' });
 
-  // 5) Clearing overlay via blocking UI drains takeRecords()
+  // 5) Clearing follow-up cards via in-flow blocking UI drains takeRecords()
   const takeBeforeClear = env.getTakeRecordsCalls();
-  env.html.setAttribute('data-ag-pp-open', '1');
-  mo.cb([{ type: 'attributes', target: env.html, attributeName: 'data-ag-pp-open' }]);
-  assert.equal(env.doc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
-  assert.ok(env.getTakeRecordsCalls() > takeBeforeClear, 'removeOverlayDom must drain MutationObserver via takeRecords()');
+  const askCard = env.makeEl('div');
+  askCard.setAttribute('data-testid', 'ask-question-card');
+  env.doc.body.appendChild(askCard);
+  mo.cb([{ type: 'childList', target: env.doc.body, addedNodes: [askCard], removedNodes: [] }]);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(env.doc.querySelector('[data-testid="prism-followup-cards"]'), null);
+  assert.ok(env.getTakeRecordsCalls() > takeBeforeClear, 'removeFollowupCardsDom must drain MutationObserver via takeRecords()');
+  askCard.remove();
 
   env.win.__agPrismSuggester.destroy();
   assert.equal(mo.disconnected, true);

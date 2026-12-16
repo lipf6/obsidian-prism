@@ -136,6 +136,9 @@ function makeMinimalDaemon({
   daemon.workbenchEnhancerExpr = '';
   daemon.contextMenuExpr = '';
   daemon.hostPerfExpr = '';
+  daemon.codexFlowExpr = '';
+  daemon.sideStageExpr = '';
+  daemon.nativeSkinExpr = '';
   daemon.projectGitExpr = '';
   daemon.sessions = new Map();
   daemon.swarmSessions = new Map();
@@ -170,6 +173,9 @@ function makeMinimalDaemon({
     workbenchEnhancer: 'off',
     contextMenu: false,
     hostPerf: 'off',
+    codexFlow: 'off',
+    sideStage: 'off',
+    nativeSkin: 'off',
   };
   daemon.cdp = {
     PLUGIN_VERSION: cdp.PLUGIN_VERSION,
@@ -194,6 +200,9 @@ function makeMinimalDaemon({
     shouldEnableWorkbenchEnhancer: () => false,
     shouldEnableContextMenu: () => false,
     shouldEnableHostPerf: () => false,
+    shouldEnableCodexFlow: () => false,
+    shouldEnableSideStage: () => false,
+    shouldEnableNativeSkin: () => false,
     buildConfigRefreshExpression: () => `/* CFG_SYNC ${JSON.stringify(daemon.cdp.readConfig())} */`,
   };
   daemon.rebuildBundle = () => {};
@@ -295,6 +304,9 @@ test('FSM 2: Per-Channel circuit breaker trips to cooldown after 3 consecutive f
       mascot: 'off',
       homeLayout: 'default',
       hostPerf: 'off',
+      codexFlow: 'off',
+      sideStage: 'off',
+      nativeSkin: 'off',
     },
   });
   daemon.cdp.shouldEnableThought = () => true;
@@ -822,6 +834,9 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
     promptEnhancer: 'on',
     contextGuard: 'on',
     composerDrafts: 'on',
+    codexFlow: 'on',
+    sideStage: 'on',
+    nativeSkin: 'on',
   };
 
   for (const ch of cdp.CHANNEL_REGISTRY) {
@@ -890,6 +905,10 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
       __agPrismPromptEnhancer: trapExisting,
       __agPrismContextGuard: trapExisting,
       __agPrismComposerDrafts: trapExisting,
+      __agPrismHostPerf: trapExisting,
+      __agPrismCodexFlow: trapExisting,
+      __agPrismSideStage: trapExisting,
+      __agPrismNativeSkin: trapExisting,
       __agPrismProjectGit: trapExisting,
     };
     hostileWin.self = hostileWin;
@@ -1273,4 +1292,220 @@ test('inspectGitRepoState & executeGitPullHotReload respect branch.<name>.remote
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('DaemonLoop: reuses live non-0 CDP port without kill/overwrite and emits deduped sanitized MISSING_CDP diagnostics', async () => {
+  const { HOST_FSM_STATES } = await import('../src/daemon/session-fsm.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-non0-cdp-'));
+  const missingPortFile = path.join(tmpDir, 'DevToolsActivePort');
+  try {
+    const logs = [];
+    const daemon = makeMinimalDaemon();
+    daemon.log = (m) => logs.push(String(m));
+    daemon.daemonLoop._getPortFile = () => missingPortFile;
+    daemon.daemonLoop._isCurrentOwner = () => true;
+    daemon.daemonLoop.running = true;
+
+    let detectedHost = {
+      pid: 7788,
+      commandLine: 'C:\\Users\\secret_user\\AppData\\Local\\Programs\\Antigravity.exe --token=TOPSECRET123 --remote-debugging-port=9333',
+      hasDebugPortSwitch: true,
+      debugPort: 9333,
+      hasDebugPipeSwitch: false,
+    };
+    let live9333Ok = true;
+    const probedPorts = [];
+    const listedPorts = [];
+    daemon.relaunchGuard._relaunchHooks = {
+      detectHost: async () => detectedHost,
+      syncShortcuts: async () => ({ matched: 1, patched: [], skipped: [], alreadySet: [] }),
+    };
+    daemon.cdp.probeLoopbackCdpVersionAsync = async (p) => {
+      probedPorts.push(p);
+      return p === 9333 && live9333Ok;
+    };
+    daemon.cdp.listPages = async (p) => {
+      listedPorts.push(p);
+      if (p === 9333 && live9333Ok) return [];
+      throw new Error('ECONNREFUSED');
+    };
+
+    // 1) Missing DevToolsActivePort -> detects live host port 9333 and reuses it directly
+    const rReuse = await daemon.daemonLoop.tick();
+    assert.equal(rReuse.port, 9333);
+    assert.ok(probedPorts.includes(9333));
+    assert.ok(listedPorts.includes(9333));
+    assert.ok(logs.some((l) => l.includes('[cdp-reuse]') && l.includes('9333')));
+
+    // 2) Stale DevToolsActivePort (9222 dead) -> falls back and reuses live host port 9333
+    fs.writeFileSync(missingPortFile, '9222\n/devtools/browser/test\n', 'utf8');
+    const rStale = await daemon.daemonLoop.tick();
+    assert.equal(rStale.port, 9333);
+
+    // 3) Pipe mode -> enters MISSING_CDP and logs ONE deduped sanitized diagnostic code=cdp-pipe-mode
+    fs.rmSync(missingPortFile, { force: true });
+    logs.length = 0;
+    detectedHost = {
+      pid: 7789,
+      commandLine: 'C:\\Users\\secret_user\\Antigravity.exe --secret=XYZ --remote-debugging-pipe',
+      hasDebugPortSwitch: false,
+      debugPort: null,
+      hasDebugPipeSwitch: true,
+    };
+    await daemon.daemonLoop.tick();
+    await daemon.daemonLoop.tick();
+    assert.equal(daemon.sessionRegistry.hostFsmState, HOST_FSM_STATES.MISSING_CDP);
+    const pipeLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+    assert.equal(pipeLogs.length, 1, 'pipe-mode diagnostic must log once without spam');
+    assert.ok(pipeLogs[0].includes('code=cdp-pipe-mode'));
+    assert.equal(pipeLogs.join('\n').includes('secret_user'), false, 'Diagnostic log must not leak user path');
+    assert.equal(pipeLogs.join('\n').includes('TOPSECRET123'), false, 'Diagnostic log must not leak tokens');
+    assert.equal(pipeLogs.join('\n').includes('XYZ'), false, 'Diagnostic log must not leak secrets');
+
+    // 4) Flag stripped -> logs ONE cdp-flag-stripped
+    logs.length = 0;
+    detectedHost = {
+      pid: 7790,
+      commandLine: 'C:\\Users\\secret_user\\Antigravity.exe',
+      hasDebugPortSwitch: false,
+      debugPort: null,
+      hasDebugPipeSwitch: false,
+    };
+    await daemon.daemonLoop.tick();
+    await daemon.daemonLoop.tick();
+    const stripLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+    assert.equal(stripLogs.length, 1);
+    assert.ok(stripLogs[0].includes('code=cdp-flag-stripped'));
+
+    // 5) Unreachable port -> logs ONE cdp-port-unreachable
+    logs.length = 0;
+    live9333Ok = false;
+    fs.writeFileSync(missingPortFile, '9333\n/devtools/browser/test\n', 'utf8');
+    detectedHost = {
+      pid: 7791,
+      commandLine: 'Antigravity.exe --remote-debugging-port=9333',
+      hasDebugPortSwitch: true,
+      debugPort: 9333,
+      hasDebugPipeSwitch: false,
+    };
+    await daemon.daemonLoop.tick();
+    await daemon.daemonLoop.tick();
+    const unreachLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+    assert.equal(unreachLogs.length, 1);
+    assert.ok(unreachLogs[0].includes('code=cdp-port-unreachable'));
+
+    // 6) P1 #6: commandLineObservable=false -> cdp-port-unobservable diagnostic & RelaunchGuard skips prompt
+    fs.rmSync(missingPortFile, { force: true });
+    logs.length = 0;
+    let promptCount = 0;
+    const prevHasLoopTimer = daemon.relaunchGuard._hasLoopTimer;
+    const prevGuardRootDir = daemon.relaunchGuard._rootDir;
+    daemon.relaunchGuard.setRootDir(tmpDir);
+    daemon.relaunchGuard._hasLoopTimer = () => true;
+    daemon.relaunchGuard._noPortSinceMs = Date.now() - 60000;
+    daemon.relaunchGuard._relaunchHooks = {
+      stateExtraDirs: [tmpDir],
+      detectHost: async () => detectedHost,
+      syncShortcuts: async () => ({ matched: 1, patched: [], skipped: [], alreadySet: [] }),
+      promptUser: async () => {
+        promptCount += 1;
+        return false;
+      },
+    };
+    detectedHost = {
+      pid: 7792,
+      startMs: Date.now() - 60000,
+      commandLine: '"C:\\Programs\\antigravity\\Antigravity.exe"',
+      commandLineObservable: false,
+      hasDebugPortSwitch: false,
+      debugPort: null,
+      hasDebugPipeSwitch: false,
+    };
+    try {
+      const { classifyMissingCdpDiagnostic } = await import('../src/daemon/daemon-loop.mjs');
+      assert.equal(classifyMissingCdpDiagnostic(detectedHost, 'no-port').code, 'cdp-port-unobservable');
+      await daemon.daemonLoop.tick();
+      await daemon.daemonLoop.tick();
+      assert.equal(promptCount, 0, 'RelaunchGuard must skip aggressive prompt when commandLineObservable=false');
+      const unobsLogs = logs.filter((l) => l.includes('[cdp-diag]'));
+      assert.equal(unobsLogs.length, 1);
+      assert.ok(unobsLogs[0].includes('code=cdp-port-unobservable'));
+      assert.equal(unobsLogs[0].includes('cdp-flag-stripped'), false);
+      assert.ok(logs.some((l) => l.includes('cdp-port-unobservable; skipping relaunch prompt')));
+
+      // Contrast: when commandLineObservable=true (or omitted), RelaunchGuard still prompts once
+      detectedHost = {
+        pid: 7793,
+        startMs: Date.now() - 60000,
+        commandLine: '/usr/bin/antigravity',
+        commandLineObservable: true,
+        hasDebugPortSwitch: false,
+        debugPort: null,
+        hasDebugPipeSwitch: false,
+      };
+      await daemon.daemonLoop.tick();
+      assert.equal(promptCount, 1, 'Observable bare host must still trigger relaunch prompt');
+
+      // Windows on-demand --once-relaunch-prompt dispatch when commandLineObservable=false
+      const watcherSpawns = [];
+      const mockWatcherDir = path.join(tmpDir, 'watcher-bin');
+      daemon.relaunchGuard._relaunchHooks = {
+        ...daemon.relaunchGuard._relaunchHooks,
+        platform: 'win32',
+        watcherExePath: path.join(mockWatcherDir, 'obsidian-prism-watcher.exe'),
+        spawnWatcherPrompt: (exe, args, opts) => {
+          watcherSpawns.push({ exe, args, opts });
+          return { pid: 6161, on: () => {}, unref: () => {} };
+        },
+      };
+      detectedHost = {
+        pid: 7794,
+        startMs: Date.now() - 60000,
+        commandLine: '"C:\\Programs\\antigravity\\Antigravity.exe"',
+        commandLineObservable: false,
+        hasDebugPortSwitch: false,
+        debugPort: null,
+        hasDebugPipeSwitch: false,
+      };
+      await daemon.daemonLoop.tick();
+      await daemon.daemonLoop.tick();
+      assert.equal(promptCount, 1, 'JS promptFn must stay skipped when commandLineObservable=false');
+      assert.equal(watcherSpawns.length, 1, 'Windows RelaunchGuard must dispatch watcher --once-relaunch-prompt once per PID');
+      assert.deepEqual(watcherSpawns[0].args, [
+        '--once-relaunch-prompt',
+        '--dir',
+        mockWatcherDir,
+        '--plugin-dir',
+        path.resolve(tmpDir),
+      ]);
+    } finally {
+      daemon.relaunchGuard._hasLoopTimer = prevHasLoopTimer;
+      daemon.relaunchGuard.setRootDir(prevGuardRootDir);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Audit A6: _tryReuseLiveHostPort rejects commandLineObservable=false when listPages returns empty, preserves explicit-port reuse', async () => {
+  let currentPages = [];
+  let currentHost = { pid: 1001, debugPort: 9333, commandLineObservable: false };
+  const rg = { detectHostCandidate: async () => currentHost };
+  const cdpMock = {
+    probeCdpPort: async () => true,
+    listPages: async () => currentPages,
+  };
+  const loop = new DaemonLoop({ getCdp: () => cdpMock });
+
+  const blindEmpty = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(blindEmpty.port, 0);
+
+  currentPages = [{ id: 'p1', url: 'vscode-file://vscode-app/workbench.html' }];
+  const blindVerified = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(blindVerified.port, 9333);
+
+  currentHost = { pid: 1001, debugPort: 9333, commandLineObservable: true };
+  currentPages = [];
+  const explicitPort = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(explicitPort.port, 9333);
 });

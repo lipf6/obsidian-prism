@@ -18,7 +18,7 @@
   const MAX_SCENE_CANVAS_H = 720;
   const CODEC_PRIMARY = 'avc1.42E01F';
   const CODEC_FALLBACK = 'avc1.640028';
-  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-ag-owned', '1']];
+  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true'], ['data-ag-owned', '1']];
 
   const isFn = (v) => typeof v === 'function';
   const clamp01 = (n) => { const x = Number(n); return Number.isFinite(x) ? (x < 0 ? 0 : x > 1 ? 1 : x) : 0.5; };

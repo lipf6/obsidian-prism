@@ -61,12 +61,16 @@ function modelFamilyOf(raw) {
 }
 
 function normCompareBase(raw) {
-  const s = cleanStr(raw).replace(/-\d{8}(?=$|\s|\[)/g, '');
+  const s = cleanStr(raw).replace(/-\d{8}(?=$|\s|\[)/g, '').replace(/^model[-_]+(?!placeholder(?:[-_\s]|$))/i, '');
   if (!s) return '';
   return canonicalModelBase(formatModelName(s) || s);
 }
 
 const GRAY_ROUTE_SUFFIX_RE = /(?:^|[-_.])(?:tiered|canary|exp|preview|ab)(?:[-_.\d]|$)/i;
+const TIERED_ROUTE_RE = /(?:^|[-_.])tiered(?:[-_.\d]|$)/i;
+const NON_TIERED_GRAY_RE = /(?:^|[-_.])(?:canary|exp|preview|ab)(?:[-_.\d]|$)/i;
+const FIXED_TIER_RE = /(?:^|[\s(_-])(?:minimal|low|medium|med|high|xhigh|extra[- ]?high|max)(?:$|[\s)_])/i;
+const stripTiered = (raw) => String(raw || '').replace(/(?:^|[-_.\s])tiered(?=$|[-_.\d\s])/ig, '').trim();
 
 function isKnownPublicEnum(knownModelEnums, modelEnum) {
   if (!knownModelEnums || !modelEnum) return true;
@@ -83,7 +87,7 @@ function isKnownPublicEnum(knownModelEnums, modelEnum) {
 }
 
 /** Zero-false-positive mismatch detector between UI-selected model and backend-routed model. */
-export function detectRouteMismatch({ selectedModel = null, routedModel = null, modelEnum = null, knownModelEnums = null, customMetadata = null, apiProvider = null } = {}) {
+export function detectRouteMismatch({ selectedModel = null, routedModel = null, modelEnum = null, knownModelEnums = null, customMetadata = null, apiProvider = null, requestedEnum = null } = {}) {
   const sel = cleanStr(selectedModel);
   const selFam = modelFamilyOf(sel);
   const routed = cleanStr(routedModel);
@@ -97,11 +101,72 @@ export function detectRouteMismatch({ selectedModel = null, routedModel = null, 
     return true;
   }
   const enumStr = cleanStr(modelEnum);
+  const hasExplicitFixedTier = Boolean(sel && FIXED_TIER_RE.test(sel));
+  const isGenericSel = !sel || /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(sel);
+  const baseWithTiered = (raw) => normCompareBase(!hasExplicitFixedTier ? stripTiered(raw) : raw);
+  const selBase = baseWithTiered(sel);
+  const routedBase = baseWithTiered(routed);
+  const sameTieredBase = Boolean(
+    isGenericSel ||
+    !routedBase ||
+    !selBase ||
+    selBase === routedBase ||
+    (selBase === 'gemini 4' && routedBase.startsWith('gemini 4 '))
+  );
+  const isAdaptiveTieredAllowed = Boolean(
+    !hasExplicitFixedTier &&
+    (!enumStr || !NON_TIERED_GRAY_RE.test(enumStr)) &&
+    (!routed || !NON_TIERED_GRAY_RE.test(routed)) &&
+    (!sel || !NON_TIERED_GRAY_RE.test(sel)) &&
+    (TIERED_ROUTE_RE.test(routed) || TIERED_ROUTE_RE.test(enumStr)) &&
+    (!selFam || !routedFam || selFam === routedFam) &&
+    sameTieredBase
+  );
   if (enumStr && !/^\d+$/.test(enumStr) && !isKnownPublicEnum(knownModelEnums, enumStr)) {
-    return true;
+    const reqEnum = cleanStr(requestedEnum);
+    const hasGray = Boolean(
+      GRAY_ROUTE_SUFFIX_RE.test(enumStr) ||
+      (routed && GRAY_ROUTE_SUFFIX_RE.test(routed)) ||
+      (sel && GRAY_ROUTE_SUFFIX_RE.test(sel))
+    );
+    const matchesRequestOrNorm = Boolean(
+      (reqEnum && !/^\d+$/.test(reqEnum) && reqEnum === enumStr) ||
+      (normCompareBase(enumStr) &&
+        normCompareBase(enumStr) === normCompareBase(routed) &&
+        (!sel || normCompareBase(sel) === normCompareBase(routed)))
+    );
+    const secondaryGeminiEnumOk = Boolean(
+      isStepGemini &&
+      modelFamilyOf(enumStr) === 'gemini' &&
+      (!selFam || selFam === 'gemini') &&
+      !hasGray &&
+      matchesRequestOrNorm
+    );
+    const enumTieredBase = baseWithTiered(enumStr);
+    const enumFam = modelFamilyOf(enumStr);
+    const adaptiveTieredEnumOk = Boolean(
+      isAdaptiveTieredAllowed &&
+      !NON_TIERED_GRAY_RE.test(enumStr) &&
+      enumFam === (routedFam || selFam || enumFam) &&
+      enumTieredBase &&
+      (routedBase ? enumTieredBase === routedBase : (!selBase || enumTieredBase === selBase))
+    );
+    const placeholderMatchesSelAndRouted = Boolean(
+      /^MODEL_PLACEHOLDER_M\d+$/i.test(enumStr) &&
+      routed &&
+      !GRAY_ROUTE_SUFFIX_RE.test(routed) &&
+      (!sel || normCompareBase(sel) === normCompareBase(routed))
+    );
+    if (!secondaryGeminiEnumOk && !adaptiveTieredEnumOk && !placeholderMatchesSelAndRouted) return true;
   }
   if (routed && GRAY_ROUTE_SUFFIX_RE.test(routed) && !(sel && GRAY_ROUTE_SUFFIX_RE.test(sel))) {
-    return true;
+    const tieredAllowedHere = Boolean(
+      TIERED_ROUTE_RE.test(routed) &&
+      !NON_TIERED_GRAY_RE.test(routed) &&
+      !hasExplicitFixedTier &&
+      (!selFam || !routedFam || selFam === routedFam)
+    );
+    if (!tieredAllowedHere) return true;
   }
   if (!sel || !routed) return false;
   if (/^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(sel) || /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(routed)) {
@@ -109,8 +174,6 @@ export function detectRouteMismatch({ selectedModel = null, routedModel = null, 
   }
   if (!routedFam && !modelContextCapacity(routed)) return false;
   if (selFam && routedFam && selFam !== routedFam) return true;
-  const selBase = normCompareBase(sel);
-  const routedBase = normCompareBase(routed);
   if (!selBase || !routedBase || selBase === routedBase) return false;
   if (selBase === 'gemini 4' && routedBase.startsWith('gemini 4 ')) {
     return false;
@@ -125,6 +188,8 @@ function resolveChatRouting(chat, usage, knownModelEnums, knownModelLabels) {
   const modelEnum = cleanStr(chat?.customMetadata?.model_enum) || cleanStr(chat?.modelEnum) || cleanStr(mapGet(knownModelEnums, keyStr)) || (keyStr && !/^\d+$/.test(keyStr) ? keyStr : '') || null;
   const selectedModel = cleanStr(chat?.selectedModel) || cleanStr(chat?.modelDisplayName) || cleanStr(mapGet(knownModelLabels, keyStr)) || null;
   const routedModel = cleanStr(chat?.responseModelFull) || cleanStr(chat?.responseModel) || modelEnum || null;
+  const rawReqModel = cleanStr(typeof chat?.model === 'string' ? chat.model : '');
+  const requestedEnum = rawReqModel && !/^\d+$/.test(rawReqModel) ? rawReqModel : null;
   const routeMismatch = detectRouteMismatch({
     selectedModel,
     routedModel,
@@ -132,6 +197,7 @@ function resolveChatRouting(chat, usage, knownModelEnums, knownModelLabels) {
     knownModelEnums,
     customMetadata: chat?.customMetadata,
     apiProvider: chat?.usage?.apiProvider ?? usage?.apiProvider ?? null,
+    requestedEnum,
   });
   const routedRecognized = routedModel && (QUOTA_KNOWN_RE.test(formatModelName(routedModel) || routedModel) || modelContextCapacity(routedModel));
   const routedDisplay = routedRecognized ? (formatModelName(routedModel) || routedModel) : '';

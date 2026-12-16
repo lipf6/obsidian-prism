@@ -1022,42 +1022,44 @@ test('Telemetry { unchanged: true } broadcasts shared __agPrismMetricsLast snaps
   }
 });
 
-test('PR #217 store TTL guard: 0 GetUserStatus RPCs inside 60s TTL; quotaRefresh replaces quota on account switch and keeps replay timestamps', async (t) => {
-  let email = 'first@example.test', remaining = 0.2, userStatusCalls = 0, reads = 0;
-  const fetchedAt = Date.now() - 10_000;
+test('PR #217 store TTL guard & #402: 0 GetUserStatus/RetrieveUserQuotaSummary RPCs inside 60s TTL; quotaRefresh replaces quota on account switch', async (t) => {
+  const futureReset = new Date(Date.now() + 5 * 86400_000).toISOString();
+  let email = 'first@example.test', remaining = 0.2, userStatusCalls = 0, quotaSummaryCalls = 0;
   const store = new MetricsStore({
-    async discover() { return { pid: 1 }; },
+    async discover() { return { pid: 1, mode: 'renderer-proxy' }; },
     async call(method) {
       if (method === 'GetUserStatus') {
         userStatusCalls++;
-        return { userStatus: { email } };
+        return {
+          userStatus: {
+            email,
+            cascadeModelConfigData: {
+              clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: remaining, resetTime: futureReset } }],
+            },
+          },
+        };
       }
-      assert.equal(method, 'RetrieveUserQuotaSummary');
-      reads++;
-      return { fetchedAt, response: { groups: [{ displayName: 'Gemini', buckets: [
-        { bucketId: 'weekly', window: 'weekly', remainingFraction: remaining },
-      ] }] } };
+      if (method === 'RetrieveUserQuotaSummary') quotaSummaryCalls++;
+      return {};
     },
   }, { background: null, transcripts: null });
   t.after(() => store.dispose());
   const snapshot = (opts = {}) => store.snapshot({ selectLatest: false, ...opts });
   const a = await snapshot();
   assert.equal(userStatusCalls, 1);
-  assert.equal(reads, 1);
+  assert.equal(quotaSummaryCalls, 0);
   // Routine snapshot inside 60s TTL must hit TTL guard before GetUserStatus (0 RPCs)
   assert.equal((await snapshot()).quotaContext, a.quotaContext);
   assert.equal(userStatusCalls, 1, 'Routine snapshot inside 60s TTL must NOT call GetUserStatus');
-  assert.equal(reads, 1);
-  // Account switch with explicit quotaRefresh replaces quota & updates quotaContext while preserving fetchedAt
+  // Account switch with explicit quotaRefresh replaces quota & updates quotaContext
   email = 'second@example.test';
   remaining = 0.8;
   const b = await snapshot({ quotaRefresh: true });
   assert.equal(userStatusCalls, 2);
-  assert.equal(reads, 2);
+  assert.equal(quotaSummaryCalls, 0);
   assert.equal(b.groups[0].windows.weekly.remaining, 0.8);
   assert.notEqual(a.quotaContext, b.quotaContext);
   assert.match(b.quotaContext, /^[a-f0-9]{64}$/);
-  assert.equal(b.quotaUpdatedAt, new Date(fetchedAt).toISOString());
 });
 
 test('Issue #221: multimodal PDF 512K context calibrates non-compacted usage while preserving post-compaction drop and checkpoint isolation', () => {
@@ -1999,7 +2001,8 @@ test('#352: telemetry-speed-card, inline-fallback, and pulse-vial-bridge never d
   // 3) pulse-vial-bridge also accepts sampledAt: null and still rejects finite older timestamps
   const envB = createCompactMockEnv({ cid: CID_1 });
   const extBar = envB.mkEl('div');
-  extBar.id = 'ag-pulse-status-bar';
+  extBar.id = 'ag-prism-pulse-bar';
+  extBar.setAttribute('data-ag-prism-fallback', '1');
   const extSr = extBar.attachShadow({ mode: 'open' });
   extSr.getElementById = (id) => extSr.querySelector(`#${id}`);
   const extPct = envB.mkEl('strong');

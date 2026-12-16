@@ -603,9 +603,10 @@ test('v1.0.7-beta.2 Task 3 (PR #23 hardening): syncHostAnimatedIcons detects Rea
   }
 });
 
-test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root stopPropagation, preserves Shift passthrough, yields to diff badges & non-selection inline-diff-box, honors ag-prism:ctx-open mutex and try/catch', () => {
-  const docCap = [];
-  const docBub = [];
+test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root stopPropagation, preserves Shift passthrough, handles unified M4 diff boxes, honors ag-prism:ctx-open mutex and try/catch', () => {
+  const winCap = [];
+  const winBub = [];
+  const docListeners = [];
   const winListeners = new Map();
   let selection = { text: '', isCollapsed: true, anchorNode: null };
   let diffCloseCalls = 0;
@@ -710,11 +711,21 @@ test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root s
     navigator: { language: 'zh-CN' },
     __agPrismInlineDiff: { closeMenuIfOpen() { diffCloseCalls += 1; } },
     getSelection: () => ({ isCollapsed: selection.isCollapsed, anchorNode: selection.anchorNode, toString: () => selection.text }),
-    addEventListener(type, fn) {
+    addEventListener(type, fn, cap) {
+      if (type === 'contextmenu') {
+        const isCap = typeof cap === 'object' ? Boolean(cap?.capture) : Boolean(cap);
+        (isCap ? winCap : winBub).push(fn);
+      }
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
     },
-    removeEventListener(type, fn) {
+    removeEventListener(type, fn, cap) {
+      if (type === 'contextmenu') {
+        const isCap = typeof cap === 'object' ? Boolean(cap?.capture) : Boolean(cap);
+        const list = isCap ? winCap : winBub;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      }
       const a = winListeners.get(type);
       if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); }
     },
@@ -735,15 +746,12 @@ test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root s
     querySelector: (s) => html.querySelector(s),
     querySelectorAll: (s) => html.querySelectorAll(s),
     getSelection: win.getSelection,
-    addEventListener(type, fn, cap) {
-      if (type !== 'contextmenu') return;
-      (cap ? docCap : docBub).push(fn);
+    addEventListener(type, fn) {
+      if (type === 'contextmenu') docListeners.push(fn);
     },
-    removeEventListener(type, fn, cap) {
-      if (type !== 'contextmenu') return;
-      const arr = cap ? docCap : docBub;
-      const i = arr.indexOf(fn);
-      if (i >= 0) arr.splice(i, 1);
+    removeEventListener(type, fn) {
+      const i = docListeners.indexOf(fn);
+      if (i >= 0) docListeners.splice(i, 1);
     },
   };
 
@@ -759,39 +767,40 @@ test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root s
       defaultPrevented: false,
       stopped: false,
       preventDefault() { this.defaultPrevented = true; },
+      stopImmediatePropagation() { this.stopped = true; },
       stopPropagation() { this.stopped = true; },
     };
-    // Phase 1: document capture
-    for (const fn of [...docCap]) fn(ev);
+    // Phase 1: window capture (beats React #root capture/bubble!)
+    for (const fn of [...winCap]) fn(ev);
     if (ev.stopped) return ev;
-    // Phase 2: host #root React ContextMenu swallows event before document bubble!
+    // Phase 2: host #root React ContextMenu swallows event before bubble!
     hostRootSwallowed += 1;
     ev.stopPropagation();
     if (ev.stopped) return ev;
-    // Phase 3: document bubble (never reached when host #root stops propagation)
-    for (const fn of [...docBub]) fn(ev);
+    // Phase 3: window/document bubble (never reached when host #root stops propagation)
+    for (const fn of [...winBub, ...docListeners]) fn(ev);
     return ev;
   }
 
   const ctl = ctxMenuMod.createContextMenuController({ doc, win, nav: win.navigator, loc: win.location, stepDelayMs: 0 });
   try {
-    // 1) Must bind on capture phase (true), NOT bubble phase (false)
-    assert.equal(docCap.length, 1, 'context-menu-btw must attach contextmenu listener in capture phase');
-    assert.equal(docBub.length, 0, 'context-menu-btw must NOT attach contextmenu listener in bubble phase');
+    // 1) Must bind on window capture phase (true), NOT bubble phase (false)
+    assert.equal(winCap.length, 1, 'context-menu-btw must attach contextmenu listener on window in capture phase');
+    assert.equal(winBub.length, 0, 'context-menu-btw must NOT attach contextmenu listener in bubble phase');
 
-    // 2) Normal right-click in conversation beats host #root stopPropagation() and opens 4-item plain menu
+    // 2) Normal right-click in conversation beats host #root stopPropagation() and opens M4 curated menu
     const plainEv = dispatchRealContextMenu(para);
     assert.equal(plainEv.defaultPrevented, true);
     assert.equal(plainEv.stopped, true);
     assert.equal(hostRootSwallowed, 0, 'capture-phase handler must intercept BEFORE host #root swallows event');
     assert.equal(ctl.isOpen(), true);
-    assert.deepEqual(ctl.getState().actions, ['btw', 'compact', 'learn', 'grill-me']);
+    assert.deepEqual(ctl.getState().actions, ['btw']);
 
-    // 3) Selection right-click opens full 6-item menu (copy + /btw + /plan + /compact + /learn + /grill-me)
+    // 3) Selection right-click opens minimal fallback menu (quick-rail copy + btw)
     selection = { text: 'selected snippet', isCollapsed: false, anchorNode: para };
     const selEv = dispatchRealContextMenu(para);
     assert.equal(selEv.defaultPrevented, true);
-    assert.deepEqual(ctl.getState().actions, ['copy', 'btw', 'plan', 'compact', 'learn', 'grill-me']);
+    assert.deepEqual(ctl.getState().actions, ['btw']);
     ctl.close();
 
     // 4) Shift + Right-click passes through untouched to host/native menu
@@ -799,48 +808,40 @@ test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root s
     assert.equal(shiftEv.defaultPrevented, false, 'Shift+Right-click must pass through');
     assert.equal(ctl.isOpen(), false);
 
-    // 5) Diff badge & diff chip excluded -> never steal inline-diff-client.js menu
-    for (const diffTarget of [diffBadge, diffChipInner]) {
-      const ev = dispatchRealContextMenu(diffTarget);
-      assert.equal(ev.defaultPrevented, false, 'diff badge/chip must be excluded so inline-diff-client owns it');
-      assert.equal(ctl.isOpen(), false);
-    }
-
-    // 6) .ag-cs-inline-diff-box WITHOUT selection yields to inline-diff-client.js
-    selection = { text: '', isCollapsed: true, anchorNode: null };
-    const diffBoxNoSel = dispatchRealContextMenu(diffLine);
-    assert.equal(diffBoxNoSel.defaultPrevented, false, 'non-selection right-click inside .ag-cs-inline-diff-box must yield to inline-diff-client.js');
-    assert.equal(ctl.isOpen(), false);
-
-    // 7) .ag-cs-inline-diff-box WITH selection opens /btw selection menu & closes diff menu via mutex protocol
-    selection = { text: 'const x = 1;', isCollapsed: false, anchorNode: diffLine };
-    const closeBefore = diffCloseCalls;
-    const busBefore = ctxOpenEvents.length;
-    const diffBoxWithSel = dispatchRealContextMenu(diffLine);
-    assert.equal(diffBoxWithSel.defaultPrevented, true, 'selection right-click inside .ag-cs-inline-diff-box must open /btw menu');
+    // 5) With M4 unified context menu, Ch6 no longer runs a duplicate diff menu; Ch16 opens cleanly everywhere in conversation
+    const diffRes = dispatchRealContextMenu(diffBadge);
+    assert.equal(diffRes.defaultPrevented, true, 'unified M4 Ch16 menu intercepts conversation diff badges cleanly');
     assert.equal(ctl.isOpen(), true);
-    assert.deepEqual(ctl.getState().actions, ['copy', 'btw', 'plan', 'compact', 'learn', 'grill-me']);
-    assert.equal(diffCloseCalls, closeBefore + 1, 'opening /btw menu must call __agPrismInlineDiff.closeMenuIfOpen()');
-    assert.equal(ctxOpenEvents.length, busBefore + 1);
+    ctl.close();
+
+    const diffBoxWithSel = dispatchRealContextMenu(diffLine);
+    assert.equal(diffBoxWithSel.defaultPrevented, true, 'unified M4 Ch16 menu opens inside inline-diff box cleanly');
+    assert.equal(ctl.isOpen(), true);
+    assert.equal(ctxOpenEvents.length >= 1, true, 'opening menu emits ag-prism:ctx-open mutex event');
     assert.deepEqual(ctxOpenEvents[ctxOpenEvents.length - 1], { source: 'btw' });
 
-    // 8) Incoming ag-prism:ctx-open from inline-diff closes open /btw menu
+    // 6) Incoming ag-prism:ctx-open from another channel closes open Ch16 menu
     win.dispatchEvent({ type: 'ag-prism:ctx-open', detail: { source: 'inline-diff' } });
-    assert.equal(ctl.isOpen(), false, 'ag-prism:ctx-open from inline-diff must close /btw menu');
+    assert.equal(ctl.isOpen(), false, 'ag-prism:ctx-open from another channel must close Ch16 menu');
 
-    // 8b (#193 P1-4): Native media elements & host selection pill inside conversation must pass through untouched
-    for (const mediaNode of [
-      makeEl('img'),
-      makeEl('video'),
-      makeEl('audio'),
-      makeEl('canvas'),
-      makeEl('iframe'),
-      makeEl('div', { class: 'agy-selection-pill' }),
-    ]) {
-      conv.appendChild(mediaNode);
-      const mev = dispatchRealContextMenu(mediaNode);
-      assert.equal(mev.defaultPrevented, false, `capture-phase handler must let native menu pass through on ${mediaNode.tagName}/${mediaNode.className}`);
-      assert.equal(ctl.isOpen(), false);
+    // 8b (#193 P1-4 + M4): Cross-origin iframe / webview / object inside conversation passes through untouched via zonesMod
+    ctl.sync({ enabled: false });
+    const zonesMod = require(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-zones.js'));
+    const zCtl = ctxMenuMod.createContextMenuController({ doc, win, nav: win.navigator, loc: win.location, zones: zonesMod, stepDelayMs: 0 });
+    try {
+      for (const holeNode of [
+        makeEl('iframe', { src: 'plugin://ext/view' }),
+        makeEl('webview'),
+        makeEl('object'),
+      ]) {
+        conv.appendChild(holeNode);
+        const mev = dispatchRealContextMenu(holeNode);
+        assert.equal(mev.defaultPrevented, false, `capture-phase handler must let native menu pass through on ${holeNode.tagName}`);
+        assert.equal(zCtl.isOpen(), false);
+      }
+    } finally {
+      zCtl.destroy();
+      ctl.sync({ enabled: true });
     }
 
     // 9) Hostile throwing target is safely caught by try/catch without propagating
@@ -849,7 +850,7 @@ test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root s
     assert.equal(ctl.isOpen(), false);
   } finally {
     ctl.destroy();
-    assert.equal(docCap.length, 0, 'destroy() must remove capture-phase contextmenu listener');
+    assert.equal(winCap.length, 0, 'destroy() must remove capture-phase contextmenu listener');
   }
 });
 
@@ -876,12 +877,16 @@ test('v1.0.7-beta.2 Task 7 (Issue #18 Layer A): vendor/host-i18n/zh-CN.json cove
   }
 });
 
-test('v1.0.7-beta.2 #192 [P2-3]: settings-panel.js remount & inject.js fallback remove expression both purge prism-thought-general-config companion card', () => {
-  const settingsSrc = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
+test('v1.0.7-beta.2 #192 [P2-3]: Channel 5 THOUGHT_REMOVE_EXPRESSION & inject.js fallback remove expression both purge prism-thought-general-config companion card', () => {
   const injectSrc = fs.readFileSync(path.join(ROOT, 'inject.js'), 'utf8');
   assert.ok(
-    settingsSrc.includes('[data-testid="prism-thought-ai-config"],[data-testid="prism-thought-general-config"]'),
-    'settings-panel.js mountThoughtUiIfReady must clean stale prism-thought-general-config alongside prism-thought-ai-config'
+    cdp.THOUGHT_REMOVE_EXPRESSION.includes('prism-thought-ai-config') &&
+      cdp.THOUGHT_REMOVE_EXPRESSION.includes('prism-thought-general-config'),
+    'THOUGHT_REMOVE_EXPRESSION must clean both prism-thought-ai-config and prism-thought-general-config'
+  );
+  assert.ok(
+    Buffer.byteLength(fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8'), 'utf8') <= 8192,
+    'Wave 0b settings-panel.js stays a lightweight Dock bridge without inline thought forms'
   );
   const fbMatch = injectSrc.match(/const FALLBACK_THOUGHT_REMOVE_EXPRESSION\s*=\s*("(?:\\.|[^"\\])*");/);
   assert.ok(fbMatch, 'inject.js must define FALLBACK_THOUGHT_REMOVE_EXPRESSION');

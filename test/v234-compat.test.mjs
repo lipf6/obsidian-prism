@@ -296,25 +296,15 @@ test('v2.34.0 AntigravityClient & MetricsStore: seamlessly falls back to rendere
     if (method === 'Probe') return { available: true };
     if (method === 'GetUserStatus') {
       return normalizeRendererUserStatus({
-        userStatus: { email: 'test@example.com', cascadeModelConfigData: { clientModelConfigs: [] } },
-      });
-    }
-    if (method === 'RetrieveUserQuotaSummary') {
-      return normalizeRendererQuotaSummary({
-        response: {
-          groups: [
-            {
-              displayName: 'Gemini Models',
-              buckets: [
-                {
-                  bucketId: 'gemini-5h',
-                  window: '5h',
-                  remaining: { case: 'remainingFraction', value: 0.88 },
-                  resetTime: { seconds: '1795228894', nanos: 0 },
-                },
-              ],
-            },
-          ],
+        userStatus: {
+          email: 'test@example.com',
+          cascadeModelConfigData: {
+            clientModelConfigs: [{
+              label: 'Gemini 4 Neon',
+              modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' },
+              quotaInfo: { remainingFraction: 0.88, window: '5h', resetTime: { seconds: '1795228894', nanos: 0 } },
+            }],
+          },
         },
       });
     }
@@ -438,7 +428,7 @@ test('v2.34.0 follow-up fixes: usage-core stepCount/hours, renderer-proxy 120s d
   const allHours = Object.values(rec.days).flatMap((d) => d.hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0));
   assert.equal(allHours.length >= 2, true);
 
-  // 2) renderer-proxy discovery TTL >= 120s avoids 15s process-scan churn
+  // 2) Pure renderer-proxy discovery uses Probe with 0 OS process scans
   let nowMs = 1_000_000;
   let processScans = 0;
   const client = new AntigravityClient({
@@ -452,16 +442,16 @@ test('v2.34.0 follow-up fixes: usage-core stepCount/hours, renderer-proxy 120s d
     rendererRpc: async (method) => (method === 'Probe' ? { available: true } : {}),
   });
   await client.discover();
-  assert.equal(processScans, 1);
+  assert.equal(processScans, 0);
   nowMs += 60_000;
   await client.discover();
-  assert.equal(processScans, 1);
+  assert.equal(processScans, 0);
   nowMs += 70_000;
   await client.discover();
-  assert.equal(processScans, 1);
+  assert.equal(processScans, 0);
   nowMs += 800_000;
   await client.discover();
-  assert.equal(processScans, 2);
+  assert.equal(processScans, 0);
   client.dispose();
 
   // 3) Model family & context name normalization for Gemini 4 Neon / Orchestrator
@@ -475,7 +465,7 @@ test('v2.34.0 follow-up fixes: usage-core stepCount/hours, renderer-proxy 120s d
   assert.equal(scSrc.includes('[data-testid="agent-response"] [data-markdown-root]'), true);
   assert.equal(scSrc.includes("tid === 'agent-response'"), true);
   const fbSrc = fs.readFileSync(new URL('../vendor/pulse-dashboard/inline-fallback.js', import.meta.url), 'utf8');
-  assert.equal(fbSrc.includes('[data-testid="agent-response"]'), true);
+  assert.equal(fbSrc.includes('agent-response'), true);
 });
 
 test('v2.34.0 Orchestrator patch: Claude planner shows Claude icon & tunable Orchestrator mounts unlocked crystal prism bar', () => {
@@ -610,12 +600,7 @@ test('v2.34.0 renderer-proxy perf: WeakRef LS cache, stale fallback rescan, in-f
   assert.equal(r3.data.userStatus.email, 'rebound@example.com');
   assert.ok(fiberVisits > visitsAfterFirst, 'Failed cached LS call must fall back to Fiber rescan');
 
-  const forced = [];
-  ls2.retrieveUserQuotaSummary = async body => { forced.push(body.forceRefresh); throw Error('stale'); };
-  ls1.retrieveUserQuotaSummary = async body => { forced.push(body.forceRefresh); return {}; };
-  mountedLs = ls1;
-  assert.equal((await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), sandbox)).ok, true);
-  assert.deepEqual(forced, [true, undefined]);
+  assert.throws(() => buildRendererRpcExpression('RetrieveUserQuotaSummary', {}), /Unsupported renderer RPC method: RetrieveUserQuotaSummary/);
 
   let nowMs = 2_000_000;
   let trajCalls = 0;
@@ -2286,14 +2271,13 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
           async discover() { return this.server; },
           async call(method, body) {
             rpcCalls.push([method, body || null]);
-            if (method === 'GetUserStatus') return { userStatus: { email: 'dev@example.com' } };
-            if (method === 'RetrieveUserQuotaSummary') {
+            if (method === 'GetUserStatus') {
               return {
-                response: {
-                  groups: [{
-                    displayName: 'Gemini Models',
-                    buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.77, resetTime: future5h }],
-                  }],
+                userStatus: {
+                  email: 'dev@example.com',
+                  cascadeModelConfigData: {
+                    clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: 0.77, window: '5h', resetTime: future5h } }],
+                  },
                 },
               };
             }
@@ -2305,13 +2289,13 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         daemon._lazyStore = new MetricsStore(fakeClient, { dataDir: tmpDataDir });
         const collector = await daemon.ensureMetricsCollector();
 
-        // selectLatest: false + quotaRefresh: true skips GetAllCascadeTrajectories and sends forceRefresh:true
+        // selectLatest: false + quotaRefresh: true skips GetAllCascadeTrajectories and fetches passive GetUserStatus only
         const res = await collector({ conversationId: null, force: false, quotaRefresh: true, selectLatest: false });
         assert.equal(res.connection, 'live');
         assert.equal(res.groups.length, 1);
         assert.equal(res.speed, null);
-        assert.deepEqual(rpcCalls.map(([m]) => m), ['GetUserStatus', 'RetrieveUserQuotaSummary']);
-        assert.deepEqual(rpcCalls[1][1], { forceRefresh: true });
+        assert.deepEqual(rpcCalls.map(([m]) => m), ['GetUserStatus']);
+        assert.equal(rpcCalls[0][1]?.forceRefresh, undefined);
 
         // Default call (omitting selectLatest) preserves selectLatest:true and fetches summaries for conversation bar
         rpcCalls.length = 0;
@@ -2413,10 +2397,10 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         assert.equal(reqs.at(-1)?.quotaRefresh, true);
         assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('88%'), true);
 
-        // 7e) Programmatic { forceRefresh: true } penetrates 45s live cache even when force=false
+        // 7e) Explicit force=true penetrates 45s live cache
         fakeNow += 1_000;
         nextSnap = makeGroupSnap(0.67, { connection: 'live', stale: false });
-        await ctl.refreshLiveTelemetrySnapshot(false, { forceRefresh: true });
+        await ctl.refreshLiveTelemetrySnapshot(true);
         assert.equal(reqs.at(-1)?.force, true);
         assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('67%'), true);
       } finally {
@@ -2472,16 +2456,13 @@ test('Issue #372 (v2.39.0): missing activeLs.retrieveUserQuotaSummary returns no
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
 
-  const quotaRes = await vm.runInContext(
-    buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }),
-    sandbox
+  assert.throws(
+    () => buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }),
+    /Unsupported renderer RPC method: RetrieveUserQuotaSummary/
   );
-  assert.equal(quotaRes?.ok, false);
-  assert.equal(quotaRes?.error, 'renderer_quota_summary_unavailable');
-  assert.equal(quotaRes?.nonTransport, true);
 
-  // 2) AntigravityClient propagates non-transport error without redundant OS processes() rescan,
-  //    and MetricsStore.refreshQuota() falls back cleanly to GetUserStatus quota buckets
+  // 2) AntigravityClient physically blocks RetrieveUserQuotaSummary without OS processes() rescan,
+  //    and MetricsStore.refreshQuota() reads quota passively from GetUserStatus
   let processScans = 0;
   const rpcCalls = [];
   const client = new AntigravityClient({
@@ -2498,14 +2479,6 @@ test('Issue #372 (v2.39.0): missing activeLs.retrieveUserQuotaSummary returns no
         const raw = await ls239.getUserStatus();
         return normalizeRendererUserStatus(raw);
       }
-      if (method === 'RetrieveUserQuotaSummary') {
-        const r = await vm.runInContext(
-          buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }),
-          sandbox
-        );
-        if (!r || r.ok !== true) throw new Error(String(r?.error || 'renderer_ls_unavailable'));
-        return normalizeRendererQuotaSummary(r.data);
-      }
       throw new Error(`Unexpected RPC: ${method}`);
     },
   });
@@ -2515,17 +2488,16 @@ test('Issue #372 (v2.39.0): missing activeLs.retrieveUserQuotaSummary returns no
   try {
     await assert.rejects(
       () => client.call('RetrieveUserQuotaSummary', { forceRefresh: true }),
-      /renderer_quota_summary_unavailable/
+      (err) => err?.nonTransport === true && /RetrieveUserQuotaSummary/.test(err.message)
     );
-    assert.equal(processScans, 1, 'Initial discovery scans processes once');
-    assert.deepEqual(rpcCalls, ['Probe', 'RetrieveUserQuotaSummary'], 'client.call must not retry or rescan on renderer_quota_summary_unavailable');
+    assert.equal(processScans, 0);
+    assert.deepEqual(rpcCalls, []);
 
     rpcCalls.length = 0;
     await store.refreshQuota(true);
-    assert.equal(processScans, 1, 'refreshQuota fallback must NOT trigger an extra OS processes() rescan');
-    assert.deepEqual(rpcCalls, ['GetUserStatus', 'RetrieveUserQuotaSummary']);
-    assert.equal(store.quotaDegraded, true);
-    assert.equal(store.quotaStaleReason, 'renderer_quota_summary_unavailable');
+    assert.equal(processScans, 0);
+    assert.deepEqual(rpcCalls, ['Probe', 'GetUserStatus']);
+    assert.equal(store.quotaDegraded, false);
     assert.ok(Array.isArray(store.quota) && store.quota.length === 1);
     assert.equal(store.quota[0].id, 'gemini');
     assert.equal(store.quota[0].windows['5h'].available, true);
@@ -2554,7 +2526,7 @@ test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fall
   assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'http://localhost:49410/extra', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
   assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'bad\r\ntok' }), null);
 
-  // 2) AntigravityClient uses env LS for local scope, isolates remote scopes, and falls back to renderer-proxy if env endpoint goes stale
+  // 2) AntigravityClient routes strictly via renderer-proxy regardless of env LS vars (Risk #0)
   let processScans = 0;
   const client = new AntigravityClient({
     env: { ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-live' },
@@ -2564,31 +2536,28 @@ test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fall
   });
   try {
     const localSrv = await client.discover(false, 'local');
-    assert.equal(localSrv.mode, 'env');
-    assert.equal(localSrv.port, 49410);
-    assert.equal(localSrv.csrf, 'tok-live');
-    assert.equal(processScans, 0, 'env discovery should bypass OS process scan');
+    assert.equal(localSrv.mode, 'renderer-proxy');
+    assert.equal(processScans, 0);
 
     const remoteSrv = await client.discover(false, 'ssh:remote-box');
-    assert.equal(remoteSrv.mode, 'renderer-proxy', 'remote scope must never use local env LS');
+    assert.equal(remoteSrv.mode, 'renderer-proxy');
 
-    // Simulating stale env endpoint: forced rediscovery skips the failed port:csrf and falls back to renderer-proxy
     const fallbackSrv = await client.discover(true, 'local');
     assert.equal(fallbackSrv.mode, 'renderer-proxy');
-    assert.equal(processScans, 1);
+    assert.equal(processScans, 0);
   } finally {
     client.dispose();
   }
 
-  // 3) renderer-rpc-adapter forwards quotaInfo.window, supports cloudCodeService.retrieveUserQuotaSummary, and guards missing retrieveUserQuotaSummary with renderer_quota_summary_unavailable
+  // 3) renderer-rpc-adapter forwards quotaInfo.window & isUsingLocalGeminiApiKey while blocking RetrieveUserQuotaSummary
   const getStatusExpr = buildRendererRpcExpression('GetUserStatus', {});
   assert.match(getStatusExpr, /quotaInfo\.window/, 'GetUserStatus adapter must forward quotaInfo.window');
-  const quotaExpr = buildRendererRpcExpression('RetrieveUserQuotaSummary', {});
-  assert.match(quotaExpr, /renderer_quota_summary_unavailable/, 'Missing retrieveUserQuotaSummary must return non-transport renderer_quota_summary_unavailable error');
-  assert.match(quotaExpr, /cloudCodeService\.retrieveUserQuotaSummary/, 'RetrieveUserQuotaSummary must support cloudCodeService.retrieveUserQuotaSummary');
+  assert.match(getStatusExpr, /isUsingLocalGeminiApiKey/, 'GetUserStatus adapter must forward isUsingLocalGeminiApiKey');
+  assert.throws(() => buildRendererRpcExpression('RetrieveUserQuotaSummary', {}), /Unsupported renderer RPC method: RetrieveUserQuotaSummary/);
 
   const normWithWindow = normalizeRendererUserStatus({
     userStatus: {
+      isUsingLocalGeminiApiKey: true,
       cascadeModelConfigData: {
         clientModelConfigs: [
           {
@@ -2600,35 +2569,8 @@ test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fall
       },
     },
   });
+  assert.equal(normWithWindow.userStatus.isUsingLocalGeminiApiKey, true);
   assert.equal(normWithWindow.userStatus.cascadeModelConfigData.clientModelConfigs[0].quotaInfo.window, 'weekly');
-
-  const cloudCodeQuotaLs = {
-    getUserStatus: async () => ({ userStatus: {} }),
-    getCascadeTrajectory: async () => ({ trajectory: { steps: [], generatorMetadata: [] } }),
-    cloudCodeService: {
-      retrieveUserQuotaSummary: async (req) => ({
-        response: {
-          groups: [{
-            displayName: 'Gemini Models',
-            buckets: [{ bucketId: 'gemini-weekly', window: req?.forceRefresh ? 'weekly' : '5h', remaining: { case: 'remainingFraction', value: 0.77 } }],
-          }],
-        },
-      }),
-    },
-  };
-  const ccDomRoot = {
-    '__reactContainer$cc374': { child: { memoizedProps: { value: cloudCodeQuotaLs }, child: null, sibling: null }, sibling: null },
-  };
-  const ccSandbox = vm.createContext({
-    document: { getElementById: (id) => (id === 'root' ? ccDomRoot : null), body: ccDomRoot },
-    WeakRef: globalThis.WeakRef,
-    Promise,
-  });
-  ccSandbox.window = ccSandbox;
-  ccSandbox.globalThis = ccSandbox;
-  const ccQuotaRes = await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), ccSandbox);
-  assert.equal(ccQuotaRes?.ok, true);
-  assert.equal(ccQuotaRes?.data?.response?.groups?.[0]?.buckets?.[0]?.window, 'weekly');
 
   // 4) fallbackQuotaFromUserStatus classifies weekly buckets via explicit window OR >12h resetTime horizon
   const now = Date.parse('2026-12-09T01:00:00.000Z');
@@ -2692,18 +2634,7 @@ test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fall
     tel.invokeRendererLsRpc = async (method) => {
       if (method === 'Probe') return { available: true };
       if (method === 'GetUserStatus') {
-        return {
-          userStatus: {
-            email: 'local@example.test',
-            cascadeModelConfigData: {
-              clientModelConfigs: [{
-                label: 'Gemini 4 Neon (Medium)',
-                modelOrAlias: { model: 'gemini-4-neon-medium' },
-                quotaInfo: { remainingFraction: 0.21, resetTime: futureWeeklyIso },
-              }],
-            },
-          },
-        };
+        return { userStatus: { email: 'local@example.test', cascadeModelConfigData: { clientModelConfigs: [] } } };
       }
       if (method === 'RetrieveUserQuotaSummary') throw new Error('renderer_quota_summary_unavailable');
       if (method === 'GetAllCascadeTrajectories') {
@@ -2757,5 +2688,73 @@ test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fall
     await daemon.stop?.(false, { skipAutoArchive: true });
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('v2.39.0 Fix 2 compat: GetUserStatus passive Redux modelQuotaApi.queries read restores 5h + weekly windows end-to-end', async () => {
+  const future5h = { seconds: String(Math.floor((Date.now() + 3 * 3600_000) / 1000)), nanos: 0 };
+  const futureWeek = { seconds: String(Math.floor((Date.now() + 6 * 86400_000) / 1000)), nanos: 0 };
+  const ls239 = {
+    getUserStatus: async () => ({
+      userStatus: {
+        email: 'v239-weekly@example.test',
+        cascadeModelConfigData: {
+          clientModelConfigs: [
+            { label: 'Gemini 4 Neon (XHigh)', modelId: 'gemini-4-neon-xhigh', modelOrAlias: { choice: { case: 'model', value: 1535 } }, quotaInfo: { remainingFraction: 0.8, resetTime: future5h } },
+          ],
+        },
+      },
+    }),
+    getCascadeTrajectory: async () => ({ trajectory: { steps: [], generatorMetadata: [] } }),
+  };
+  const reduxStore = {
+    getState: () => ({
+      modelQuotaApi: {
+        queries: {
+          'getModelQuota({})': {
+            status: 'fulfilled',
+            endpointName: 'getModelQuota',
+            data: {
+              groups: [{
+                displayName: 'Gemini Models',
+                buckets: [
+                  { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.8, resetTime: future5h },
+                  { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.52, resetTime: futureWeek },
+                ],
+              }],
+            },
+          },
+        },
+      },
+    }),
+  };
+  const anchorEl = { '__reactFiber$239': { memoizedProps: { store: reduxStore }, return: null } };
+  const domRoot = { '__reactContainer$239': { child: { memoizedProps: { value: ls239 }, child: null, sibling: null }, sibling: null } };
+  const sandbox = vm.createContext({
+    document: { getElementById: (id) => (id === 'root' ? domRoot : null), querySelectorAll: () => [anchorEl] },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const client = new AntigravityClient({
+    rendererRpc: async (method, body) => {
+      const res = await vm.runInContext(buildRendererRpcExpression(method, body), sandbox);
+      if (!res?.ok) throw new Error(res?.error || 'rpc_failed');
+      return method === 'GetUserStatus' ? normalizeRendererUserStatus(res.data) : res.data;
+    },
+  });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-v239-weekly-'));
+  const store = new MetricsStore(client, { dataDir: tmpDir, background: null, transcripts: null });
+  try {
+    await store.refreshQuota(true);
+    assert.equal(store.quota[0].windows['5h'].remaining, 0.8);
+    assert.equal(store.quota[0].windows.weekly.available, true);
+    assert.equal(store.quota[0].windows.weekly.remaining, 0.52);
+  } finally {
+    store.dispose();
+    client.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

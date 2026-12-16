@@ -1679,90 +1679,51 @@ test('security-daemon 24: RetrieveUserQuotaSummary({ forceRefresh: true }) enfor
   assert.equal(afterCooldown.action, 'forward');
   assert.equal(afterCooldown.body.forceRefresh, true);
 
-  // 2) PrismDaemon._invokeRendererLsRpc 端到端强制节流
-  let daemonClock = 100_000;
+  // 2) PrismDaemon._invokeRendererLsRpc & AntigravityClient.call physically block RetrieveUserQuotaSummary (Risk #0)
   const workDir = makeTempDir('prism-quota-guard-');
   const daemon = new PrismDaemon({
     rootDir: ROOT_DIR,
     logFile: path.join(workDir, 'daemon.log'),
-    quotaCooldownNow: () => daemonClock,
   });
   const sentBodies = [];
   daemon._getRendererRpcCandidates = () => [
     {
       session: {
         evaluate: async (expr) => {
-          const m = /const body = (.*?);/.exec(String(expr || '')) || /body:\s*JSON\.stringify\((.*?)\)/.exec(String(expr || ''));
-          let parsed = {};
-          if (m) {
-            try { parsed = JSON.parse(m[1]); } catch {}
-          } else {
-            parsed = { forceRefresh: /"forceRefresh"\s*:\s*true/.test(String(expr || '')) };
-          }
-          sentBodies.push(parsed);
-          return {
-            ok: true,
-            data: {
-              response: {
-                groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.9 }] }],
-              },
-              seq: sentBodies.length,
-            },
-          };
+          sentBodies.push(expr);
+          return { ok: true, data: {} };
         },
       },
     },
   ];
   try {
-    const r1 = await daemon._invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
-    assert.equal(sentBodies.length, 1);
-    assert.equal(sentBodies[0].forceRefresh, true);
-    assert.ok(r1);
-
-    // 30s 后高频重刷 -> 复用缓存，0 新 RPC
-    daemonClock += 30_000;
-    const r2 = await daemon._invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
-    assert.equal(sentBodies.length, 1, 'Repeated forceRefresh within 60s must reuse cached result without hitting host RPC');
-    assert.deepEqual(r2, r1);
-
-    // 61s 后恢复放行
-    daemonClock += 31_000;
-    const r3 = await daemon._invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
-    assert.equal(sentBodies.length, 2);
-    assert.equal(sentBodies[1].forceRefresh, true);
-    assert.ok(r3);
+    await assert.rejects(
+      () => daemon._invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }),
+      (err) => err?.nonTransport === true && err.message === 'RetrieveUserQuotaSummary_removed'
+    );
+    assert.equal(sentBodies.length, 0, 'Daemon must emit 0 renderer RPCs for removed RetrieveUserQuotaSummary');
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
 
-  // 3) AntigravityClient.call 代理层同样强制 >= 60s 节流
-  let clientClock = 200_000;
   const clientCalls = [];
   const client = new AntigravityClient({
-    now: () => clientClock,
     rendererRpc: async (method, body) => {
       clientCalls.push({ method, body });
       return { plan: 'pro', seq: clientCalls.length };
     },
   });
   client.server = { port: 0, csrf: '', pid: 0, mode: 'renderer-proxy' };
-  client.discoveredAt = clientClock;
-
-  const c1 = await client.call('RetrieveUserQuotaSummary', { forceRefresh: true });
-  assert.equal(clientCalls.length, 1);
-  assert.equal(clientCalls[0].body.forceRefresh, true);
-  assert.equal(c1.seq, 1);
-
-  clientClock += 20_000;
-  const c2 = await client.call('RetrieveUserQuotaSummary', { forceRefresh: true });
-  assert.equal(clientCalls.length, 1, 'AntigravityClient must throttle repeated forceRefresh within 60s');
-  assert.equal(c2.seq, 1);
-
-  clientClock += 45_000;
-  const c3 = await client.call('RetrieveUserQuotaSummary', { forceRefresh: true });
-  assert.equal(clientCalls.length, 2);
-  assert.equal(clientCalls[1].body.forceRefresh, true);
-  assert.equal(c3.seq, 2);
+  client.discoveredAt = Date.now();
+  try {
+    await assert.rejects(
+      () => client.call('RetrieveUserQuotaSummary', { forceRefresh: true }),
+      (err) => err?.nonTransport === true && /RetrieveUserQuotaSummary/.test(err.message)
+    );
+    assert.equal(clientCalls.length, 0, 'AntigravityClient must emit 0 RPCs for removed RetrieveUserQuotaSummary');
+  } finally {
+    client.dispose();
+  }
 });
 
 test('security-daemon 25: app_storage.json pending runInBackground marker recovers on PrismDaemon.start() and rejects symlink markers', async () => {
@@ -1900,62 +1861,34 @@ test('security-daemon 27: build-common, install-plugin.cjs and copyUpdatedRuntim
   }
 });
 
-test('Renderer quota cooldown follows the account and canonical scope across windows and retries', async () => {
-  let now = 100_000;
-  const daemon = new PrismDaemon({ quotaCooldownNow: () => now });
+test('Renderer quota routing physically rejects RetrieveUserQuotaSummary and keeps passive GetUserStatus per-window identity stamping', async () => {
+  const daemon = new PrismDaemon({});
   const tel = daemon.telemetrySubsystem;
   const sends = [];
   function windowEntry(pageId, detectedScopeKey, email) {
     return { pageId, detectedScopeKey, session: { evaluate: async expr => {
+      sends.push(expr);
       if (expr.includes('"method":"GetUserStatus"')) return { ok: true, data: { userStatus: { email } } };
-      sends.push(/"forceRefresh":true/.test(expr));
-      return { ok: true, data: { groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.9 }] }] } };
+      return { ok: true, data: {} };
     } } };
   }
-  const quota = 'RetrieveUserQuotaSummary';
-  for (const [id, scope, email, calls] of [
-    ['1', 'ssh:HOST', 'a@example.test', 1], ['2', 'ssh:host', 'a@example.test', 1],
-    ['2', 'ssh:host', 'b@example.test', 2], ['3', 'ssh:other', 'b@example.test', 3],
-  ]) {
-    const entry = windowEntry(id, scope, email);
-    const route = { preferredEntry: entry, strictEntry: true };
-    await tel.invokeRendererLsRpc('GetUserStatus', {}, route);
-    const res = await tel.invokeRendererLsRpc(quota, { forceRefresh: true }, route);
-    assert.equal(sends.length, calls);
-    if (id === '2' && calls === 1) assert.equal(res.fetchedAt, 100_000);
-    now += 1000;
-  }
-  assert.deepEqual(sends, [true, true, true]);
-  const sameAccount = windowEntry('4', 'ssh:other', 'b@example.test');
-  const route = { preferredEntry: sameAccount, strictEntry: true };
-  const proxy = new AntigravityClient({
-    quotaGuard: tel._quotaForceRefreshGuard,
-    rendererRpc: (method, body) => tel.invokeRendererLsRpc(method, body, route),
-  });
-  proxy.discover = async () => ({ mode: 'renderer-proxy' });
-  const prepared = tel._quotaForceRefreshGuard.prepare.bind(tel._quotaForceRefreshGuard);
-  let reservations = 0;
-  tel._quotaForceRefreshGuard.prepare = (...args) => { reservations++; return prepared(...args); };
-  try {
-    await proxy.call('GetUserStatus');
-    now += 60_000;
-    await proxy.call(quota, { forceRefresh: true });
-    assert.equal(reservations, 1);
-    assert.equal(sends.pop(), true);
-  } finally { proxy.dispose(); }
-  const client = new AntigravityClient({ rendererRpc: async (_method, body) => {
-    sends.push(body.forceRefresh);
-    if (sends.length === 4) throw new Error('lost renderer');
-    return { groups: [] };
-  } });
-  client.discover = async () => ({ mode: 'renderer-proxy' });
-  try { await client.call(quota, { forceRefresh: true }); } finally { client.dispose(); }
-  assert.deepEqual(sends.slice(3), [true, undefined]);
+  const e1 = windowEntry('1', 'ssh:HOST', 'a@example.test');
+  const e2 = windowEntry('2', 'ssh:other', 'b@example.test');
+  await tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: e1, strictEntry: true });
+  await tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: e2, strictEntry: true });
+  assert.equal(e1.quotaAccountHash, quotaAccountHash('a@example.test'));
+  assert.equal(e2.quotaAccountHash, quotaAccountHash('b@example.test'));
+  assert.equal(sends.length, 2);
+
+  await assert.rejects(
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: e1, strictEntry: true }),
+    (err) => err?.nonTransport === true && err.message === 'RetrieveUserQuotaSummary_removed'
+  );
+  assert.equal(sends.length, 2, 'Blocked RetrieveUserQuotaSummary must trigger 0 renderer evaluations');
 });
 
-test('Issue #335: invokeRendererLsRpc preserves forceRefresh across failed/empty candidates and unverified windows', async () => {
-  let now = 300_000;
-  const daemon = new PrismDaemon({ quotaCooldownNow: () => now });
+test('Issue #335: invokeRendererLsRpc passive GetUserStatus fails over across candidates while rejecting RetrieveUserQuotaSummary', async () => {
+  const daemon = new PrismDaemon({});
   const tel = daemon.telemetrySubsystem;
   const calls = [];
   const makeCand = (pageId, mode, opts = {}) => ({
@@ -1965,65 +1898,27 @@ test('Issue #335: invokeRendererLsRpc preserves forceRefresh across failed/empty
     detectedScopeKey: '',
     session: {
       closed: false,
-      evaluate: async (expr) => {
-        const forceRefresh = /"forceRefresh":true/.test(expr);
-        calls.push({ pageId, forceRefresh, mode: typeof mode === 'function' ? 'fn' : mode });
-        const curMode = typeof mode === 'function' ? mode() : mode;
-        if (curMode === 'fail') return { ok: false, error: 'renderer_ls_unavailable' };
-        if (curMode === 'throw') throw new Error('cdp_disconnected');
-        if (curMode === 'empty') return { ok: true, data: { response: { groups: [] } } };
-        return {
-          ok: true,
-          data: {
-            response: {
-              groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.85 }] }],
-            },
-          },
-        };
+      evaluate: async () => {
+        calls.push({ pageId, mode });
+        if (mode === 'fail') return { ok: false, error: 'renderer_ls_unavailable' };
+        if (mode === 'throw') throw new Error('cdp_disconnected');
+        return { ok: true, data: { userStatus: { email: `${pageId}@example.test` } } };
       },
     },
   });
 
-  // 1) Candidate 0 throws or returns empty -> Candidate 1 still receives forceRefresh: true
   const cFail = makeCand('cand-fail', 'throw');
-  const cEmpty = makeCand('cand-empty', 'empty');
+  const cEmpty = makeCand('cand-empty', 'fail');
   const cOk = makeCand('cand-ok', 'ok');
   daemon._getRendererRpcCandidates = () => [cFail, cEmpty, cOk];
-  const res1 = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
-  assert.equal(res1.response.groups[0].buckets[0].remainingFraction, 0.85);
-  assert.deepEqual(calls, [
-    { pageId: 'cand-fail', forceRefresh: true, mode: 'throw' },
-    { pageId: 'cand-empty', forceRefresh: true, mode: 'empty' },
-    { pageId: 'cand-ok', forceRefresh: true, mode: 'ok' },
-  ]);
+  const res1 = await tel.invokeRendererLsRpc('GetUserStatus', {});
+  assert.equal(res1.userStatus.email, 'cand-ok@example.test');
+  assert.deepEqual(calls.map((c) => c.pageId), ['cand-fail', 'cand-empty', 'cand-ok']);
 
-  // 2) Single candidate returns empty { groups: [] } -> does NOT lock 60s cooldown; next manual forceRefresh keeps forceRefresh: true
-  calls.length = 0;
-  let phase = 'empty';
-  const cSingle = makeCand('cand-single', () => phase, { verified: false });
-  daemon._getRendererRpcCandidates = () => [cSingle];
-  const emptyRes = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
-  assert.deepEqual(emptyRes.response.groups, []);
-  assert.ok(emptyRes.fetchedAt > 0);
-  now += 2_000;
-  phase = 'ok';
-  const retryRes = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
-  assert.equal(retryRes.response.groups[0].buckets[0].remainingFraction, 0.85);
-  assert.deepEqual(calls.map((c) => c.forceRefresh), [true, true]);
-
-  // 3) Unverified non-strict window isolates per pageId and replays valid cache inside 60s instead of stripping to {}
-  calls.length = 0;
-  const u1 = makeCand('unv-1', 'ok', { verified: false });
-  const u2 = makeCand('unv-2', 'ok', { verified: false });
-  daemon._getRendererRpcCandidates = (routeOpts) => [routeOpts?.preferredEntry || u1];
-  const rU1a = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: u1 });
-  now += 1_000;
-  const rU1b = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: u1 });
-  const rU2 = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: u2 });
-  assert.equal(rU1b.fetchedAt, rU1a.fetchedAt, 'Same unverified pageId reuses valid cache inside 60s');
-  assert.equal(calls.length, 2, 'Distinct unverified pageIds must not share or block each other');
-  assert.equal(rU2.response.groups[0].buckets[0].remainingFraction, 0.85);
-  assert.deepEqual(calls.map((c) => [c.pageId, c.forceRefresh]), [['unv-1', true], ['unv-2', true]]);
+  await assert.rejects(
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }),
+    (err) => err?.nonTransport === true && err.message === 'RetrieveUserQuotaSummary_removed'
+  );
 });
 
 test('security-daemon 28: openExternalFileSafe & handleCustomCssOpen block explorer comma/drive-relative injection, enforce darwin "--", and block symlink/junction/UNC realpath escapes', async () => {
@@ -2347,8 +2242,7 @@ test('P1-3: isValidQuotaSuccess rejects empty response/groups/missing 5h-weekly 
 });
 
 test('P1-4: invokeRendererLsRpc isolates dual accounts in local scope, prevents cross-account fallback & keeps pageId compatibility', async () => {
-  let now = 600_000;
-  const daemon = new PrismDaemon({ quotaCooldownNow: () => now });
+  const daemon = new PrismDaemon({});
   const tel = daemon.telemetrySubsystem;
   const evalCalls = [];
 
@@ -2359,17 +2253,17 @@ test('P1-4: invokeRendererLsRpc isolates dual accounts in local scope, prevents 
     detectedScopeKey: '',
     session: {
       closed: false,
-      evaluate: async (expr) => {
-        const isUser = expr.includes('"method":"GetUserStatus"');
-        const forceRefresh = /"forceRefresh":true/.test(expr);
-        evalCalls.push({ pageId, method: isUser ? 'GetUserStatus' : 'RetrieveUserQuotaSummary', forceRefresh });
-        if (opts.failOnQuota && !isUser) return { ok: false, error: 'renderer_ls_unavailable' };
-        if (isUser) return { ok: true, data: { userStatus: { email } } };
+      evaluate: async () => {
+        evalCalls.push({ pageId, method: 'GetUserStatus' });
+        if (opts.failOnStatus) return { ok: false, error: 'renderer_ls_unavailable' };
         return {
           ok: true,
           data: {
-            response: {
-              groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: remaining }] }],
+            userStatus: {
+              email,
+              cascadeModelConfigData: {
+                clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: remaining } }],
+              },
             },
           },
         };
@@ -2381,7 +2275,6 @@ test('P1-4: invokeRendererLsRpc isolates dual accounts in local scope, prevents 
   const winB = makeEntry('win-b', 'bob@example.test', 0.95);
   const winU = makeEntry('win-u', '', 0.55);
 
-  // Stamp verified quotaAccountHash via GetUserStatus on winA & winB
   await tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: winA, strictEntry: true });
   await tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: winB, strictEntry: true });
   const hashA = quotaAccountHash('alice@example.test');
@@ -2394,64 +2287,38 @@ test('P1-4: invokeRendererLsRpc isolates dual accounts in local scope, prevents 
   daemon._getRendererRpcCandidates = () => [winB, winA];
   const resA = await runWithQuotaAccountContext(
     { accountHash: hashA, scopeKey: 'local' },
-    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { scopeKey: 'local' })
+    () => tel.invokeRendererLsRpc('GetUserStatus', {}, { scopeKey: 'local' })
   );
-  assert.equal(resA.response.groups[0].buckets[0].remainingFraction, 0.15);
+  assert.equal(resA.userStatus.cascadeModelConfigData.clientModelConfigs[0].quotaInfo.remainingFraction, 0.15);
   assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-a']);
 
-  // Seed Account B cache so we verify Account A also never replays B's cache
-  await runWithQuotaAccountContext(
-    { accountHash: hashB, scopeKey: 'local' },
-    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { scopeKey: 'local' })
-  );
-
   // 2) When winA fails, Account A MUST NOT fall back to winB or unknown-identity winU
-  now += 61_000;
   evalCalls.length = 0;
-  const winAFailing = makeEntry('win-a', 'alice@example.test', 0.15, { failOnQuota: true });
+  const winAFailing = makeEntry('win-a', 'alice@example.test', 0.15, { failOnStatus: true });
   winAFailing.quotaAccountHash = hashA;
   daemon._getRendererRpcCandidates = () => [winAFailing, winB, winU];
   await assert.rejects(
     () => runWithQuotaAccountContext(
       { accountHash: hashA, scopeKey: 'local' },
-      () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { scopeKey: 'local' })
+      () => tel.invokeRendererLsRpc('GetUserStatus', {}, { scopeKey: 'local' })
     ),
     /renderer_ls_unavailable/
   );
   assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-a']);
 
-  // Without explicit ALS expectedAccountHash, failed winA also blocks fallback to winB
-  evalCalls.length = 0;
-  daemon._getRendererRpcCandidates = () => [winAFailing, winB];
-  await assert.rejects(
-    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }),
-    /renderer_ls_unavailable/
-  );
-  assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-a']);
-
-  // 3) Original unknown-identity window with pageId works via preferredEntry and stays isolated from winU2
+  // 3) Distinct unknown-identity windows route cleanly via preferredEntry
   const winU2 = makeEntry('win-u2', '', 0.44);
   evalCalls.length = 0;
   daemon._getRendererRpcCandidates = () => [winU, winU2];
   const resU1 = await runWithQuotaAccountContext(
     { accountHash: hashA, scopeKey: 'local' },
-    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: winU, scopeKey: 'local' })
+    () => tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: winU, scopeKey: 'local' })
   );
-  assert.equal(resU1.response.groups[0].buckets[0].remainingFraction, 0.55);
-  assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-u']);
-
-  now += 1_000;
-  const resU1Cached = await runWithQuotaAccountContext(
-    { accountHash: hashA, scopeKey: 'local' },
-    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: winU, scopeKey: 'local' })
-  );
-  assert.equal(resU1Cached.fetchedAt, resU1.fetchedAt);
-  assert.equal(evalCalls.length, 1);
-
+  assert.equal(resU1.userStatus.cascadeModelConfigData.clientModelConfigs[0].quotaInfo.remainingFraction, 0.55);
   const resU2 = await runWithQuotaAccountContext(
-    { accountHash: hashA, scopeKey: 'local' },
-    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: winU2, scopeKey: 'local' })
+    { accountHash: hashB, scopeKey: 'local' },
+    () => tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: winU2, scopeKey: 'local' })
   );
-  assert.equal(resU2.response.groups[0].buckets[0].remainingFraction, 0.44);
+  assert.equal(resU2.userStatus.cascadeModelConfigData.clientModelConfigs[0].quotaInfo.remainingFraction, 0.44);
   assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-u', 'win-u2']);
 });

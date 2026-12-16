@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,7 @@ import { PrismDaemon } from '../sidecars/daemon/main.mjs';
 import { isCoreDaemonReloadPath } from '../src/daemon/repo-update-coordinator.mjs';
 import { computeCoreEsmSignature } from '../src/daemon/update-storage-subsystem.mjs';
 import { collectNativePluginEntries } from '../scripts/build-common.mjs';
+import { buildTarBuffer } from '../scripts/build-linux.mjs';
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -549,11 +551,15 @@ test('UpdateService enforces TTL cache, force refresh, single-flight lock, draft
 test('PrismDaemon honors autoUpdate=off/on, exposes update-status/check-update/apply-update RPCs, detects hard reload files, and packaging includes update-service.mjs', async () => {
   const workDir = makeTempDir('prism-daemon-upd-');
   try {
-    // 1. Verify packaging manifest includes sidecars/daemon/update-service.mjs
+    // 1. Verify packaging manifest includes sidecars/daemon/update-service.mjs and src/daemon/linux-release-updater.mjs
     const entries = collectNativePluginEntries(null);
     assert.ok(
       entries.some((e) => e.name === 'native-plugin/sidecars/daemon/update-service.mjs'),
       'Installer payload must include native-plugin/sidecars/daemon/update-service.mjs'
+    );
+    assert.ok(
+      entries.some((e) => e.name === 'native-plugin/src/daemon/linux-release-updater.mjs'),
+      'Installer payload must include native-plugin/src/daemon/linux-release-updater.mjs'
     );
 
     // 2. Standalone daemon with autoUpdate='off' (default) vs 'on'
@@ -728,7 +734,7 @@ test('PrismDaemon honors autoUpdate=off/on, exposes update-status/check-update/a
   }
 });
 
-test('settings-panel & 5-language i18n render autoUpdate(off default), update controls, hard-reload hint, and keep bundle < 690 KiB / <= 704,000 B', async () => {
+test('schema, 5-language i18n, and Dock system-about preserve autoUpdate(off default) & keep bundle <= 704,000 B', async () => {
   const requiredKeys = [
     'setAutoUpdateTitle',
     'setAutoUpdateDesc',
@@ -749,8 +755,7 @@ test('settings-panel & 5-language i18n render autoUpdate(off default), update co
   }
 
   assert.equal(cdp.DEFAULT_CONFIG.autoUpdate, 'off');
-  assert.equal(settingsPanel.PRISM_SETTINGS_SCHEMA.autoUpdate.default, 'off');
-  assert.deepEqual(settingsPanel.PRISM_SETTINGS_SCHEMA.autoUpdate.allowed, ['on', 'off']);
+  assert.deepEqual(cdp.CONFIG_SCHEMA.autoUpdate.values, ['on', 'off']);
 
   // Renderer bundle budget + zero renderer-side GitHub API calls
   const expr = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG);
@@ -761,122 +766,18 @@ test('settings-panel & 5-language i18n render autoUpdate(off default), update co
   assert.equal(ghApiRe.test(expr), false, 'Renderer bundle must NEVER reference api.github.com');
   assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 36864);
 
-  // Mock DOM mount test for Windows hot-reload flow and macOS manual link flow
-  const prevDoc = globalThis.document;
+  // Verify Dock owns updater controls while lightweight Ch9 bridge forwards system tab cleanly
+  const sysDockSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-system.js'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-system-about.js'), 'utf8');
+  assert.ok(sysDockSrc.includes('autoUpdate') && sysDockSrc.includes('updateChannel'));
+  let dockTabOpened = null;
   const prevWin = globalThis.window;
-  const prevStorage = globalThis.localStorage;
-  const doc = makeMockDom();
-  const dialog = doc.createElement('div');
-  dialog.setAttribute('role', 'dialog');
-  const panel = doc.createElement('div');
-  const h2 = doc.createElement('h2');
-  h2.textContent = 'Appearance';
-  const anchor = doc.createElement('div');
-  anchor.className = 'space-y-2';
-  panel.appendChild(h2);
-  panel.appendChild(anchor);
-  dialog.appendChild(panel);
-  doc.body.appendChild(dialog);
-
-  const storageMap = new Map();
-  const storage = {
-    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-    setItem: (k, v) => storageMap.set(k, String(v)),
-    removeItem: (k) => storageMap.delete(k),
-  };
-
-  let mode = 'win';
-  const bridgeCalls = [];
-  const win = {
-    document: doc,
-    localStorage: storage,
-    __agPrismRepoBridge: (payload) => {
-      bridgeCalls.push(payload);
-      if (payload.action === 'update-status' || payload.action === 'check-update') {
-        if (mode === 'mac') {
-          return {
-            ok: true,
-            currentVersion: '1.0.3',
-            latestVersion: '1.0.4',
-            hasUpdate: true,
-            manualRequired: true,
-            mode: 'manual',
-            downloadUrl: 'https://github.com/RMvdesi/obsidian-prism/releases/download/v1.0.4/Obsidian-Prism-macOS-universal.dmg',
-            releaseUrl: 'https://github.com/RMvdesi/obsidian-prism/releases/tag/v1.0.4',
-          };
-        }
-        return {
-          ok: true,
-          currentVersion: '1.0.3',
-          latestVersion: '1.0.4',
-          hasUpdate: true,
-          manualRequired: false,
-          hotReloadCapable: true,
-          mode: 'installer',
-        };
-      }
-      if (payload.action === 'apply-update') {
-        return { ok: true, applied: true, hotReloadExpected: true, needsHardReloadHint: true };
-      }
-      return { ok: true };
-    },
-  };
-
-  globalThis.document = doc;
-  globalThis.window = win;
-  globalThis.localStorage = storage;
-
-  const state = settingsPanel.getDefaultSettingsPatch();
+  globalThis.window = { __agPrismDock: { open(o) { dockTabOpened = o?.tab; } } };
   try {
-    settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.3',
-      getLang: () => state.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => state[k],
-      isSettingButtonMatch: (_k, valJson, cur) => JSON.parse(valJson) === cur,
-      saveSetting: (k, v) => { state[k] = v; },
-      saveSettingsBatch: (p) => Object.assign(state, p),
-      getThoughtTranslateMode: () => state.thoughtTranslate,
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
-      runGuardedMut: (fn) => fn(),
-    });
-
-    await new Promise((r) => setTimeout(r, 15));
-    const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-    const badge = sec.querySelector('[data-ag-cs-update-badge="1"]');
-    const checkBtn = sec.querySelector('[data-ag-cs-update-check="1"]');
-    const applyBtn = sec.querySelector('[data-ag-cs-update-apply="1"]');
-    const noteEl = sec.querySelector('[data-ag-cs-update-note="1"]');
-    const autoOffBtn = sec.querySelectorAll('button[data-ag-cs-key="autoUpdate"]').find((b) => b.getAttribute('data-ag-cs-val') === '"off"');
-
-    assert.equal(autoOffBtn.getAttribute('aria-pressed'), 'true', 'autoUpdate must default to off in UI');
-    assert.equal(badge.hidden, false, 'Update badge must light up when update-status finds new version');
-    assert.equal(applyBtn.hidden, false, 'Hot-reload update button must show on Windows');
-    assert.ok(noteEl.textContent.includes('Ctrl+R'), 'Update note must mention Ctrl+R / Cmd+R hard reload hint');
-
-    applyBtn.click();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.ok(bridgeCalls.some((c) => c.action === 'apply-update' && c.confirm === true));
-
-    // Switch to macOS manual mode and click Check Update -> must render safe external link
-    mode = 'mac';
-    checkBtn.click();
-    await new Promise((r) => setTimeout(r, 15));
-    const macLink = sec.querySelector('[data-ag-cs-update-link="1"]');
-    assert.ok(macLink, 'macOS update must render external download link');
-    assert.equal(macLink.getAttribute('rel'), 'noopener noreferrer');
-    assert.equal(applyBtn.hidden, true);
+    settingsPanel.openSettings('system');
+    assert.equal(dockTabOpened, 'system');
   } finally {
-    if (prevDoc === undefined) delete globalThis.document;
-    else globalThis.document = prevDoc;
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
-    if (prevStorage === undefined) delete globalThis.localStorage;
-    else globalThis.localStorage = prevStorage;
   }
 });
 
@@ -1075,8 +976,17 @@ test('dual update channels (stable / beta): prerelease selection, automatic stab
   assert.ok(wfYml.includes('index(trimmed, "## [" ver "]") == 1'), 'release.yml must extract exact hyphenated version headers from CHANGELOG.md');
 });
 
-test('UpdateService on linux selects obsidian-prism-linux-portable.tar.gz (with fallback /linux.*\\.tar\\.gz$/i), preserves manual mode, and resolves SHA256SUMS.txt', async () => {
-  const linuxDigest = 'f38d1932efb64ce0c8cde81291a8402efdf917b4dc0fb529b5790053ab0f7573';
+test('UpdateService on linux selects obsidian-prism-linux-portable.tar.gz (with fallback /linux.*\\.tar\\.gz$/i), enables silent installer mode, and resolves SHA256SUMS.txt', async () => {
+  const linuxTarGz = zlib.gzipSync(
+    buildTarBuffer([
+      {
+        name: 'obsidian-prism-linux/native-plugin/tools/install-plugin.cjs',
+        data: Buffer.from('// stub linux installer\n', 'utf8'),
+        mode: 0o644,
+      },
+    ])
+  );
+  const linuxDigest = crypto.createHash('sha256').update(linuxTarGz).digest('hex');
   const fallbackDigest = '1111111111111111111111111111111111111111111111111111111111111111';
   const shaUrl = 'https://github.com/RMvdesi/obsidian-prism/releases/download/v1.0.8-beta.1/SHA256SUMS.txt';
   const linuxExactUrl =
@@ -1129,57 +1039,84 @@ test('UpdateService on linux selects obsidian-prism-linux-portable.tar.gz (with 
         arrayBuffer: async () => Buffer.from(shaSumsText, 'utf8'),
       };
     }
+    if (url === linuxExactUrl) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { 'content-length': String(linuxTarGz.length) },
+        arrayBuffer: async () => linuxTarGz,
+      };
+    }
     return { ok: false, status: 404, json: async () => ({}) };
   };
 
-  const svcLinux = new UpdateService({
-    platform: 'linux',
-    currentVersion: '1.0.7',
-    channel: 'beta',
-    fetchFn: mockFetch,
-  });
+  const tmpRoot = makeTempDir('prism-linux-upd-');
+  const spawnCalls = [];
+  try {
+    const svcLinux = new UpdateService({
+      platform: 'linux',
+      currentVersion: '1.0.7',
+      channel: 'beta',
+      tmpRoot,
+      fetchFn: mockFetch,
+      spawnFn: (cmd, args, opts) => {
+        spawnCalls.push({ cmd, args, opts });
+        return { on() {}, unref() {} };
+      },
+    });
 
-  // 1) Prefers exact obsidian-prism-linux-portable.tar.gz even when another linux*.tar.gz appears earlier
-  const st = await svcLinux.checkForUpdates({ force: true });
-  assert.equal(st.ok, true);
-  assert.equal(st.hasUpdate, true);
-  assert.equal(st.mode, 'manual');
-  assert.equal(st.manualRequired, true);
-  assert.equal(st.hotReloadCapable, false);
-  assert.equal(st.assetName, 'obsidian-prism-linux-portable.tar.gz');
-  assert.equal(st.downloadUrl, linuxExactUrl);
-  assert.equal(st.expectedSha256, linuxDigest);
+    // 1) Prefers exact obsidian-prism-linux-portable.tar.gz even when another linux*.tar.gz appears earlier
+    const st = await svcLinux.checkForUpdates({ force: true });
+    assert.equal(st.ok, true);
+    assert.equal(st.hasUpdate, true);
+    assert.equal(st.mode, 'installer');
+    assert.equal(st.manualRequired, false);
+    assert.equal(st.hotReloadCapable, true);
+    assert.equal(st.assetName, 'obsidian-prism-linux-portable.tar.gz');
+    assert.equal(st.downloadUrl, linuxExactUrl);
+    assert.equal(st.expectedSha256, linuxDigest);
 
-  // 2) applyReleaseUpdate keeps manual mode and points directly to the Linux tarball URL
-  const applyRes = await svcLinux.applyReleaseUpdate({ confirm: true, auto: false });
-  assert.equal(applyRes.ok, true);
-  assert.equal(applyRes.applied, false);
-  assert.equal(applyRes.manualRequired, true);
-  assert.equal(applyRes.mode, 'manual');
-  assert.equal(applyRes.downloadUrl, linuxExactUrl);
+    // 2) applyReleaseUpdate verifies SHA-256, extracts tar.gz safely, and spawns install-plugin.cjs --install detached with ELECTRON_RUN_AS_NODE=1
+    const applyRes = await svcLinux.applyReleaseUpdate({ confirm: true, auto: false });
+    assert.equal(applyRes.ok, true);
+    assert.equal(applyRes.applied, true);
+    assert.equal(applyRes.scheduled, true);
+    assert.equal(applyRes.mode, 'installer');
+    assert.equal(applyRes.sha256, linuxDigest);
+    assert.equal(applyRes.sha256Verified, true);
+    assert.equal(spawnCalls.length, 1);
+    assert.equal(spawnCalls[0].cmd, process.execPath);
+    assert.equal(spawnCalls[0].args[1], '--install');
+    assert.ok(spawnCalls[0].args[0].endsWith(path.join('obsidian-prism-linux', 'native-plugin', 'tools', 'install-plugin.cjs')));
+    assert.equal(spawnCalls[0].opts.detached, true);
+    assert.equal(spawnCalls[0].opts.stdio, 'ignore');
+    assert.equal(spawnCalls[0].opts.env?.ELECTRON_RUN_AS_NODE, '1');
 
-  // 3) When GitHub asset omits inline digest, _resolveExpectedSha256 falls back to SHA256SUMS.txt for linux tarball
-  const relNoDigest = {
-    ...activeRelease,
-    assets: activeRelease.assets.map((a) =>
-      a.name === 'obsidian-prism-linux-portable.tar.gz' ? { name: a.name, browser_download_url: a.browser_download_url } : a
-    ),
-  };
-  const selNoDigest = svcLinux._selectReleaseAssets(relNoDigest);
-  assert.equal(selNoDigest.targetAsset?.name, 'obsidian-prism-linux-portable.tar.gz');
-  assert.equal(selNoDigest.assetDigestSha256, null);
-  const resolvedSha = await svcLinux._resolveExpectedSha256(selNoDigest);
-  assert.equal(resolvedSha, linuxDigest);
+    // 3) When GitHub asset omits inline digest, _resolveExpectedSha256 falls back to SHA256SUMS.txt for linux tarball
+    const relNoDigest = {
+      ...activeRelease,
+      assets: activeRelease.assets.map((a) =>
+        a.name === 'obsidian-prism-linux-portable.tar.gz' ? { name: a.name, browser_download_url: a.browser_download_url } : a
+      ),
+    };
+    const selNoDigest = svcLinux._selectReleaseAssets(relNoDigest);
+    assert.equal(selNoDigest.targetAsset?.name, 'obsidian-prism-linux-portable.tar.gz');
+    assert.equal(selNoDigest.assetDigestSha256, null);
+    const resolvedSha = await svcLinux._resolveExpectedSha256(selNoDigest);
+    assert.equal(resolvedSha, linuxDigest);
 
-  // 4) Fallback regex /linux.*\.tar\.gz$/i when exact portable filename is absent
-  activeRelease = {
-    ...activeRelease,
-    assets: activeRelease.assets.filter((a) => a.name !== 'obsidian-prism-linux-portable.tar.gz'),
-  };
-  const stFallback = await svcLinux.checkForUpdates({ force: true });
-  assert.equal(stFallback.assetName, 'obsidian-prism-linux-x64.tar.gz');
-  assert.equal(stFallback.downloadUrl, linuxFallbackUrl);
-  assert.equal(stFallback.expectedSha256, fallbackDigest);
+    // 4) Fallback regex /linux.*\.tar\.gz$/i when exact portable filename is absent
+    activeRelease = {
+      ...activeRelease,
+      assets: activeRelease.assets.filter((a) => a.name !== 'obsidian-prism-linux-portable.tar.gz'),
+    };
+    const stFallback = await svcLinux.checkForUpdates({ force: true });
+    assert.equal(stFallback.assetName, 'obsidian-prism-linux-x64.tar.gz');
+    assert.equal(stFallback.downloadUrl, linuxFallbackUrl);
+    assert.equal(stFallback.expectedSha256, fallbackDigest);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });
 
 test('isCoreDaemonReloadPath matches daemon/src/vendor sidecar ESM paths and skips pure frontend files', () => {
@@ -1497,4 +1434,327 @@ test('Hot-upgrade daemon auto-restart: frontend-only pull skips restart; core/si
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+});
+
+test('#398: _failedAutoTags uses cooldown recovery, scheduled check logs errors, and apply-update RPC timeout >= 120000ms', async () => {
+  const vm = await import('node:vm');
+  const tmpRoot = makeTempDir('prism-upd-398-');
+  try {
+    let now = 10_000;
+    let shouldFailDownload = true;
+    const validPayload = Buffer.from('MZ-recovered-installer');
+    const validHash = crypto.createHash('sha256').update(validPayload).digest('hex');
+    let spawnCount = 0;
+
+    const svc = new UpdateService({
+      platform: 'win32',
+      currentVersion: '1.0.8',
+      tmpRoot,
+      nowFn: () => now,
+      failedAutoTagCooldownMs: 30 * 60 * 1000,
+      spawnFn: () => {
+        spawnCount += 1;
+        return { unref: () => {} };
+      },
+      fetchFn: async (url) => {
+        if (url.endsWith('/releases/latest')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              tag_name: 'v1.0.9',
+              draft: false,
+              prerelease: false,
+              html_url: 'https://github.com/RMvdesi/obsidian-prism/releases/tag/v1.0.9',
+              assets: [{
+                name: 'obsidian-prism-installer.exe',
+                digest: `sha256:${validHash}`,
+                browser_download_url: 'https://github.com/RMvdesi/obsidian-prism/releases/download/v1.0.9/obsidian-prism-installer.exe',
+              }],
+            }),
+          };
+        }
+        if (shouldFailDownload) {
+          return { ok: false, status: 503, body: { cancel: async () => {} } };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['content-length', String(validPayload.length)]]),
+          arrayBuffer: async () => validPayload,
+        };
+      },
+    });
+
+    assert.equal(svc._failedAutoTags instanceof Map, true, '_failedAutoTags must be a cooldown Map');
+
+    const fail1 = await svc.applyReleaseUpdate({ confirm: true, auto: true });
+    assert.equal(fail1.ok, false);
+    assert.equal(fail1.error, 'download_http_503');
+    assert.equal(spawnCount, 0);
+
+    // Immediate retry within cooldown is blocked
+    now += 5 * 60 * 1000;
+    const blocked = await svc.applyReleaseUpdate({ confirm: true, auto: true });
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.skippedFailedTag, true);
+
+    // After 30m cooldown expires, retry succeeds
+    now += 26 * 60 * 1000;
+    shouldFailDownload = false;
+    const recovered = await svc.applyReleaseUpdate({ confirm: true, auto: true });
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.applied, true);
+    assert.equal(spawnCount, 1);
+    assert.equal(svc._failedAutoTags.has('v1.0.9'), false);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+
+  // Verify Ch1 __agPrismRepoBridge and dock-bridges.js cR give apply-update >= 120000ms and check-update >= 45000ms
+  const recordedTimeouts = [];
+  const noopTimers = {
+    setTimeout(_fn, ms) { recordedTimeouts.push(ms); return recordedTimeouts.length; },
+    clearTimeout() {},
+  };
+  const expr = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG);
+  const ch1Doc = {
+    readyState: 'complete',
+    title: 'Antigravity',
+    documentElement: { hasAttribute: () => false, setAttribute() {}, removeAttribute() {}, getAttribute: () => null },
+    head: { children: [], appendChild() {}, insertBefore() {} },
+    body: { classList: { contains: () => true } },
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById: () => null,
+    querySelector: () => ({}),
+    querySelectorAll: () => [],
+    createElement: () => ({ style: {}, setAttribute() {}, getAttribute: () => null, hasAttribute: () => false, removeAttribute() {} }),
+  };
+  const ch1Sb = {
+    window: null,
+    globalThis: null,
+    document: ch1Doc,
+    location: { href: 'https://127.0.0.1:36913/' },
+    setTimeout: noopTimers.setTimeout,
+    clearTimeout: noopTimers.clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    performance: { now: () => Date.now() },
+    __agPrismRepoCall: () => {},
+    console,
+  };
+  ch1Sb.window = ch1Sb;
+  ch1Sb.globalThis = ch1Sb;
+  vm.runInNewContext(expr, ch1Sb);
+
+  recordedTimeouts.length = 0;
+  void ch1Sb.__agPrismRepoBridge({ action: 'apply-update', confirm: true });
+  void ch1Sb.__agPrismRepoBridge({ action: 'check-update' });
+  void ch1Sb.__agPrismRepoBridge({ action: 'status' });
+  assert.ok(recordedTimeouts[0] >= 120000, `Ch1 __agPrismRepoBridge apply-update timeout must be >= 120000ms (got ${recordedTimeouts[0]})`);
+  assert.ok(recordedTimeouts[1] >= 45000, `Ch1 __agPrismRepoBridge check-update timeout must be >= 45000ms (got ${recordedTimeouts[1]})`);
+  assert.equal(recordedTimeouts[2], 16000);
+
+  // Verify dock-bridges.js standalone mkRpc path
+  const dockBridgeSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-bridges.js'), 'utf8');
+  const dockSb = {
+    window: null,
+    globalThis: null,
+    document: { documentElement: { getAttribute: () => null } },
+    setTimeout: noopTimers.setTimeout,
+    clearTimeout: noopTimers.clearTimeout,
+    __agPrismRepoCall: () => {},
+  };
+  dockSb.window = dockSb;
+  dockSb.globalThis = dockSb;
+  vm.runInNewContext(dockBridgeSrc, dockSb);
+
+  recordedTimeouts.length = 0;
+  void dockSb.__agPrismDockBridges.callRepo('apply-update', { confirm: true }, dockSb);
+  void dockSb.__agPrismDockBridges.callRepo('check-update', {}, dockSb);
+  void dockSb.__agPrismDockBridges.callRepo('status', {}, dockSb);
+  assert.ok(recordedTimeouts[0] >= 120000, `dock-bridges apply-update timeout must be >= 120000ms (got ${recordedTimeouts[0]})`);
+  assert.ok(recordedTimeouts[1] >= 45000, `dock-bridges check-update timeout must be >= 45000ms (got ${recordedTimeouts[1]})`);
+  assert.equal(recordedTimeouts[2], 15000);
+
+  // Verify update-storage-subsystem.mjs logs scheduled auto-update failures
+  const subSrc = fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'update-storage-subsystem.mjs'), 'utf8');
+  assert.ok(subSrc.includes('Scheduled auto-update check failed:'), 'Scheduled auto-update errors must be logged');
+});
+
+test('Issue #404: UpdateService HTTP 429 propagates ok:false/http_429 through check-update and dock-tab-system-about renders rate-limit error across locales without misreporting Up to date', async (t) => {
+  const vm = await import('node:vm');
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
+  const workDir = makeTempDir('prism-404-429-');
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+
+  const pluginDir = path.join(workDir, 'plugin');
+  fs.mkdirSync(pluginDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(pluginDir, 'cdp.js'),
+    "module.exports={PLUGIN_VERSION:'1.0.9',DEFAULT_CONFIG:{autoUpdate:'off',updateChannel:'stable',language:'en'},SYNC_ROOT_FILES:['cdp.js'],readConfig:()=>({autoUpdate:'off',updateChannel:'stable',language:'en'}),validateConfigEntry:()=>true,buildInjectExpression:()=>'(()=>{})()'};\n",
+    'utf8'
+  );
+
+  const svc = new UpdateService({
+    platform: 'win32',
+    currentVersion: '1.0.9',
+    fetchFn: async () => ({
+      ok: false,
+      status: 429,
+      body: { cancel: async () => {} },
+    }),
+  });
+
+  const daemon = new PrismDaemon({
+    rootDir: pluginDir,
+    silent: true,
+    enableAutoUpdateTimer: false,
+    _testUpdateService: svc,
+  });
+
+  // 1) Daemon check-update (both manual:true and default manual:false) must return ok:false & lastError:'http_429'
+  const chkManual = await daemon.executeRepoAction({ action: 'check-update', force: true, manual: true });
+  assert.equal(chkManual.ok, false, 'check-update must return ok:false on HTTP 429');
+  assert.equal(chkManual.error, 'http_429');
+  assert.equal(chkManual.lastError, 'http_429');
+  assert.equal(chkManual.hasUpdate, false);
+
+  const chkAutoFlag = await daemon.executeRepoAction({ action: 'check-update', force: true });
+  assert.equal(chkAutoFlag.ok, false, 'check-update (manual=false) must also return ok:false on HTTP 429');
+  assert.equal(chkAutoFlag.error, 'http_429');
+  assert.equal(chkAutoFlag.lastError, 'http_429');
+
+  // Backward compatibility: passive update-status keeps ok:true while preserving lastError
+  const passiveSt = await daemon.executeRepoAction({ action: 'update-status' });
+  assert.equal(passiveSt.ok, true);
+  assert.equal(passiveSt.lastError, 'http_429');
+
+  // 2) End-to-end Dock System About card across locales
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
+  const localeExpectations = [
+    ['en', 'Rate limited (HTTP 429).', 'Up to date'],
+    ['zh-CN', '请求过于频繁 (HTTP 429)。', '已是最新'],
+    ['tr', 'İstek sınırı aşıldı (HTTP 429).', 'Güncel'],
+    ['vi', 'Quá nhiều yêu cầu (HTTP 429).', 'Đã mới nhất'],
+    ['pt-BR', 'Limite de taxa atingido (HTTP 429).', 'Atualizado'],
+  ];
+
+  for (const [loc, expectedWhat, forbiddenUpToDate] of localeExpectations) {
+    const { doc } = createSettingsMiniDom();
+    const sb = { document: doc, console, setTimeout, clearTimeout };
+    sb.window = sb;
+    sb.globalThis = sb;
+    const vmCtx = vm.createContext(sb);
+    for (const f of [
+      'dock-i18n-cjk.js',
+      'dock-i18n-latin.js',
+      'dock-i18n-v2-cjk.js',
+      'dock-i18n-v2-latin.js',
+      'dock-i18n-v2-vi.js',
+      'dock-i18n-v2-pt-br.js',
+      'dock-bridges.js',
+      'dock-ui-kit.js',
+      'dock-tab-system-about.js',
+    ]) {
+      vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
+    }
+
+    const br = sb.__agPrismDockBridges;
+    const st = { lang: loc, config: { updateChannel: 'stable', language: loc } };
+    const toasts = [];
+    const aboutHost = doc.createElement('div');
+    const ctx = {
+      doc,
+      win: sb,
+      lang: loc,
+      version: '1.0.9',
+      uiKit: sb.__agPrismDockUiKit,
+      bridges: br,
+      state: st,
+      el: br.createEl(doc),
+      t: br.createTranslator(st, { doc, win: sb }),
+      toast: (msg, opts) => { toasts.push({ msg, opts }); },
+      showHumanError: (e, opts = {}) => br.showHumanError(e, { ctx, ...opts }),
+      callRepo: (action, payload) => daemon.executeRepoAction({ ...(payload || {}), action }),
+    };
+
+    sb.__agPrismDockSystemAbout.renderAbout(aboutHost, ctx);
+    await new Promise((r) => setTimeout(r, 15));
+
+    const checkBtn = aboutHost.querySelector('[data-dock-action="check-update"]');
+    const applyBtn = aboutHost.querySelector('[data-dock-action="apply-update"]');
+    const statusSpan = aboutHost.querySelector('.dock-muted');
+    assert.ok(checkBtn && applyBtn && statusSpan);
+
+    checkBtn.click();
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(statusSpan.textContent, expectedWhat, `[${loc}] must display rate-limit summary instead of Up to date`);
+    assert.notEqual(statusSpan.textContent, forbiddenUpToDate);
+    assert.equal(applyBtn.disabled, true);
+    assert.ok(toasts.some((item) => String(item.msg || '').includes('HTTP 429')), `[${loc}] must toast HTTP 429 human error`);
+  }
+});
+
+test('UpdateService caches manual HTTP 429 during manualCooldownMs so rapid manual clicks return throttled error without hammering GitHub', async () => {
+  let now = 50_000;
+  let fetchCount = 0;
+  let return429 = true;
+
+  const svc = new UpdateService({
+    platform: 'win32',
+    currentVersion: '1.0.9',
+    manualCooldownMs: 10_000,
+    nowFn: () => now,
+    fetchFn: async () => {
+      fetchCount += 1;
+      if (return429) {
+        return { ok: false, status: 429, body: { cancel: async () => {} } };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tag_name: 'v1.0.10',
+          draft: false,
+          prerelease: false,
+          html_url: 'https://github.com/RMvdesi/obsidian-prism/releases/tag/v1.0.10',
+          assets: [],
+        }),
+      };
+    },
+  });
+
+  const first = await svc.checkForUpdates({ force: true, manual: true });
+  assert.equal(fetchCount, 1);
+  assert.equal(first.ok, false);
+  assert.equal(first.error, 'http_429');
+  assert.equal(first.lastError, 'http_429');
+
+  // Immediate repeated manual click within manualCooldownMs must return cached throttled 429 without fetching
+  now += 2_000;
+  const second = await svc.checkForUpdates({ force: true, manual: true });
+  assert.equal(fetchCount, 1, 'Repeated manual click within manualCooldownMs must not hit GitHub');
+  assert.equal(second.ok, false);
+  assert.equal(second.error, 'http_429');
+  assert.equal(second.lastError, 'http_429');
+  assert.equal(second.cached, true);
+  assert.equal(second.throttled, true);
+
+  // Non-manual check still bypasses manualCooldownMs
+  const nonManual = await svc.checkForUpdates({ force: true, manual: false });
+  assert.equal(fetchCount, 2);
+  assert.equal(nonManual.ok, false);
+  assert.equal(nonManual.error, 'http_429');
+
+  // Once cooldown expires, manual check hits GitHub again and recovers
+  now += 9_000;
+  return429 = false;
+  const recovered = await svc.checkForUpdates({ force: true, manual: true });
+  assert.equal(fetchCount, 3);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.hasUpdate, true);
+  assert.equal(recovered.latestVersion, '1.0.10');
 });

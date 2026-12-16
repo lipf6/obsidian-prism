@@ -614,7 +614,7 @@ test('Issue #2/#4/#5 high-Hz & win-blur guards: pulse-vial-bridge (<36,864B) 33m
     querySelector: () => null,
     querySelectorAll: () => [],
   };
-  const pulseHost = makeNode('div', { id: 'ag-pulse-status-bar', 'data-ag-pulse-bar': 'true', 'data-scope': 'main' });
+  const pulseHost = makeNode('div', { id: 'ag-prism-pulse-bar', 'data-ag-prism-pulse-bar': 'true', 'data-scope': 'main' });
   pulseHost.shadowRoot = sr;
 
   let stepCalls = 0;
@@ -642,9 +642,9 @@ test('Issue #2/#4/#5 high-Hz & win-blur guards: pulse-vial-bridge (<36,864B) 33m
       removeAttribute(k) { htmlAttrs.delete(k); for (const m of moList) m.cb([]); },
     },
     createElement: (t) => makeNode(t),
-    getElementById: (id) => (id === 'ag-pulse-status-bar' ? pulseHost : null),
+    getElementById: (id) => (id === 'ag-prism-pulse-bar' ? pulseHost : null),
     querySelector: (s) => (s.includes('conversation-view') ? {} : null),
-    querySelectorAll: (s) => (s.includes('ag-pulse-status-bar') ? [pulseHost] : []),
+    querySelectorAll: (s) => (s.includes('ag-prism-pulse-bar') ? [pulseHost] : []),
     addEventListener(t, fn) { if (!docListeners.has(t)) docListeners.set(t, new Set()); docListeners.get(t).add(fn); },
     removeEventListener(t, fn) { docListeners.get(t)?.delete(fn); },
   };

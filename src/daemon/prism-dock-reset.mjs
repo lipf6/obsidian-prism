@@ -49,7 +49,7 @@ export function assertExportAncestorsNoSymlink(targetDir, { platform = process.p
   }
 }
 
-export const validPreference = (key, value) => !SENSITIVE_KEY.test(key) && validateConfigEntry(key, value);
+export const validPreference = (key, value) => key !== 'compatSeeded' && !SENSITIVE_KEY.test(key) && validateConfigEntry(key, value);
 
 export function filterValidPreferencePatch(entries) {
   const list = Array.isArray(entries) ? entries : (isObject(entries) ? Object.entries(entries) : []);

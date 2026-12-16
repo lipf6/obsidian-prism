@@ -16,7 +16,22 @@ const UNDO_TTL_MS = 20_000;
 const MAX_UNDO_ENTRIES = 24;
 const MAX_MODELS_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_PROBE_RESPONSE_BYTES = 8192;
+const OPENCODE_SESSION_ID = `ses_${crypto.randomBytes(13).toString('hex')}`;
 export const PAUSED_NEEDS_PROFILE = 'PAUSED_NEEDS_PROFILE';
+
+// OpenCode Go (/zen/go/v1) rejects requests lacking a per-session x-opencode-session header with HTTP 400 MissingSessionID.
+export function applyProviderCompatHeaders(headers, rawUrl) {
+  if (!headers || typeof headers !== 'object') return headers;
+  const s = String(rawUrl || '').trim();
+  if (!s) return headers;
+  try {
+    const h = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(s) ? s : `https://${s}`).hostname.toLowerCase().replace(/\.$/, '');
+    if ((h === 'opencode.ai' || h.endsWith('.opencode.ai')) && !Object.keys(headers).some((k) => k.toLowerCase() === 'x-opencode-session')) {
+      headers['x-opencode-session'] = OPENCODE_SESSION_ID;
+    }
+  } catch {}
+  return headers;
+}
 
 export function cleanProfileInput(value) {
   return String(value ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();

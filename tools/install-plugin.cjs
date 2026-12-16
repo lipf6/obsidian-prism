@@ -39,7 +39,7 @@ function resolveDefaultPluginVersion(sourceDir = ROOT_DIR) {
     const pkg = JSON.parse(fs.readFileSync(path.join(sourceDir || ROOT_DIR, "package.json"), "utf8"));
     if (pkg && typeof pkg.version === "string" && pkg.version.trim()) return pkg.version.trim();
   } catch {}
-  return PLUGIN_VERSION || "1.0.9";
+  return PLUGIN_VERSION || "1.1.0-beta.5";
 }
 
 function isAutomatedTestRuntime() {
@@ -681,7 +681,7 @@ function generateMacosLauncherScript(targetApp = "/Applications/Antigravity.app"
     "      cmd = $0",
     '      sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", cmd)',
     "      low = tolower(cmd)",
-    '      if (index(low, "--type=") > 0 || index(low, "sidecar_sdk") > 0 || index(low, "main.mjs") > 0 || index(low, "watch.js") > 0) next',
+    '      if (index(low, "--type=") > 0 || index(low, "sidecar_sdk") > 0 || index(low, "boot.mjs") > 0 || index(low, "main.mjs") > 0 || index(low, "watch.js") > 0) next',
     "      pos = index(low, main_pfx)",
     "      if (pos == 0) next",
     "      after = substr(low, pos + length(main_pfx), 1)",
@@ -712,7 +712,7 @@ function generateMacosLauncherScript(targetApp = "/Applications/Antigravity.app"
     "      cmd = $0",
     '      sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", cmd)',
     "      low = tolower(cmd)",
-    '      if (index(low, "sidecars/daemon/main.mjs") > 0 || index(low, "/daemon/main.mjs") > 0 || index(low, "sidecar_sdk") > 0 || index(low, "obsidian-prism") > 0 || index(low, "antigravity-prism") > 0 || index(low, "agy-claude-style") > 0 || index(low, "/watch.js") > 0) next',
+    '      if (index(low, "sidecars/daemon/boot.mjs") > 0 || index(low, "/daemon/boot.mjs") > 0 || index(low, "sidecars/daemon/main.mjs") > 0 || index(low, "/daemon/main.mjs") > 0 || index(low, "sidecar_sdk") > 0 || index(low, "obsidian-prism") > 0 || index(low, "antigravity-prism") > 0 || index(low, "agy-claude-style") > 0 || index(low, "/watch.js") > 0) next',
     "      if (index(low, macos_pfx) > 0 || index(low, fw_pfx) > 0) print pid",
     "    }",
     "  '",
@@ -1743,7 +1743,9 @@ async function installPlugin(opts = {}) {
   let liveCheck = { cdpPort: null, attachedPages: [] };
 
   if (startDaemon) {
-    const daemonScript = path.join(targetDir, "sidecars", "daemon", "main.mjs");
+    const bootDaemonScript = path.join(targetDir, "sidecars", "daemon", "boot.mjs");
+    const legacyDaemonScript = path.join(targetDir, "sidecars", "daemon", "main.mjs");
+    const daemonScript = fs.existsSync(bootDaemonScript) ? bootDaemonScript : legacyDaemonScript;
     const daemonArgs = [daemonScript, "--root", targetDir, "--repo", sourceDir];
     if (cdpPort) daemonArgs.push("--port", String(cdpPort));
 

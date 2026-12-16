@@ -262,10 +262,8 @@ test('W6-4: style.css hygiene (0 BOM/CRLF/:has/non-ASCII, balanced braces) and t
   assert.ok(ch1AutoBytes < 450000, `Ch1[auto] ${ch1AutoBytes} B exceeds 450,000 B ADR-008 guard`);
 });
 
-test('#1801 P0-1: settings-panel defers ag-prism-settings-v101-css (0 rules when unopened/collapsed) and reclaims on collapse or dialog close', () => {
+test('#1801 P0-1 & Wave 0b: lightweight settings bridge defers ag-prism-settings-bridge-css until settings open and reclaims cleanly on dialog close', () => {
   const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
-  const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
-  const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 
   const makeEl = (tag, id = '') => {
     const el = {
@@ -303,12 +301,12 @@ test('#1801 P0-1: settings-panel defers ag-prism-settings-v101-css (0 rules when
       removeEventListener(t, fn) { if (el.listeners.has(t)) el.listeners.set(t, el.listeners.get(t).filter((x) => x !== fn)); },
       click() { for (const fn of [...(el.listeners.get('click') || [])]) fn({ preventDefault() {}, stopPropagation() {} }); },
       matches(sel) {
+        if (sel.startsWith('#')) return el.id === sel.slice(1);
         if (sel === '[role="dialog"]') return el.getAttribute('role') === 'dialog';
+        if (sel === 'h2') return el.tagName === 'H2';
         if (sel === 'div.p-6') return el.tagName === 'DIV' && el.classList.contains('p-6');
         if (sel === 'div.space-y-2') return el.tagName === 'DIV' && el.classList.contains('space-y-2');
-        if (sel === '#ag-cs-settings-sec') return el.id === 'ag-cs-settings-sec';
-        if (sel === '[data-ag-cs-fold-toggle]') return el.hasAttribute('data-ag-cs-fold-toggle');
-        if (sel === '[data-ag-cs-fold-summary]') return el.hasAttribute('data-ag-cs-fold-summary');
+        if (sel === '[data-ag-prism-open-dock-btn="1"]') return el.getAttribute('data-ag-prism-open-dock-btn') === '1';
         return false;
       },
       closest(sel) { let c = el; while (c) { if (c.matches?.(sel)) return c; c = c.parentElement; } return null; },
@@ -349,24 +347,13 @@ test('#1801 P0-1: settings-panel defers ag-prism-settings-v101-css (0 rules when
   };
   const storageMap = new Map();
   const storage = { getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null), setItem: (k, v) => storageMap.set(k, String(v)), removeItem: (k) => storageMap.delete(k) };
-  const state = settingsPanel.getDefaultSettingsPatch();
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevLS = globalThis.localStorage;
   const ctx = {
     version: cdp.PLUGIN_VERSION,
-    getLang: () => state.language,
-    uiText: (l) => i18nLocales.getUiStrings(l),
-    isZh: () => true,
-    i18nCore,
-    formatSettingsSummary: () => 'summary',
-    resolveSettingRowActiveValue: (k) => state[k],
-    isSettingButtonMatch: (_k, valJson, cur) => JSON.parse(valJson) === cur,
-    saveSetting: (k, v) => { state[k] = v; },
-    saveSettingsBatch: (p) => Object.assign(state, p),
-    getThoughtTranslateMode: () => 'off',
-    handledGroupClicks: new WeakSet(),
-    runSettingsGroupGlide: () => {},
+    getLang: () => 'en',
+    document: doc,
     runGuardedMut: (fn) => fn(),
   };
 
@@ -377,9 +364,9 @@ test('#1801 P0-1: settings-panel defers ag-prism-settings-v101-css (0 rules when
 
     // 1) Dialog closed -> 0 style injected
     settingsPanel.mountOrSyncSettingsSection(ctx);
-    assert.equal(doc.getElementById('ag-prism-settings-v101-css'), null, 'Unopened legacy settings must inject 0 #ag-prism-settings-v101-css');
+    assert.equal(doc.getElementById('ag-prism-settings-bridge-css'), null, 'Unopened settings must inject 0 #ag-prism-settings-bridge-css');
 
-    // 2) Dialog open, fold collapsed (default initOpen=false) -> 0 style injected
+    // 2) Dialog open -> injects lightweight #ag-cs-settings-sec + single #ag-prism-settings-bridge-css
     const dlg = makeEl('div'); dlg.setAttribute('role', 'dialog');
     const panel = makeEl('div'); panel.className = 'p-6';
     const h2 = makeEl('h2'); h2.textContent = 'Appearance'; h2.setAttribute('data-prism-anchor', 'appearance');
@@ -387,43 +374,20 @@ test('#1801 P0-1: settings-panel defers ag-prism-settings-v101-css (0 rules when
     panel.appendChild(h2); panel.appendChild(anchor); dlg.appendChild(panel); body.appendChild(dlg);
     settingsPanel.mountOrSyncSettingsSection(ctx);
     const sec = doc.getElementById('ag-cs-settings-sec');
-    assert.ok(sec, 'Fold header section must mount when settings dialog opens');
-    assert.equal(doc.getElementById('ag-prism-settings-v101-css'), null, 'Collapsed legacy settings fold must still inject 0 #ag-prism-settings-v101-css when main CSS is active');
-    const headCss = doc.getElementById('ag-prism-settings-head-css');
-    assert.ok(headCss, 'Collapsed #ag-cs-settings-sec must mount persistent #ag-prism-settings-head-css for fold header & hidden rules');
-    for (const ruleFrag of [
-      '#ag-cs-settings-sec [hidden]',
-      '#ag-cs-settings-sec h3',
-      '#ag-cs-settings-sec .ag-cs-settings-fold-left',
-      '#ag-cs-settings-sec .ag-cs-settings-fold-summary',
-      '#ag-cs-settings-sec .ag-cs-settings-fold-right',
-      '#ag-cs-settings-sec .ag-cs-update-badge',
-    ]) {
-      assert.ok(headCss.textContent.includes(ruleFrag), `Persistent head CSS missing ${ruleFrag}`);
-    }
+    assert.ok(sec, 'Bridge section must mount when settings dialog opens');
+    const bridgeCss = doc.getElementById('ag-prism-settings-bridge-css');
+    assert.ok(bridgeCss, 'Mounted bridge must inject #ag-prism-settings-bridge-css');
+    assert.ok(bridgeCss.textContent.includes('#ag-cs-settings-sec'));
 
-    // Re-sync existing collapsed section keeps single head style & 0 lazy style
+    // Re-sync existing section keeps single bridge style node
     settingsPanel.mountOrSyncSettingsSection(ctx);
-    assert.equal(sec.children.filter((c) => c.id === 'ag-prism-settings-head-css').length, 1);
-    assert.equal(doc.getElementById('ag-prism-settings-v101-css'), null);
+    assert.equal(doc.querySelectorAll('#ag-prism-settings-bridge-css').length, 1);
 
-    // 3) User expands legacy settings fold -> injects #ag-prism-settings-v101-css instantaneously
-    const toggleBtn = sec.querySelector('[data-ag-cs-fold-toggle]');
-    toggleBtn.click();
-    assert.ok(doc.getElementById('ag-prism-settings-v101-css'), 'Expanding legacy settings fold must inject #ag-prism-settings-v101-css on demand');
-
-    // 4) User collapses fold -> reclaims #ag-prism-settings-v101-css back to 0 rules, keeps head CSS
-    toggleBtn.click();
-    assert.equal(doc.getElementById('ag-prism-settings-v101-css'), null, 'Collapsing legacy settings fold must reclaim #ag-prism-settings-v101-css');
-    assert.ok(doc.getElementById('ag-prism-settings-head-css'), 'Collapsing fold must retain #ag-prism-settings-head-css while section stays mounted');
-
-    // 5) Re-expand then close dialog -> next sync reclaims both lazy CSS and head CSS
-    toggleBtn.click();
-    assert.ok(doc.getElementById('ag-prism-settings-v101-css'));
+    // 3) Close dialog & destroy -> reclaims bridge style cleanly
     dlg.remove();
-    settingsPanel.mountOrSyncSettingsSection(ctx);
-    assert.equal(doc.getElementById('ag-prism-settings-v101-css'), null, 'Closing legacy settings dialog must reclaim #ag-prism-settings-v101-css back to 0');
-    assert.equal(doc.getElementById('ag-prism-settings-head-css'), null, 'Closing legacy settings dialog must unmount #ag-prism-settings-head-css with section');
+    settingsPanel.destroy(doc);
+    assert.equal(doc.getElementById('ag-prism-settings-bridge-css'), null, 'destroy() must reclaim #ag-prism-settings-bridge-css back to 0');
+    assert.equal(doc.getElementById('ag-cs-settings-sec'), null, 'destroy() must remove #ag-cs-settings-sec');
   } finally {
     if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
     if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;

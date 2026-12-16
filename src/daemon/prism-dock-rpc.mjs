@@ -15,6 +15,8 @@ const { DEFAULT_CONFIG } = require('../config/schema.cjs');
 const { CHANNEL_STATIC_SPECS } = require('../channels/registry.cjs');
 const { HOST_SETTINGS_BRIDGE_SPEC, buildLiveBridgeProbeExpression, buildOpenAppearanceSettingsExpression } = require('../compat/host-settings-bridge.cjs');
 const { buildMascotStageBundleExpression, buildWePropsBundleExpression, buildWpGalleryBundleExpression } = require('../channels/builders-prism-dock.cjs');
+const { extractDockI18nDict } = require('../channels/builders-prism-dock-i18n.cjs');
+const REPO_ROOT_DIR = path.resolve(import.meta.dirname, '..', '..');
 const DOCK_RPC_DLC_CACHE = new WeakMap();
 const DOCK_RPC_WE_BRIDGE_CACHE = new WeakMap();
 
@@ -84,11 +86,7 @@ const LLM_SETTINGS_MUTATIONS = new Set(['llm-save-profile', 'llm-save-bindings',
   'llm-delete-profile', 'llm-disable-profile', 'llm-set-profile-enabled', 'llm-undo-delete', 'ai-clear-keys']);
 const AI_BROADCAST_MUTATIONS = new Set([
   ...LLM_SETTINGS_MUTATIONS,
-  'config-reset',
-  'config-reset-preferences',
-  'config-import',
-  'snapshot-restore',
-  'proxy-save',
+  'prompt-enhancer-prefs-save', 'config-reset', 'config-reset-preferences', 'config-import', 'snapshot-restore', 'proxy-save',
 ]);
 function readCurrentConfig(ctx, baseDir) {
   if (typeof ctx.readConfig === 'function') {
@@ -375,6 +373,10 @@ async function dispatchPrismDockAction(act, payload, ctx, baseDir, configDir) {
       return await handleCustomCssSettingAction(rpcArg, act, depsArg);
     }
     case 'module-overhead': return buildModuleOverheadReport(readCurrentConfig(ctx, baseDir));
+    case 'dock-i18n-pack': {
+      const dictRoot = fs.existsSync(path.join(baseDir, 'vendor', 'prism-dock', 'dock-i18n-cjk.js')) ? baseDir : REPO_ROOT_DIR;
+      return extractDockI18nDict(dictRoot, payload.lang ?? payload.locale ?? '');
+    }
     default: return { ok: false, error: 'Unknown Prism Dock action' };
   }
 }

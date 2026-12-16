@@ -285,7 +285,9 @@ test('Channel 6 participates in 6-Channel .bundle-cache.json with SHA-256 invali
     fs.copyFileSync(path.join(ROOT, 'cdp.js'), path.join(tmpDir, 'cdp.js'));
     fs.cpSync(path.join(ROOT, 'src'), path.join(tmpDir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'config.example.json'), path.join(tmpDir, 'config.example.json'));
-    fs.copyFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), clientPath);
+    for (const fName of ['inline-diff-styles.js', 'inline-diff-renderer.js', 'inline-diff-client.js']) {
+      fs.copyFileSync(path.join(ROOT, 'vendor', 'inline-diff', fName), path.join(clientDir, fName));
+    }
 
     const loadCdp = () => {
       const p = require.resolve(path.join(tmpDir, 'cdp.js'));
@@ -470,7 +472,7 @@ test('PR #198 regression: single overlay scrollbar, 3.5px horizontal thumb, 0 sm
     client.destroy();
   }
 
-  // 6) Channel 6 compiled & source byte budgets
+  // 6) Channel 6 compiled & source byte budgets (112 KB with shared L1 bridges + i18n/styles/renderer/client split)
   const ch6Bytes = Buffer.byteLength(cdp.buildInlineDiffInjectExpression(cdp.DEFAULT_CONFIG, { noDiskCache: true }), 'utf8');
-  assert.ok(ch6Bytes > 0 && ch6Bytes <= 57344, `Channel 6 compiled size ${ch6Bytes} B exceeds 57,344 B budget`);
+  assert.ok(ch6Bytes > 0 && ch6Bytes <= 114688, `Channel 6 compiled size ${ch6Bytes} B exceeds 114,688 B budget`);
 });

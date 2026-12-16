@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { revertDlcConfig, revertWallpaperConfig } from './dlc-config.mjs';
 import {
+  DLC_OFFICIAL_ED25519_PUBKEYS,
   PERIODIC_3D_MIN_VERSION,
   PERIODIC_3D_TRUSTED_FILES,
   WGC_BRIDGE_REL,
   WGC_TRUSTED_EXE_SHA256,
+  buildDlcIntegritySignPayload,
   isTrustedFileDigest,
 } from '../config/dlc-trust-roots.cjs';
 import { PERIODIC_3D_ONLY_FILES } from '../channels/builders-studio.cjs';
@@ -243,6 +245,91 @@ export function isDlcExtensionAllowed(kind, relPath) {
   return Boolean(ext && paradigm.allowedExtensions.includes(ext));
 }
 
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+
+function parseEd25519PublicKey(entry) {
+  if (!entry) return null;
+  try {
+    if (typeof entry === 'object' && typeof entry.asymmetricKeyType === 'string') {
+      return entry.type === 'public' && entry.asymmetricKeyType === 'ed25519' ? entry : null;
+    }
+    if (Buffer.isBuffer(entry) || entry instanceof Uint8Array) {
+      if (entry.length !== 32) return null;
+      return crypto.createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(entry)]), format: 'der', type: 'spki' });
+    }
+    if (typeof entry !== 'string') return null;
+    const s = entry.trim();
+    if (!s) return null;
+    if (s.includes('BEGIN PUBLIC KEY')) {
+      const keyObj = crypto.createPublicKey({ key: s, format: 'pem', type: 'spki' });
+      return keyObj.asymmetricKeyType === 'ed25519' ? keyObj : null;
+    }
+    const raw = /^[0-9a-f]{64}$/i.test(s)
+      ? Buffer.from(s, 'hex')
+      : (/^[A-Za-z0-9+/]+={0,2}$/.test(s) ? Buffer.from(s, 'base64') : null);
+    if (!raw || raw.length !== 32) return null;
+    return crypto.createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, raw]), format: 'der', type: 'spki' });
+  } catch {
+    return null;
+  }
+}
+
+export function verifyManifestEd25519Signature(manifest, extraPubkeys = null) {
+  const integrity = manifest?.integrity;
+  if (!isPlainObject(integrity)) return false;
+  if (integrity.sigAlg !== undefined && integrity.sigAlg !== 'ed25519') return false;
+  if (typeof integrity.signature !== 'string') return false;
+  const sigStr = integrity.signature.trim();
+  if (!sigStr || sigStr.length > 256 || !/^[A-Za-z0-9+/]+={0,2}$/.test(sigStr)) return false;
+  const sigBuf = Buffer.from(sigStr, 'base64');
+  if (sigBuf.length !== 64 || sigBuf.toString('base64').replace(/=+$/, '') !== sigStr.replace(/=+$/, '')) return false;
+  const payload = buildDlcIntegritySignPayload(manifest);
+  if (!payload) return false;
+  const payloadBuf = Buffer.from(payload, 'utf8');
+  const extras = Array.isArray(extraPubkeys)
+    ? extraPubkeys
+    : (typeof extraPubkeys === 'string' || Buffer.isBuffer(extraPubkeys) || (extraPubkeys && typeof extraPubkeys === 'object' && extraPubkeys.type === 'public') ? [extraPubkeys] : []);
+  for (const entry of [...extras, ...DLC_OFFICIAL_ED25519_PUBKEYS]) {
+    const keyObj = parseEd25519PublicKey(entry);
+    if (!keyObj) continue;
+    try {
+      if (crypto.verify(null, payloadBuf, keyObj, sigBuf)) return true;
+    } catch {}
+  }
+  return false;
+}
+
+function verifySignedManifestFiles(packId, fileMap, opts, { requiredFiles, errorCode, hashMismatchReason }) {
+  const declared = isPlainObject(opts.manifest?.integrity?.files) ? opts.manifest.integrity.files : null;
+  if (!declared || !Object.keys(declared).length) {
+    return fail(errorCode, { id: packId, locale: opts.locale, reason: 'missing_trusted_files' });
+  }
+  const excluded = (rel) => DLC_MANIFEST_FILES.includes(rel) || rel === '.dlc-meta.json';
+  const actual = [...fileMap.keys()].filter((rel) => !excluded(rel));
+  const hashFn = typeof opts.sha256Hex === 'function'
+    ? opts.sha256Hex
+    : (buf) => crypto.createHash('sha256').update(buf).digest('hex').toLowerCase();
+  for (const rel of new Set([...requiredFiles, ...Object.keys(declared), ...actual])) {
+    if (!Object.hasOwn(declared, rel)) {
+      return fail(errorCode, {
+        id: packId,
+        file: rel,
+        locale: opts.locale,
+        reason: actual.includes(rel) ? 'untrusted_file_name' : 'missing_trusted_file',
+      });
+    }
+    if (!fileMap.has(rel)) {
+      return fail(errorCode, { id: packId, file: rel, locale: opts.locale, reason: 'missing_trusted_file' });
+    }
+    const value = fileMap.get(rel);
+    const digest = hashFn(Buffer.isBuffer(value) ? value : Buffer.from(value));
+    if (digest !== String(declared[rel]).trim().toLowerCase()) {
+      return fail(errorCode, { id: packId, file: rel, locale: opts.locale, reason: hashMismatchReason });
+    }
+  }
+  return { ok: true };
+}
+
 export function validateDlcPackageFiles(manifest, files, opts = {}) {
   const officialKind = OFFICIAL_PACK_KINDS[manifest?.id]?.kind;
   if (!Object.hasOwn(DLC_PARADIGM_REGISTRY, manifest?.kind) || (officialKind && manifest.kind !== officialKind)) {
@@ -274,11 +361,11 @@ export function validateDlcPackageFiles(manifest, files, opts = {}) {
     if (!actual.has(rel)) return fail('dlc_integrity_failed', { id: manifest.id, locale: opts.locale, missingFiles: [rel] });
   }
   if (manifest.kind === 'engine-dlc') {
-    const trust = verifyTrustedEngineFiles(manifest.id, fileMap, opts);
+    const trust = verifyTrustedEngineFiles(manifest.id, fileMap, { ...opts, manifest });
     if (!trust.ok) return trust;
   }
   if (manifest.kind === 'ui-addon') {
-    const trust = verifyTrustedUiAddonFiles(manifest.id, fileMap, { ...opts, packVersion: manifest?.version });
+    const trust = verifyTrustedUiAddonFiles(manifest.id, fileMap, { ...opts, manifest, packVersion: manifest?.version });
     if (!trust.ok) return trust;
   }
   return { ok: true };
@@ -301,6 +388,13 @@ export function verifyTrustedUiAddonFiles(packId, files, opts = {}) {
     }
   }
   const trustedFiles = isPlainObject(release?.files) ? release.files : null;
+  if (!addedRelease && opts.manifest?.id === packId && verifyManifestEd25519Signature(opts.manifest, opts.trustedEd25519Pubkeys)) {
+    return verifySignedManifestFiles(packId, fileMap, opts, {
+      requiredFiles: trustedFiles ? Object.keys(trustedFiles) : [],
+      errorCode: 'dlc_untrusted_ui_addon',
+      hashMismatchReason: 'untrusted_ui_addon_hash',
+    });
+  }
   if (!trustedFiles) return fail('dlc_untrusted_ui_addon', { id: packId, locale: opts.locale, reason: 'missing_trusted_files' });
   const required = Object.keys(trustedFiles);
   const excluded = (rel) => DLC_MANIFEST_FILES.includes(rel) || rel === '.dlc-meta.json';
@@ -324,6 +418,7 @@ export function verifyTrustedUiAddonFiles(packId, files, opts = {}) {
 }
 
 export function verifyTrustedEngineFiles(packId, files, opts = {}) {
+  const fileMap = files instanceof Map ? files : new Map(Object.entries(files || {}));
   const injected = isPlainObject(opts.trustedEngineReleases) ? opts.trustedEngineReleases : {};
   const baseRelease = Object.hasOwn(engineDlc.officialTrustedBinaries, packId) ? engineDlc.officialTrustedBinaries[packId] : null;
   const addedRelease = Object.hasOwn(injected, packId) ? injected[packId] : null;
@@ -336,27 +431,37 @@ export function verifyTrustedEngineFiles(packId, files, opts = {}) {
   // The built-in local install can create a receipt without a bundled binary.
   // A ZIP cannot opt into local mode or supply installed metadata.
   const localReceipt = opts.localBridgeMode === true && packId === 'wallpaper-scene-engine'
-    && files.get('local-bridge.txt')?.toString('utf8') === LOCAL_BRIDGE_RECEIPT
-    && [...files.keys()].every((rel) => DLC_MANIFEST_FILES.includes(rel) || rel === '.dlc-meta.json' || rel === 'local-bridge.txt');
+    && fileMap.get('local-bridge.txt')?.toString('utf8') === LOCAL_BRIDGE_RECEIPT
+    && [...fileMap.keys()].every((rel) => DLC_MANIFEST_FILES.includes(rel) || rel === '.dlc-meta.json' || rel === 'local-bridge.txt');
   if (localReceipt) return { ok: true };
-  const required = Object.keys(trustedFiles || {});
-  if (!required.length) return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, reason: 'missing_trusted_files' });
-  const excluded = (rel) => DLC_MANIFEST_FILES.includes(rel) || rel === '.dlc-meta.json';
-  const actual = [...files.keys()].filter((rel) => !excluded(rel));
-  for (const rel of new Set([...required, ...actual])) {
-    if (!Object.hasOwn(trustedFiles, rel)) {
-      return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'untrusted_file_name' });
-    }
-    if (!files.has(rel)) {
-      return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'missing_trusted_file' });
-    }
-    const value = files.get(rel), accepted = trustedFiles[rel];
-    const digest = typeof opts.sha256Hex === 'function' ? opts.sha256Hex(Buffer.isBuffer(value) ? value : Buffer.from(value)) : '';
-    if (!Array.isArray(accepted) || !accepted.includes(digest)) {
-      return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'untrusted_binary_hash' });
+  const sigOk = !addedRelease && opts.manifest?.id === packId && verifyManifestEd25519Signature(opts.manifest, opts.trustedEd25519Pubkeys);
+  if (sigOk) {
+    const signedRes = verifySignedManifestFiles(packId, fileMap, opts, {
+      requiredFiles: [WGC_BRIDGE_REL],
+      errorCode: 'dlc_untrusted_engine_binary',
+      hashMismatchReason: 'untrusted_binary_hash',
+    });
+    if (!signedRes.ok) return signedRes;
+  } else {
+    const required = Object.keys(trustedFiles || {});
+    if (!required.length) return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, reason: 'missing_trusted_files' });
+    const excluded = (rel) => DLC_MANIFEST_FILES.includes(rel) || rel === '.dlc-meta.json';
+    const actual = [...fileMap.keys()].filter((rel) => !excluded(rel));
+    for (const rel of new Set([...required, ...actual])) {
+      if (!Object.hasOwn(trustedFiles, rel)) {
+        return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'untrusted_file_name' });
+      }
+      if (!fileMap.has(rel)) {
+        return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'missing_trusted_file' });
+      }
+      const value = fileMap.get(rel), accepted = trustedFiles[rel];
+      const digest = typeof opts.sha256Hex === 'function' ? opts.sha256Hex(Buffer.isBuffer(value) ? value : Buffer.from(value)) : '';
+      if (!Array.isArray(accepted) || !accepted.includes(digest)) {
+        return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'untrusted_binary_hash' });
+      }
     }
   }
-  if (!addedRelease && opts.checkZipHash !== false && zipHashes.length === 0
+  if (!addedRelease && (!sigOk || opts.allowOfficialBinaryOfflineImport === false) && opts.checkZipHash !== false && zipHashes.length === 0
     && opts.isZipInstall === true && opts.remoteCatalogVerified !== true
     && opts.sha256Verified !== true && opts.allowOfficialBinaryOfflineImport !== true) {
     return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, reason: 'untrusted_zip_hash' });
@@ -400,7 +505,10 @@ export function prepareDlcZipInstall(zipBuf, opts, deps) {
     sha256Hex: deps.sha256Hex, trustedEngineReleases: opts.trustedEngineReleases,
     trustedUiReleases: opts.trustedUiReleases, remoteCatalogVerified: opts.remoteCatalogVerified === true,
     sha256Verified: opts.sha256Verified === true,
-    allowOfficialBinaryOfflineImport: opts.allowOfficialBinaryOfflineImport === true,
+    ...(typeof opts.allowOfficialBinaryOfflineImport === 'boolean'
+      ? { allowOfficialBinaryOfflineImport: opts.allowOfficialBinaryOfflineImport }
+      : {}),
+    trustedEd25519Pubkeys: opts.trustedEd25519Pubkeys,
     isZipInstall: true,
     zipSha256: actualSha, locale: opts.locale,
   });

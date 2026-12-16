@@ -35,12 +35,6 @@ const GEMINI_CHAT_MODELS = [
     defaultEffort: 'High',
   },
   {
-    id: 'Gemini 4 Argon',
-    desc: '经典高阶主力 · 稳健可靠的高阶专业工作流模型',
-    efforts: ['Low', 'Medium', 'High'],
-    defaultEffort: 'High',
-  },
-  {
     id: 'Gemini 4 Hydrogen',
     desc: '极速高效执行 · 兼顾疾速响应与高性价比执行任务',
     efforts: ['Low', 'Medium', 'High', 'XHigh'],

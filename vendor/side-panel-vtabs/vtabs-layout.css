@@ -56,6 +56,7 @@ html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-
   gap: 0 !important;
   overflow: hidden !important;
   position: relative !important;
+  z-index: 45 !important;
 }
 
 html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"]:not([data-ag-vtabs-flat="1"]) {

@@ -767,7 +767,7 @@ test('v1.0.7-beta.4: ui-runtime switches host-i18n to off reverse-restore on off
     assert.equal(hostI18nModes.slice(beforeModesLen).at(-1), 'off', 'switching hostLocalization to off must call setMode("off")');
     assert.equal(doc.documentElement.getAttribute('data-ag-prism-host-i18n'), 'off-enforced');
 
-    // Settings panel (Channel 9 on-demand) in hostLocalization === 'off' with [data-agy-hans-ui] shows external localization notice
+    // Settings Dock bridge (Channel 9 on-demand) mounts cleanly alongside hostLocalization === 'off' and switches to 'auto' + English
     const dlg = doc.createElement('div');
     dlg.setAttribute('role', 'dialog');
     const pane = doc.createElement('div');
@@ -785,33 +785,16 @@ test('v1.0.7-beta.4: ui-runtime switches host-i18n to off reverse-restore on off
     sandbox.__agPrism.sync();
 
     const sec = doc.getElementById('ag-cs-settings-sec');
-    assert.ok(sec);
-    const toggleBtn = sec.querySelector('button[aria-expanded]');
-    if (toggleBtn && toggleBtn.getAttribute('aria-expanded') === 'false') {
-      toggleBtn.dispatchEvent({ type: 'click', target: toggleBtn });
-    }
-    sandbox.__agPrism.sync();
-    const hiDesc = sec.querySelector('[data-ag-cs-row="hostLocalization"] [data-k="d"]');
-    assert.ok(hiDesc);
-    assert.equal(hiDesc.textContent, locales.getUiStrings('zh-CN').hostI18nOffExtHint);
-    assert.equal(hiDesc.getAttribute('data-ag-cs-hi-warn'), 'ext');
+    assert.ok(sec && sec.getAttribute('data-ag-prism-settings-bridge') === '1');
+    assert.equal(sec.getAttribute('data-ag-locale'), 'zh-CN');
 
-    // Switching to auto + English immediately calls window.__agPrismHostI18n.destroy() and shows the external-i18n warning pill
+    // Switching to auto + English immediately calls window.__agPrismHostI18n.destroy() and updates bridge locale to 'en'
     const beforeAutoEnDestroy = hostI18nDestroyed;
     sandbox.__agPrism.saveSettingsBatch({ hostLocalization: 'auto', language: 'en' });
     sandbox.__agPrism.sync();
     assert.ok(hostI18nDestroyed > beforeAutoEnDestroy, 'switching hostLocalization to auto + en must immediately call destroy()');
     assert.equal(doc.documentElement.getAttribute('data-ag-prism-host-i18n'), null);
-    const secEn = doc.getElementById('ag-cs-settings-sec');
-    const toggleBtnEn = secEn?.querySelector('button[aria-expanded]');
-    if (toggleBtnEn && toggleBtnEn.getAttribute('aria-expanded') === 'false') {
-      toggleBtnEn.dispatchEvent({ type: 'click', target: toggleBtnEn });
-    }
-    sandbox.__agPrism.sync();
-    const hiDescEn = secEn?.querySelector('[data-ag-cs-row="hostLocalization"] [data-k="d"]');
-    assert.ok(hiDescEn);
-    assert.equal(hiDescEn.textContent, locales.getUiStrings('en').hostI18nOffExtHint);
-    assert.equal(hiDescEn.getAttribute('data-ag-cs-hi-warn'), 'ext');
+    assert.equal(doc.getElementById('ag-cs-settings-sec')?.getAttribute('data-ag-locale'), 'en');
   } finally {
     sandbox.__agPrism?.destroy?.();
   }
@@ -908,7 +891,7 @@ test('v1.0.7: thought-client auto-translates asynchronously updated & newly adde
   sandbox.globalThis = sandbox;
   doc.defaultView = sandbox;
 
-  const thoughtSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const thoughtSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   vm.runInNewContext(thoughtSrc, sandbox);
   const th = sandbox.__agPrismThought;
   assert.ok(th);

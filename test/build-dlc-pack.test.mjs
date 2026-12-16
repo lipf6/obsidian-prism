@@ -193,3 +193,80 @@ test('build-dlc-pack: validates existing manifest entries & on-disk ZIPs, suppor
     /missing_merge_manifest/
   );
 });
+
+test('build-dlc-pack: maybeSignDlcManifest silently skips empty key and signs manifest with Ed25519 PEM / escaped newlines / env', async () => {
+  const { maybeSignDlcManifest } = await import('../scripts/build-dlc-pack.mjs');
+  const { parseSafeZipBuffer } = await import('../src/dlc/dlc-zip.mjs');
+  const { verifyManifestEd25519Signature } = await import('../src/dlc/dlc-paradigm.mjs');
+
+  const tmp = makeTmpDir('prism-dlc-sign-');
+  const prevEnv = process.env.DLC_ED25519_PRIVATE_KEY;
+  try {
+    delete process.env.DLC_ED25519_PRIVATE_KEY;
+
+    // 1) Empty/whitespace private key silently skips without mutating manifest or throwing
+    const unsignedManifest = {
+      id: 'wallpaper-scene-engine',
+      version: '1.1.0',
+      integrity: { algorithm: 'sha256', files: { 'bin/obsidian-prism-wgc-bridge.exe': 'a'.repeat(64) } },
+    };
+    maybeSignDlcManifest(unsignedManifest, '   ');
+    assert.equal(unsignedManifest.integrity.sigAlg, undefined);
+    assert.equal(unsignedManifest.integrity.signature, undefined);
+
+    const periodicDir = path.join(tmp, 'periodic-unsigned');
+    const pUnsigned = buildPeriodic3dZip({ rootDir: ROOT_DIR, outDir: periodicDir });
+    const pManifest = JSON.parse(parseSafeZipBuffer(fs.readFileSync(pUnsigned.zipPath)).entries.find((e) => e.path === 'dlc.manifest.json').data.toString('utf8'));
+    assert.equal(pManifest.integrity.sigAlg, undefined);
+
+    // 2) Non-empty Ed25519 private key (including \n-escaped PEM) signs wallpaper-scene-engine v1.1.0 cleanly
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+    const spki = publicKey.export({ format: 'der', type: 'spki' });
+    const pubB64 = spki.subarray(spki.length - 32).toString('base64');
+    const pemEscaped = privateKey.export({ format: 'pem', type: 'pkcs8' }).replace(/\r?\n/g, '\\n');
+
+    const fakeExe = path.join(tmp, 'obsidian-prism-wgc-bridge.exe');
+    fs.writeFileSync(fakeExe, Buffer.from('MZ-ED25519-BUILD-SIGN-TEST'));
+
+    const signedOut = path.join(tmp, 'signed-engine');
+    const builtSigned = buildWallpaperSceneEngineZip({
+      exePath: fakeExe,
+      rootDir: ROOT_DIR,
+      outDir: signedOut,
+      ed25519PrivateKey: pemEscaped,
+      ed25519PublicKeys: [pubB64],
+    });
+    assert.equal(builtSigned.ok, true);
+    assert.equal(builtSigned.version, '1.1.0');
+    assert.equal(path.basename(builtSigned.zipPath), 'wallpaper-scene-engine-v1.1.0.zip');
+    const parsedSigned = parseSafeZipBuffer(fs.readFileSync(builtSigned.zipPath), { kind: 'engine-dlc' });
+    const innerSigned = JSON.parse(parsedSigned.entries.find((e) => e.path === 'dlc.manifest.json').data.toString('utf8'));
+    assert.equal(innerSigned.integrity.sigAlg, 'ed25519');
+    assert.ok(typeof innerSigned.integrity.signature === 'string' && innerSigned.integrity.signature.length > 0);
+    assert.equal(verifyManifestEd25519Signature(innerSigned, [pubB64]), true);
+
+    // 3) CLI --ed25519-key signs manifest cleanly (even when allowUnregisteredDevExe is set for self-check)
+    const cliOutDir = path.join(tmp, 'cli-signed');
+    const cliStdout = execFileSync(process.execPath, [
+      path.join(ROOT_DIR, 'scripts', 'build-dlc-pack.mjs'),
+      '--pack', 'wallpaper-scene-engine',
+      '--exe', fakeExe,
+      '--out-dir', cliOutDir,
+      '--allow-unregistered-dev-exe',
+      '--ed25519-key', pemEscaped,
+    ], { encoding: 'utf8' });
+    const cliRes = JSON.parse(cliStdout.trim());
+    assert.equal(cliRes.ok, true);
+    const cliManifest = JSON.parse(parseSafeZipBuffer(fs.readFileSync(cliRes.zipPath), { kind: 'engine-dlc' }).entries.find((e) => e.path === 'dlc.manifest.json').data.toString('utf8'));
+    assert.equal(cliManifest.integrity.sigAlg, 'ed25519');
+    assert.equal(verifyManifestEd25519Signature(cliManifest, [pubB64]), true);
+
+    // 4) release.yml passes DLC_ED25519_PRIVATE_KEY secret to packaging step
+    const releaseYml = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', 'release.yml'), 'utf8');
+    assert.ok(releaseYml.includes('DLC_ED25519_PRIVATE_KEY: ${{ secrets.DLC_ED25519_PRIVATE_KEY }}'));
+  } finally {
+    if (prevEnv === undefined) delete process.env.DLC_ED25519_PRIVATE_KEY;
+    else process.env.DLC_ED25519_PRIVATE_KEY = prevEnv;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

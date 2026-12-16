@@ -8,63 +8,62 @@
  *   Re-architected for Obsidian Prism (GPL-3.0-only) as a Zero-ASAR pure CDP on-demand channel.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory(root);
-  } else {
-    var api = factory(root);
-    if (root) root.__agPrismHostI18nFactory = api;
- }
+if (typeof module === 'object' && module.exports) {
+module.exports = factory(root);
+} else {
+var api = factory(root);
+if (root) root.__agPrismHostI18nFactory = api;
+}
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function (root) {
 'use strict';
 var hasOwn = Object.prototype.hasOwnProperty;
 var ZH_CHAR_RE = /[\u4e00-\u9fa5]/;
 var EN_ALPHA_RE = /[a-zA-Z]/;
-var IGNORED_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, CODE: 1, PRE: 1, SVG: 1, PATH: 1, CANVAS: 1, INPUT: 1, TEXTAREA: 1, SELECT: 1, OPTION: 1, KBD: 1, IFRAME: 1, VIDEO: 1, AUDIO: 1, TITLE: 1 };
-var IGNORED_CLASSES = ['monaco-editor', 'monaco-diff-editor', 'diffOverview', 'view-lines', 'view-line', 'cdr', 'line-insert', 'line-delete', 'monaco-mouse-cursor-text', 'xterm', 'terminal', 'token', 'hljs', 'shiki', 'cm-editor', 'code-block', 'editor-instance', 'ag-cs-inline-diff-box', 'ag-cs-inline-diff-card', 'diff-editor', 'diff-view', 'diff-line', 'diff-hunk'];
-var DIFF_CLASS_SUBSTRS = ['diff-editor', 'diff-view', 'diff-line', 'diff-hunk', 'cm-editor', 'shiki', 'hljs'];
-function toLookupMap(arr) {
+var _engMod = (root && root.__agPrismHostI18nEngine) || (typeof globalThis !== 'undefined' && globalThis.__agPrismHostI18nEngine) || (typeof module === 'object' && typeof require === 'function' ? require('./host-i18n-engine.js') : null);
+var _engRes = _engMod.createHostI18nEngineMod(root, EN_ALPHA_RE, ZH_CHAR_RE, hasOwn, isFn);
+var resolveDefaultReverseModule = _engRes[0], splitOuterWhitespace = _engRes[1], createHostI18nEngine = _engRes[2];
+function toLookupMap(input) {
+var arr = typeof input === 'string' ? input.split('|') : input;
 var map = Object.create(null);
 for (var i = 0; i < arr.length; i++) map[arr[i]] = 1;
 return map;
 }
+var _t2OwnIg = typeof WeakSet === 'function' ? new WeakSet() : null;
+function hasExtIgAttr(el) { return hasAttr(el, 'data-agi18n-ignore') && getAttr(el, 'data-agi18n-ignore') !== 'false' && !(_t2OwnIg && _t2OwnIg.has(el)); }
+function hasSkipI18nAttr(el) { return hasAttr(el, 'data-ag-owned') || hasAttr(el, 'data-ag-no-i18n') || hasExtIgAttr(el); }
+function hasAnyAttr(el, attrs) { for (var i = 0; i < attrs.length; i++) if (attrs[i] === 'data-agi18n-ignore' ? hasExtIgAttr(el) : hasAttr(el, attrs[i])) return true; return false; }
+function getTid(el) { return getAttr(el, 'data-testid'); }
+function hasStepRowAttr(el) { return hasAttr(el, 'data-step-rows') || hasAttr(el, 'data-step-index'); }
+function hasHoverCard(el) { return hasAttr(el, 'data-hover-card-popup'); }
+var MODEL_SEL_ATTRS = 'data-effort|data-ag-cs-model-submenu|data-ag-cs-orch-l2|data-ag-cs-orch-l3|data-ces-orch-row'.split('|');
+var STEP_CTL_ROLES = toLookupMap('button|menu|menuitem|tooltip|toolbar|tab|tablist');
+var IGNORED_TAGS = toLookupMap('SCRIPT|STYLE|NOSCRIPT|CODE|PRE|SVG|PATH|CANVAS|INPUT|TEXTAREA|SELECT|OPTION|KBD|IFRAME|VIDEO|AUDIO|TITLE');
+var IGNORED_CLASSES = 'monaco-editor|monaco-diff-editor|diffOverview|view-lines|view-line|cdr|line-insert|line-delete|monaco-mouse-cursor-text|xterm|terminal|token|hljs|shiki|cm-editor|code-block|editor-instance|ag-cs-inline-diff-box|ag-cs-inline-diff-card|diff-editor|diff-view|diff-line|diff-hunk|prism-code|prismjs|syntax-highlight|code-viewer|file-viewer|code-preview|file-preview|source-viewer|source-code|code-line|code-lines|code-content|file-content|ace_editor|cm-line|cm-content|diff-gutter|diff-table|diff-code|git-diff|blob-code|inline-diff|side-diff'.split('|');
+var DIFF_CLASS_SUBSTRS = 'diff-editor|diff-view|diff-line|diff-hunk|cm-editor|shiki|hljs|prism-code|syntax-highlight|code-viewer|file-viewer|code-preview|file-preview|source-viewer|source-code|diff-gutter|diff-table|diff-code|git-diff|blob-code|inline-diff|side-diff'.split('|');
 var IGNORED_CLASS_MAP = toLookupMap(IGNORED_CLASSES);
-var MODEL_SELECTOR_TESTIDS = { 'model-selector-trigger': 1, 'model-selector-effort-option': 1, 'model-selector-effort-group': 1, 'orchestrator-effort-bar': 1, 'orchestrator-picker-effort': 1 };
+var MODEL_SELECTOR_TESTIDS = toLookupMap('model-selector-trigger|model-selector-effort-option|model-selector-effort-group|orchestrator-effort-bar|orchestrator-picker-effort');
 function getModelPanelRules() { var m = resolveDefaultReverseModule(root); return (m && m.MODEL_PANEL_RULES) || null; }
 function isSafeModelPanelChromeText(t) { var r = getModelPanelRules(); return Boolean(r && r.isSafeText(t)); }
 var PRISM_OWNED_IDS = { 'ag-cs-settings-sec': 1, 'ag-prism-settings-sec': 1, 'ag-prism-pulse-bar': 1, 'ag-pulse-status-bar': 1, 'ag-prism-periodic-picker-root': 1, 'ag-prism-overlay-portal': 1 };
-var PRISM_OWNED_ATTRS = ['data-ag-prism-pulse-bar', 'data-ag-prism-ui', 'data-ag-cs-ui', 'data-ag-no-i18n', 'data-ag-owned', 'data-ces-part', 'data-ag-prism-sidebar-owned', 'data-ag-prism-omni-owned', 'data-ag-prism-fallback', 'data-ag-prism-overlay'];
+var PRISM_OWNED_ATTRS = 'data-ag-prism-pulse-bar|data-ag-prism-ui|data-ag-cs-ui|data-ag-no-i18n|data-ag-owned|data-ces-part|data-ag-prism-sidebar-owned|data-ag-prism-omni-owned|data-ag-prism-fallback|data-ag-prism-overlay|data-agi18n-ignore'.split('|');
 var PRISM_CLASS_PREFIXES = ['ag-cs-', 'ag-prism-', 'ag-v2-', 'ag-omni-', 'ag-ss-', 'ag-pp-', 'ces-', 'ag-anim-'];
-var EXTERNAL_OWNED_IDS = { 'agy-theme-switcher': 1, 'agy-theme-menu': 1, 'antigravity-quota-widget': 1, 'antigravity-translation-audit': 1, 'ag-usage-monitor-capsule': 1, 'ag-usage-monitor-portal': 1 };
-var EXTERNAL_OWNED_ATTRS = ['data-agy-hans-ui', 'data-ag-pulse-bar'];
-var EXTERNAL_OWNED_TESTIDS = { 'agy-context-ring-trigger': 1, 'agy-speed-stats-trigger': 1, 'agy-context-popup': 1, 'agy-subagent-popover': 1, 'agy-stats-popup': 1 };
-var CHAT_PROSE_CLASSES = ['prose', 'markdown-body', 'chat-markdown-message', 'rendered-markdown'];
+var EXTERNAL_OWNED_IDS = toLookupMap('agy-theme-switcher|agy-theme-menu|antigravity-quota-widget|antigravity-translation-audit|ag-usage-monitor-capsule|ag-usage-monitor-portal|agi18n-language-row|agi18n-language-popover|agi18n-ide-appearance-sec|rtl-topbar-wrapper|rtl-dropdown-panel|antigravity-rtl-statusbar-btn|antigravity-rtl-settings-panel|gemini-neko-stats-bar|gemini-neko-pet-root|easyag-context-monitor|ag-office-container-v6|ag-office-container-v5|agp-load-toast|ag-context-meter|ag-om-main-capsule-host|agy-capsule-host|acm-cdp-composer-host|acm-cdp-topbar-host');
+var EXTERNAL_OWNED_ATTRS = 'data-agy-hans-ui|data-ag-pulse-bar|data-agy-zhcn-pack-panel|data-agy-zhcn-pack-toast|data-agy-zhcn-pack-tooltip|data-agy-zhcn-pack-menu|data-agy-powertools-root'.split('|');
+var EXTERNAL_OWNED_TESTIDS = toLookupMap('agy-context-ring-trigger|agy-speed-stats-trigger|agy-context-popup|agy-subagent-popover|agy-stats-popup');
+var CHAT_PROSE_CLASSES = 'prose|markdown-body|chat-markdown-message|rendered-markdown'.split('|');
 var CHAT_PROSE_CLASS_MAP = toLookupMap(CHAT_PROSE_CLASSES);
-var CHAT_PROSE_ATTRS = ['data-markdown-root', 'data-message-content', 'data-message-id'];
+var CHAT_PROSE_ATTRS = 'data-markdown-root|data-message-content|data-message-id'.split('|');
 var CHAT_PROSE_TESTIDS = { 'user-message': 1, 'assistant-message': 1, 'user-message-bubble': 1, 'user-message-content': 1, 'user-input-step': 1, 'planner-response-text': 1, 'artifact-view': 1, 'side-question-panel': 1, 'side-question-conversation': 1, 'subagent-tab-conversation': 1, 'terminal-output': 1, 'background-task-command': 1, 'entity-pill': 1, 'attached-context-pill': 1, 'user-message-document-chip': 1, 'artifact-card': 1, 'bubble-artifact-card': 1 };
-var INTERACTIVE_CHAT_TESTIDS = { 'permissions-selector-trigger': 1, 'plan-command-fyi-alert': 1, 'changed-files-card-header': 1, 'worked-for-collapsible': 1, 'tool-group-collapsible': 1, 'step-plan-chip': 1, 'thinking-collapsible-trigger': 1 };
+var INTERACTIVE_CHAT_TESTIDS = toLookupMap('permissions-selector-trigger|plan-command-fyi-alert|changed-files-card-header|worked-for-collapsible|tool-group-collapsible|step-plan-chip|thinking-collapsible-trigger');
 var USER_CONTENT_BOUNDARY = {
-testids: { 'conversation-list-sidebar': 1, 'conversation-row-sidebar': 1, 'project-header': 1, 'workspace-switcher': 1, 'home-greeting': 1, 'conversation-navigator': 1, 'editor-tabs': 1, 'file-tabs': 1, 'file-tab': 1, 'editor-tab': 1, 'commentable-content': 1 },
-classes: ['tabs-container', 'tab-label', 'monaco-icon-label', 'editor-tabs', 'file-tabs'],
-attrs: ['data-resource-name', 'data-uri', 'data-file-path', 'data-file-href', 'data-omni-path'],
+testids: toLookupMap('conversation-list-sidebar|conversation-row-sidebar|project-header|workspace-switcher|home-greeting|conversation-navigator|editor-tabs|file-tabs|file-tab|editor-tab|commentable-content|menu-option-label'),
+classes: 'tabs-container|tab-label|monaco-icon-label|editor-tabs|file-tabs'.split('|'),
+attrs: 'data-resource-name|data-uri|data-file-path|data-file-href|data-omni-path'.split('|'),
 };
 var USER_CONTENT_CLASS_MAP = toLookupMap(USER_CONTENT_BOUNDARY.classes);
 var _MSBD = 128;
-var TRANSLATABLE_ATTRS = ['title', 'placeholder', 'aria-label', 'data-tooltip', 'alt', 'aria-description'];
-var EXTERNAL_GLOBAL_SIGNATURE_GROUPS = [
-{ provider: 'antigravity-cn-community', keys: ['__agySidebarDragFixInstalled'] },
-{ provider: 'yuexps/Antigravity-Hans', keys: ['__antigravityZhPatchInstalled', '__antigravityZhSetLang', '__antigravityZhPatchObserver'] },
-{ provider: 'yiheng8023', keys: ['__AGY_I18N_INITIALIZED__', '__AGY_I18N_DATA__', '__AGY_CREATE_ENGINE__', '__AGY_SWARM_I18N__', '__AGY_I18N__'] },
-{ provider: '3169657175', keys: ['__agyI18n', '__agyTranslateEnhancementText'] },
-{ provider: 'renkeshui', keys: ['__antigravity_i18n_runner_active', '__ANTIGRAVITY_I18N_DATA__', '__ANTIGRAVITY_REVERSE_MAP__'] },
-{ provider: 'nianshou555qiansui', keys: ['__ag_hanhua_engine__'] },
-{ provider: 'Ace2025001', keys: ['__AGY_ZHCN__', '__AGY_ZHCN_LOOKUP__'] },
-{ provider: 'Zero-Touch', keys: ['__antigravityZh', '__antigravityZhDict'] },
-{ provider: 'yunjuanyunshu', keys: ['__AG_ZH__'] },
-{ provider: 'agy-powertools', keys: ['__agyLocalization'] },
-{ provider: 'generic-external', keys: ['__ANTIGRAVITY_CN__', '__ANTIGRAVITY_I18N__', '__AG_I18N__', '__AG_CN_PATCH__', '__AGY_CN__', '__I18N_PATCHED__'] },
-];
-var KNOWN_EXTERNAL_ATTRS = ['data-agy-i18n', 'data-ag-cn', 'data-i18n-patched', 'data-translated'];
-var CHROME_ZH_ANCHORS = { 设置: 1, 偏好设置: 1, 新建对话: 1, 扩展: 1, 终端: 1, 源代码管理: 1, 工作区: 1, 视图: 1, 窗口: 1, 自动化: 1, 项目列表: 1 };
+var FAST_ATTRS = 'title|placeholder|aria-label|data-tooltip|aria-description'.split('|');
+var TRANSLATABLE_ATTRS = 'title|placeholder|aria-label|data-tooltip|alt|aria-description'.split('|');
 function getAttr(el, name) {
 if (!el || typeof el.getAttribute !== 'function') return null;
 return el.getAttribute(name);
@@ -122,9 +121,7 @@ function _ipos(el, preTokens) {
 if (!el || el.nodeType !== 1) return false;
 var id = el.id || getAttr(el, 'id') || '';
 if (id && hasOwn.call(PRISM_OWNED_IDS, id)) return true;
-for (var i = 0; i < PRISM_OWNED_ATTRS.length; i++) {
-if (hasAttr(el, PRISM_OWNED_ATTRS[i])) return true;
-}
+if (hasAnyAttr(el, PRISM_OWNED_ATTRS)) return true;
 var tokens = preTokens || getClassTokens(el);
 for (var t = 0; t < tokens.length; t++) {
 var cls = tokens[t];
@@ -149,18 +146,18 @@ return hasMatchingAncestor(el, _ipos);
 }
 function _imsh(el, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
-return Boolean((tid && hasOwn.call(MODEL_SELECTOR_TESTIDS, tid)) || hasAttr(el, 'data-effort') || hasAttr(el, 'data-ag-cs-model-submenu') || hasAttr(el, 'data-ag-cs-orch-l2') || hasAttr(el, 'data-ag-cs-orch-l3') || hasAttr(el, 'data-ces-orch-row'));
+var tid = preTid !== undefined ? preTid : getTid(el);
+return Boolean((tid && hasOwn.call(MODEL_SELECTOR_TESTIDS, tid)) || hasAnyAttr(el, MODEL_SEL_ATTRS));
 }
 function _imss(el, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (!tid) return false;
 var r = getModelPanelRules();
 return Boolean(r && r.isScopedTid(tid));
 }
 function isModelSelectorSelf(el, preTid) { return _imsh(el, preTid) || _imss(el, preTid); }
-function isModelPanelPopupSelf(el) { return Boolean(el && el.nodeType === 1 && (getAttr(el, 'role') === 'tooltip' || hasAttr(el, 'data-hover-card-popup'))); }
+function isModelPanelPopupSelf(el) { return Boolean(el && el.nodeType === 1 && (getAttr(el, 'role') === 'tooltip' || hasHoverCard(el))); }
 function isModelSelectorElement(el) {
 return hasMatchingAncestor(el, isModelSelectorSelf);
 }
@@ -201,24 +198,22 @@ cur = nextElemSib(cur);
 }
 return 0;
 }
-var CONV_BULK_TESTIDS = toLookupMap(['conversation-view', 'autoscroll-viewport', 'turn-cards-container']);
-var STREAM_PROSE_TAGS = toLookupMap(['P', 'PRE', 'CODE', 'BLOCKQUOTE', 'STRONG', 'EM', 'B', 'I', 'S', 'DEL', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH']);
+var CONV_BULK_TESTIDS = toLookupMap('conversation-view|autoscroll-viewport|turn-cards-container');
+var STREAM_PROSE_TAGS = toLookupMap('P|PRE|CODE|BLOCKQUOTE|STRONG|EM|B|I|S|DEL|UL|OL|LI|H1|H2|H3|H4|H5|H6|TABLE|THEAD|TBODY|TR|TD|TH');
 function isChatProseSelf(el, preTokens, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (tid && hasOwn.call(CHAT_PROSE_TESTIDS, tid)) return true;
-for (var i = 0; i < CHAT_PROSE_ATTRS.length; i++) {
-if (hasAttr(el, CHAT_PROSE_ATTRS[i])) return true;
-}
+if (hasAnyAttr(el, CHAT_PROSE_ATTRS)) return true;
 var tokens = preTokens || getClassTokens(el);
 for (var t = 0; t < tokens.length; t++) {
 if (CHAT_PROSE_CLASS_MAP[tokens[t]]) return true;
 }
 return false;
 }
-var STEP_ARG_CLASS_MAP = toLookupMap(['font-mono', 'monospace', 'file-path', 'file-name', 'cmd-arg', 'command-text']);
-var STEP_ARG_ATTRS = ['data-path', 'data-filename', 'data-command', 'data-symbol', 'data-arg'];
-var STEP_VERB_SET = toLookupMap(['Read', 'Edited', 'Analyzed', 'Searched', 'Ran', 'Running', 'Viewed', 'Explored', 'Created', 'Updated', 'Deleted', 'Listed', 'Checked', 'Posted', 'Killed', 'Spawned', 'Spawning', '已读取', '已编辑', '已分析', '已搜索', '已运行', '正在运行', '已查看', '已探索', '已创建', '创建于', '已更新', '更新于', '已删除', '已列出', '已检查', '已发布', '已终止', '已派生', '正在派生', 'Okundu', 'Düzenlendi', 'Analiz edildi', 'Arandı', 'Çalıştırıldı', 'Çalışıyor', 'Görüntülendi', 'Keşfedildi', 'Oluşturuldu', 'Güncellendi', 'Silindi', 'Listelendi', 'Kontrol edildi', 'Gönderildi', 'Sonlandırıldı', 'İncelendi']);
+var STEP_ARG_CLASS_MAP = toLookupMap('font-mono|monospace|file-path|file-name|cmd-arg|command-text');
+var STEP_ARG_ATTRS = 'data-path|data-filename|data-command|data-symbol|data-arg'.split('|');
+var STEP_VERB_SET = toLookupMap('Read|Edited|Analyzed|Searched|Ran|Running|Viewed|Explored|Created|Updated|Deleted|Listed|Checked|Posted|Killed|Spawned|Spawning|已读取|已编辑|已分析|已搜索|已运行|正在运行|已查看|已探索|已创建|创建于|已更新|更新于|已删除|已列出|已检查|已发布|已终止|已派生|正在派生|已讀取|已編輯|已搜尋|已執行|正在執行|已檢視|已建立|建立於|已刪除|已檢查|已發佈|已發布|已終止|已衍生|正在衍生|Okundu|Düzenlendi|Analiz edildi|Arandı|Çalıştırıldı|Çalışıyor|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Gönderildi|Sonlandırıldı|İncelendi|Đọc|Đã đọc|Đã sửa|Đã phân tích|Đã tìm kiếm|Đã chạy|Đang chạy|Đã xem|Đã khám phá|Đã tạo|Đã cập nhật|Đã xóa|Đã liệt kê|Đã kiểm tra|Đã đăng|Đã dừng|Lido|Editado|Analisado|Pesquisado|Executou|Em execução|Visualizado|Explorado|Criado|Atualizado|Excluído|Listado|Verificado|Publicado|Encerrado');
 function isStepPathSegChar(c) {
 return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 46 || c === 45;
 }
@@ -248,7 +243,7 @@ return true;
 }
 return false;
 }
-var STEP_SAFE_SUFFIX_RE = /^(?:Task Log|任务日志|Görev günlüğü|finished|Finished)$|(?:^|\s)finished$|(?:^|\s|·\s*)Exited\s+with\s+code\s+-?\d+$|:\s*Notification\s+timeout\s+reached$|^Notification\s+timeout\s+reached$/;
+var STEP_SAFE_SUFFIX_RE = /^(?:Task Log|任务日志|任務日誌|Görev günlüğü|Nhật ký tác vụ|Log da tarefa|finished|Finished)$|(?:^|\s)finished$|(?:^|\s|·\s*)Exited\s+with\s+code\s+-?\d+$|:\s*Notification\s+timeout\s+reached$|^Notification\s+timeout\s+reached$/;
 var STEP_PLAIN_TEXT_PREFIX_RE = /^(?:(?:Thought|Worked)\s+for\b|Thinking(?:\.\.\.|…)?$|Thought\s+process$|Asking(?:\s|$)|Waiting(?:\s|$)|Explored(?:\s|,|$)|Ran(?:\s|$)|Running(?:\s|$)|Edited(?:\s|$)|Read(?:\s|$)|Analyzed(?:\s|$)|Searched(?:\s|$)|Viewed(?:\s|$)|Listed(?:\s|$)|Checked(?:\s|$)|Deleted(?:\s|$)|Posted(?:\s|$)|Killed(?:\s|$)|Spawned(?:\s|$)|Spawning(?:\s|$)|Worked$|Timed\s+\d+|Timer\s+has\s+expired$|\d+(?:\s*\/\s*\d+)?\s+steps?$|\d+\s+tasks?\s+running$|(?:Outside|Inside)\s+of\s+Project$|Task\s+Logs?$|Agent\s+finished|Process\s+exited|Exited\s+with\s+code\s+-?\d+$|Notification\s+timeout\s+reached$|finished$|Finished$)/;
 var STEP_TAIL_EXITED_RE = /^\s*Exited\s+with\s+code\s+-?\d+$/;
 var STEP_TAIL_TIMEOUT_RE = /^\s*Notification\s+timeout\s+reached$/;
@@ -291,11 +286,11 @@ var role = getAttr(el, 'role');
 if (tag !== 'BUTTON' && tag !== 'SPAN' && role !== 'button') return false;
 if (getChildElementCount(el) > 2) return false;
 var txt = String(el.textContent || '').trim();
-return txt === 'Task Log' || txt === '任务日志' || txt === 'Görev günlüğü';
+return txt === 'Task Log' || txt === '任务日志' || txt === '任務日誌' || txt === 'Görev günlüğü' || txt === 'Nhật ký tác vụ' || txt === 'Log da tarefa';
 }
 function _iucs(el, preTokens, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (tid && hasOwn.call(USER_CONTENT_BOUNDARY.testids, tid)) return true;
 for (var i = 0; i < USER_CONTENT_BOUNDARY.attrs.length; i++) {
 var a = USER_CONTENT_BOUNDARY.attrs[i];
@@ -315,20 +310,20 @@ return hasMatchingAncestor(el, _iucs);
 }
 function _ics(el) {
 if (!el || el.nodeType !== 1) return false;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (tid === 'conversation-view' || tid === 'agent-input-box' || tid === 'agent-response') return true;
 return hasAttr(el, 'data-cascade-id');
 }
 function _istb(el) {
-return Boolean(el && el.nodeType === 1 && (hasAttr(el, 'data-step-rows') || hasAttr(el, 'data-step-index')));
+return Boolean(el && el.nodeType === 1 && hasStepRowAttr(el));
 }
 function _istc(el) {
 if (!el || el.nodeType !== 1) return false;
 var tag = tagOf(el);
 if (tag === 'BUTTON') return true;
 var role = getAttr(el, 'role');
-if (role === 'button' || role === 'menu' || role === 'menuitem' || role === 'tooltip' || role === 'toolbar' || role === 'tab' || role === 'tablist') return true;
-var tid = getAttr(el, 'data-testid');
+if (role && STEP_CTL_ROLES[role]) return true;
+var tid = getTid(el);
 return Boolean(tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid));
 }
 function _iicc(el, skipDirectCheck) {
@@ -339,9 +334,9 @@ return _istc(el) || _istb(el);
 function _ista(el) {
 if (!el || el.nodeType !== 1) return false;
 if (_istb(el) || isAllowedStaticUriLabel(el)) return false;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid)) return false;
-for (var ai = 0; ai < STEP_ARG_ATTRS.length; ai++) { if (hasAttr(el, STEP_ARG_ATTRS[ai])) return true; }
+if (hasAnyAttr(el, STEP_ARG_ATTRS)) return true;
 var tokens = getClassTokens(el);
 for (var ti = 0; ti < tokens.length; ti++) { if (STEP_ARG_CLASS_MAP[tokens[ti]]) return true; }
 var ttl = getAttr(el, 'title');
@@ -375,12 +370,12 @@ return true;
 }
 function findShallowThinkingTrigger(node) {
 if (!node || node.nodeType !== 1) return null;
-if (getAttr(node, 'data-testid') === 'thinking-collapsible-trigger') return node;
-if (hasAttr(node, 'data-step-index') || hasAttr(node, 'data-step-rows') || hasAttr(node, 'data-step-list') || _ics(node)) return null;
+if (getTid(node) === 'thinking-collapsible-trigger') return node;
+if (hasStepRowAttr(node) || hasAttr(node, 'data-step-list') || _ics(node)) return null;
 for (var ch = firstElemChild(node), n = 0; ch && n < 4; ch = nextElemSib(ch), n++) {
-if (getAttr(ch, 'data-testid') === 'thinking-collapsible-trigger') return ch;
+if (getTid(ch) === 'thinking-collapsible-trigger') return ch;
 for (var gc = firstElemChild(ch), gn = 0; gc && gn < 3; gc = nextElemSib(gc), gn++) {
-if (getAttr(gc, 'data-testid') === 'thinking-collapsible-trigger') return gc;
+if (getTid(gc) === 'thinking-collapsible-trigger') return gc;
 }
 }
 return null;
@@ -391,7 +386,7 @@ return Boolean(tr && (tr === node || hasNoFollowingBlockSib(tr, node)));
 }
 function _itps(el, tag, tid) {
 if (hasAttr(el, 'data-op-thought') || hasAttr(el, 'data-op-zh-ready')) return true;
-if (hasAttr(el, 'data-step-index') || hasAttr(el, 'data-step-rows')) return false;
+if (hasStepRowAttr(el)) return false;
 if (tid) {
 if (hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid) || tid === 'changed-files-card' || tid === 'turn-cards-container') return false;
 var tl = String(tid).toLowerCase();
@@ -402,7 +397,7 @@ if (findShallowThinkingTrigger(el)) return false;
 var prev = prevElemSib(el);
 for (var hops = 0; prev && hops < 2; hops++, prev = prevElemSib(prev)) {
 if (isThinkingTriggerHeader(prev)) return true;
-if (hasAttr(prev, 'data-step-index') || hasAttr(prev, 'data-step-rows')) break;
+if (hasStepRowAttr(prev)) break;
 if (isBlockTagName(tagOf(prev))) break;
 }
 var elId = el.id || getAttr(el, 'id');
@@ -419,23 +414,22 @@ function _iepo(el, preTid) {
 if (!el || el.nodeType !== 1) return false;
 var id = el.id || getAttr(el, 'id') || '';
 if (id && hasOwn.call(EXTERNAL_OWNED_IDS, id)) return true;
-var tid = preTid !== undefined ? preTid : (getAttr(el, 'data-testid') || '');
+var tid = preTid !== undefined ? preTid : (getTid(el) || '');
 if (tid && hasOwn.call(EXTERNAL_OWNED_TESTIDS, tid)) return true;
-for (var i = 0; i < EXTERNAL_OWNED_ATTRS.length; i++) {
-if (hasAttr(el, EXTERNAL_OWNED_ATTRS[i])) return true;
-}
+if (hasAnyAttr(el, EXTERNAL_OWNED_ATTRS)) return true;
 return false;
 }
 function isExternalOwnedElement(el) {
 return hasMatchingAncestor(el, _iepo);
 }
 function _icdc(el, tokens, tid) {
-if (hasAttr(el, 'data-ag-cs-inline-diff')) return true;
-if (tid) { var tl = String(tid).toLowerCase(); if (tl.indexOf('overview-panel-row-') !== 0 && (tl.indexOf('diff') !== -1 || tl.indexOf('code-viewer') !== -1 || tl.indexOf('file-viewer') !== -1 || tl.indexOf('terminal') !== -1 || tl.indexOf('command-output') !== -1)) return true; }
+if (hasAttr(el, 'data-ag-cs-inline-diff') || hasAttr(el, 'data-code')) return true;
+if (tid) { var tl = String(tid).toLowerCase(); if (tl.indexOf('overview-panel-row-') !== 0 && (tl.indexOf('diff') !== -1 || tl.indexOf('code-viewer') !== -1 || tl.indexOf('file-viewer') !== -1 || tl.indexOf('code-preview') !== -1 || tl.indexOf('file-preview') !== -1 || tl.indexOf('source-viewer') !== -1 || tl.indexOf('code-block') !== -1 || tl.indexOf('file-content') !== -1 || tl.indexOf('syntax-') !== -1 || tl.indexOf('terminal') !== -1 || tl.indexOf('command-output') !== -1)) return true; }
 for (var i = 0; i < tokens.length; i++) {
 var tok = tokens[i];
 if (IGNORED_CLASS_MAP[tok]) return true;
 var cl = tok.toLowerCase();
+if (cl.indexOf('language-') === 0 || cl.indexOf('ag-omni-') === 0 || cl.indexOf('ag-cs-diff-') === 0) return true;
 for (var d = 0; d < DIFF_CLASS_SUBSTRS.length; d++) { if (cl.indexOf(DIFF_CLASS_SUBSTRS[d]) !== -1) return true; }
 }
 return false;
@@ -452,7 +446,7 @@ if (IGNORED_TAGS[tag]) return true;
 if (isEdEl(el)) return true;
 if (isFocusGuardSelf(el)) return true;
 var tokens = getClassTokens(el);
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (_itps(el, tag, tid)) return true;
 if (_ipos(el, tokens)) return true;
 if (_iepo(el, tid)) return true;
@@ -461,17 +455,27 @@ if (isChatProseSelf(el, tokens, tid)) return true;
 if (_iucs(el, tokens, tid)) return true;
 return _icdc(el, tokens, tid);
 }
+var SLASH_CMD_TOKEN_RE = /^(?:\/[A-Za-z][A-Za-z0-9_.:-]*|@[A-Za-z0-9_.-]+)$/;
+var SLASH_POPUP_SEL = '[role="listbox"], [role="menu"], [role="dialog"], [data-floating-ui-portal], [data-base-ui-portal], [data-radix-popper-content-wrapper], .popover, .context-view';
+function isSlashPopupRole(el) {
+if (!el || el.nodeType !== 1) return false;
+var r = getAttr(el, 'role');
+return r === 'listbox' || r === 'option';
+}
 function measureSafeBoundaryDepth(el) {
 if (!el) return { blocked: false, canDescendConv: false, state: 0, remDepth: _MSBD, inStep: false, inStepControl: false };
 var startEl = el.nodeType === 3 ? el.parentElement || el.parentNode : el;
 if (!startEl || startEl.nodeType !== 1) return { blocked: false, canDescendConv: false, state: 0, remDepth: _MSBD, inStep: false, inStepControl: false };
-var cur = startEl, sawInteractiveChrome = false, sawConvStream = false, blockedByConvStream = false, sawPanel = false, sawPopup = false, inStep = false, inStepControl = false, stepChecked = false, depth = 0;
+var cur = startEl, sawInteractiveChrome = false, sawConvStream = false, blockedByConvStream = false, sawPanel = false, sawPopup = false, sawSlashPopupRole = false, sawAutoscrollViewport = false, sawAgentInputBox = false, inStep = false, inStepControl = false, stepChecked = false, depth = 0;
 while (cur && depth < _MSBD) {
 if (cur.nodeType === 1) {
-var tid = getAttr(cur, 'data-testid');
+var tid = getTid(cur);
+if (tid === 'autoscroll-viewport') sawAutoscrollViewport = true;
+if (tid === 'agent-input-box') sawAgentInputBox = true;
 if (_idi(cur, tid)) return { blocked: true, canDescendConv: false, state: -1, remDepth: -1, inStep: inStep, inStepControl: inStepControl };
 if (isModelPanelPopupSelf(cur) && !sawPanel) sawPopup = true;
 if (_imss(cur, tid)) sawPanel = true;
+if (isSlashPopupRole(cur)) sawSlashPopupRole = true;
 var isCtl = _istc(cur), isStp = _istb(cur);
 if (isCtl) { sawInteractiveChrome = true; if (!inStep) inStepControl = true; }
 if (isStp) {
@@ -486,7 +490,7 @@ if (sn.nodeType === 1 && _ista(sn)) return { blocked: true, canDescendConv: fals
 }
 if (_ics(cur)) {
 sawConvStream = true;
-if (!sawInteractiveChrome) blockedByConvStream = true;
+if (!sawInteractiveChrome && !(sawSlashPopupRole && !sawAutoscrollViewport && sawAgentInputBox)) blockedByConvStream = true;
 }
 }
 cur = cur.parentElement || cur.parentNode;
@@ -520,824 +524,9 @@ return hasMatchingAncestor(el, function (cur) {
 return _ics(cur) || isChatProseSelf(cur);
 });
 }
-function matchesChromeControl(el, tags, roles, tids) {
-if (!el || el.nodeType !== 1) return false;
-var tid = getAttr(el, 'data-testid');
-if (tid === 'sidebar-split' || tid === 'aux-pane-split' || _iucs(el, null, tid)) return false;
-var tag = tagOf(el);
-if (tags[tag]) return true;
-var role = getAttr(el, 'role');
-if (role && roles[role]) return true;
-return Boolean(tid && tids[tid]);
-}
-var CHROME_TAGS = { NAV: 1, ASIDE: 1, HEADER: 1, BUTTON: 1 };
-var CHROME_ROLES = { tablist: 1, toolbar: 1, menubar: 1, menu: 1, tab: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1 };
-var LEAF_ROLES = { tab: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1 };
-var DELAYED_TAGS = { BUTTON: 1, NAV: 1, HEADER: 1 };
-var DELAYED_ROLES = { button: 1, menu: 1, menubar: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, tab: 1, tablist: 1, toolbar: 1 };
-var CHROME_TIDS = { 'permissions-selector-trigger': 1 };
-var LEAF_TIDS = { 'permissions-selector-trigger': 1, 'new-conversation-button': 1, 'settings-button': 1 };
-function isChromeControlElement(el) { return matchesChromeControl(el, CHROME_TAGS, CHROME_ROLES, CHROME_TIDS); }
-function isLeafChromeControl(el) { return matchesChromeControl(el, { BUTTON: 1 }, LEAF_ROLES, LEAF_TIDS); }
-function isExplicitDelayedChromeControl(el) { return matchesChromeControl(el, DELAYED_TAGS, DELAYED_ROLES, LEAF_TIDS); }
-function isInsideExplicitDelayedChrome(el) {
-var cur = el && el.nodeType === 3 ? el.parentElement || el.parentNode : el;
-var depth = 0;
-while (cur && depth < 128) {
-if (cur.nodeType === 1) {
-if (_idi(cur) || _ics(cur)) return false;
-if (isExplicitDelayedChromeControl(cur)) return true;
-}
-cur = cur.parentElement || cur.parentNode;
-depth++;
-}
-return false;
-}
-function safeReadLocalStorage(rootObj, key) {
-try {
-var ls = (rootObj && rootObj.localStorage) || (typeof localStorage !== 'undefined' ? localStorage : null);
-if (ls && isFn(ls.getItem)) {
-return ls.getItem(key);
-}
-} catch (e) {}
-return null;
-}
-function hasElementClassToken(el, token) {
-if (!el) return false;
-if (el.classList && isFn(el.classList.contains)) {
-try {
-if (el.classList.contains(token)) return true;
-} catch (e) {}
-}
-var tokens = getClassTokens(el);
-for (var i = 0; i < tokens.length; i++) {
-if (tokens[i] === token) return true;
-}
-return false;
-}
-function detectLayer1External(rootObj, doc) {
-if (rootObj) {
-for (var g = 0; g < EXTERNAL_GLOBAL_SIGNATURE_GROUPS.length; g++) {
-var grp = EXTERNAL_GLOBAL_SIGNATURE_GROUPS[g];
-for (var i = 0; i < grp.keys.length; i++) {
-var key = grp.keys[i];
-try {
-if (rootObj[key]) {
-return { hit: true, provider: grp.provider, detail: 'global:' + key };
-}
-} catch (e) {}
-}
-}
-}
-var hansLang = safeReadLocalStorage(rootObj, 'antigravityHansLang');
-if (hansLang !== null) {
-var normHans = String(hansLang).trim().toLowerCase();
-if (normHans && normHans !== 'en' && normHans !== 'en-us' && normHans !== 'off' && normHans !== 'false' && normHans !== '0') {
-return { hit: true, provider: 'yuexps/Antigravity-Hans', detail: 'storage:antigravityHansLang' };
-}
-}
-var lucasDict = safeReadLocalStorage(rootObj, 'antigravity_chinese_patch_dict');
-if (lucasDict !== null && String(lucasDict).trim() !== '') {
-return { hit: true, provider: 'LucasvonLiu', detail: 'storage:antigravity_chinese_patch_dict' };
-}
-if (doc) {
-var docEl = doc.documentElement;
-var body = doc.body;
-if (docEl && (hasElementClassToken(docEl, 'agy-theme-active') || hasElementClassToken(docEl, 'agy-theme-active-v2'))) {
-return { hit: true, provider: '3169657175', detail: 'class:agy-theme-active' };
-}
-if (isFn(doc.querySelector)) {
-var l1DomRules = [
-['[data-agy-hans-ui]', 'yuexps/Antigravity-Hans', 'dom:[data-agy-hans-ui]'],
-['#agy-theme-switcher, #antigravity-quota-widget', '3169657175', 'dom:#agy-theme-switcher|#antigravity-quota-widget'],
-['[data-model-selector-badge="true"]', 'Ace2025001', 'dom:[data-model-selector-badge="true"]'],
-['script[src*="ag_agent_hanhua.js"]', 'cshitian', 'script:ag_agent_hanhua.js'],
-];
-for (var lr = 0; lr < l1DomRules.length; lr++) {
-try { if (doc.querySelector(l1DomRules[lr][0])) return { hit: true, provider: l1DomRules[lr][1], detail: l1DomRules[lr][2] }; } catch (e) {}
-}
-}
-if (isFn(doc.querySelectorAll)) {
-try {
-var scripts = doc.querySelectorAll('script');
-if (scripts && scripts.length > 0) {
-for (var sIdx = 0; sIdx < scripts.length; sIdx++) {
-var sSrc = String(getAttr(scripts[sIdx], 'src') || scripts[sIdx].src || '');
-if (sSrc.indexOf('ag_agent_hanhua.js') !== -1) {
-return { hit: true, provider: 'cshitian', detail: 'script:ag_agent_hanhua.js' };
-}
-}
-}
-} catch (e) {}
-}
-for (var j = 0; j < KNOWN_EXTERNAL_ATTRS.length; j++) {
-var attr = KNOWN_EXTERNAL_ATTRS[j];
-if ((docEl && hasAttr(docEl, attr)) || (body && hasAttr(body, attr))) {
-return { hit: true, provider: 'generic-external', detail: 'attr:' + attr };
-}
-}
-if (docEl && !hasAttr(docEl, 'data-ag-prism-lang-owned')) {
-var htmlLang = String(getAttr(docEl, 'lang') || docEl.lang || '').trim();
-if (/^zh(?:$|[-_])/i.test(htmlLang)) {
-return { hit: true, provider: 'html-lang-zh', detail: 'html-lang:' + htmlLang };
-}
-}
-}
-return { hit: false, provider: null, detail: null };
-}
-function collectTextSkippingIgnored(el, outChunks, textSnapshots) {
-if (!el) return;
-if (el.nodeType === 3) {
-if (textSnapshots && textSnapshots.has(el)) {
-var snap = textSnapshots.get(el);
-if (snap && snap.expected === el.nodeValue) return;
-}
-var val = el.nodeValue || '';
-if (val) outChunks.push(val);
-return;
-}
-if (el.nodeType !== 1) return;
-if (_idi(el) || _imss(el) || _ics(el)) return;
-var child = el.firstChild;
-while (child) {
-collectTextSkippingIgnored(child, outChunks, textSnapshots);
-child = child.nextSibling;
-}
-}
-function detectLayer2ChromeZh(doc, options) {
-if (!doc) return { hit: false, sampled: 0, zhCount: 0, anchorHits: 0 };
-var rootEl = doc.body || doc.documentElement;
-if (!rootEl) return { hit: false, sampled: 0, zhCount: 0, anchorHits: 0 };
-var opts = options || {};
-var textSnapshots = opts.textSnapshots || null;
-var samples = [];
-var seenTexts = Object.create(null);
-var zhCount = 0;
-var anchorHits = 0;
-var visited = 0;
-var MAX_VISIT = 2200;
-var MAX_SAMPLES = 48;
-function recordSample(text) {
-var trimmed = String(text || '').replace(/\s+/g, ' ').trim();
-if (!trimmed || trimmed.length > 60) return;
-if (!ZH_CHAR_RE.test(trimmed) && !EN_ALPHA_RE.test(trimmed)) return;
-if (hasOwn.call(seenTexts, trimmed)) return;
-seenTexts[trimmed] = 1;
-samples.push(trimmed);
-if (ZH_CHAR_RE.test(trimmed)) {
-zhCount++;
-if (hasOwn.call(CHROME_ZH_ANCHORS, trimmed)) {
-anchorHits++;
-}
-}
-}
-function walk(node, insideChrome) {
-if (!node || samples.length >= MAX_SAMPLES || visited >= MAX_VISIT) return;
-visited++;
-if (node.nodeType === 3) {
-if (insideChrome) {
-if (textSnapshots && textSnapshots.has(node)) {
-var snap = textSnapshots.get(node);
-if (snap && snap.expected === node.nodeValue) return;
-}
-recordSample(node.nodeValue);
-}
-return;
-}
-if (node.nodeType !== 1) return;
-if (_idi(node) || _imss(node) || _ics(node)) return;
-if (isLeafChromeControl(node)) {
-var chunks = [];
-collectTextSkippingIgnored(node, chunks, textSnapshots);
-if (chunks.length > 0) {
-recordSample(chunks.join(' '));
-}
-return;
-}
-var nowInChrome = insideChrome || isChromeControlElement(node);
-var child = node.firstChild;
-while (child && samples.length < MAX_SAMPLES && visited < MAX_VISIT) {
-walk(child, nowInChrome);
-child = child.nextSibling;
-}
-}
-walk(rootEl, false);
-var ratio = samples.length > 0 ? zhCount / samples.length : 0;
-var hit = (zhCount >= 3 && ratio >= 0.25) || anchorHits >= 2;
-return {
-hit: hit,
-sampled: samples.length,
-zhCount: zhCount,
-anchorHits: anchorHits,
-ratio: ratio,
-};
-}
-function detectExternalLocalization(rootObj, doc, options) {
-if (options && options.locale === 'tr') return { detected: false, layer: 0, reason: null, provider: null, detail: null };
-var l1 = detectLayer1External(rootObj, doc);
-if (l1.hit) return { detected: true, layer: 1, reason: 'external-ui-zh', provider: l1.provider || 'generic-external', detail: l1.detail };
-var l2 = detectLayer2ChromeZh(doc, options);
-if (l2.hit) return { detected: true, layer: 2, reason: 'external-ui-zh', provider: 'generic-zh-dom', detail: l2 };
-return { detected: false, layer: 0, reason: null, provider: null, detail: l2 };
-}
-/**
-* Bounded 2-generation LRU cache backed exclusively by Object.create(null).
-* 100% immune to external monkey-patching of Map.prototype.has/get/set (e.g. renkeshui)
-* and Object.prototype keys (__proto__, constructor, toString).
-*/
-function _cnbc(maxSize) {
-var cap = maxSize > 4 ? maxSize : 2048, genCap = cap >> 1;
-var hot = Object.create(null), cold = Object.create(null), hotSize = 0, coldSize = 0;
-function rotate() { cold = hot; coldSize = hotSize; hot = Object.create(null); hotSize = 0; }
-return {
-has: function (key) { return key in hot || key in cold; },
-get: function (key) {
-if (key in hot) return hot[key];
-if (key in cold) {
-var val = cold[key]; delete cold[key]; coldSize--;
-if (hotSize >= genCap) rotate();
-hot[key] = val; hotSize++;
-return val;
-}
-return undefined;
-},
-set: function (key, val) {
-if (key in hot) { hot[key] = val; return; }
-if (key in cold) { delete cold[key]; coldSize--; }
-if ((hotSize >= genCap && hotSize + coldSize >= cap) || hotSize >= cap) rotate();
-hot[key] = val; hotSize++;
-},
-delete: function (key) {
-var removed = false;
-if (key in hot) { delete hot[key]; hotSize--; removed = true; }
-if (key in cold) { delete cold[key]; coldSize--; removed = true; }
-return removed;
-},
-clear: function () { hot = Object.create(null); cold = Object.create(null); hotSize = coldSize = 0; },
-get size() { return hotSize + coldSize; },
-};
-}
-function _rrq(src, pos) {
-if (pos >= src.length) return { kind: 'one', end: pos };
-var q = src.charAt(pos);
-if (q === '?' || q === '*') {
-return { kind: 'zero', end: pos + (src.charAt(pos + 1) === '?' ? 2 : 1) };
-}
-if (q === '+') {
-return { kind: 'plus', end: pos + (src.charAt(pos + 1) === '?' ? 2 : 1) };
-}
-if (q === '{') {
-var closeIdx = pos + 1;
-while (closeIdx < src.length && src.charAt(closeIdx) !== '}') closeIdx++;
-if (closeIdx < src.length) {
-var afterBrace = closeIdx + 1;
-if (src.charAt(afterBrace) === '?') afterBrace++;
-return { kind: 'brace', end: afterBrace };
-}
-return { kind: 'brace', end: pos + 1 };
-}
-return { kind: 'one', end: pos };
-}
-function _epim(src, flags) {
-if (flags && (flags.indexOf('i') !== -1 || flags.indexOf('m') !== -1)) {
-return { anchor1: '', anchor2: '', bucketType: 'general', startChars: null };
-}
-var depth = 0;
-var inClass = false;
-var hasTopAlt = false;
-for (var k = 0; k < src.length; k++) {
-var ch = src.charAt(k);
-if (ch === '\\') {
-k++;
-continue;
-}
-if (inClass) {
-if (ch === ']') inClass = false;
-continue;
-}
-if (ch === '[') {
-inClass = true;
-continue;
-}
-if (ch === '(') depth++;
-else if (ch === ')') {
-if (depth > 0) depth--;
-} else if (ch === '|' && depth === 0) {
-hasTopAlt = true;
-break;
-}
-}
-if (hasTopAlt) {
-return { anchor1: '', anchor2: '', bucketType: 'general', startChars: null };
-}
-var runs = [];
-var cur = '';
-function flushRun() {
-if (cur.length > 0) {
-if (cur.length >= 2 || !/^\s+$/.test(cur)) {
-runs.push(cur);
-}
-cur = '';
-}
-}
-function skipClosedDelim(src, start, closeCh) {
-var p = start;
-while (p < src.length && src.charAt(p) !== closeCh) p++;
-return _rrq(src, p < src.length ? p + 1 : p).end;
-}
-var i = 0;
-while (i < src.length) {
-var c = src.charAt(i);
-if (c === '\\') {
-if (i + 1 >= src.length) { flushRun(); break; }
-var nx = src.charAt(i + 1);
-if (nx === 'u') {
-flushRun();
-i = src.charAt(i + 2) === '{' ? skipClosedDelim(src, i + 3, '}') : _rrq(src, Math.min(src.length, i + 6)).end;
-continue;
-}
-if (nx === 'x' || nx === 'c') {
-flushRun();
-i = _rrq(src, Math.min(src.length, i + (nx === 'x' ? 4 : 3))).end;
-continue;
-}
-if ((nx === 'p' || nx === 'P') && src.charAt(i + 2) === '{') { flushRun(); i = skipClosedDelim(src, i + 3, '}'); continue; }
-if (nx === 'k' && src.charAt(i + 2) === '<') { flushRun(); i = skipClosedDelim(src, i + 3, '>'); continue; }
-if (/[a-zA-Z0-9]/.test(nx)) {
-flushRun();
-var escEnd = i + 2;
-if (/[0-9]/.test(nx)) { while (escEnd < src.length && /[0-9]/.test(src.charAt(escEnd))) escEnd++; }
-i = _rrq(src, escEnd).end;
-continue;
-}
-var qEsc = _rrq(src, i + 2);
-if (qEsc.kind === 'one') cur += nx;
-else if (qEsc.kind === 'plus') { cur += nx; flushRun(); }
-else flushRun();
-i = qEsc.end;
-continue;
-}
-if (c === '[') {
-flushRun();
-i++;
-while (i < src.length) {
-if (src.charAt(i) === '\\') {
-i += 2;
-continue;
-}
-if (src.charAt(i) === ']') {
-i++;
-break;
-}
-i++;
-}
-i = _rrq(src, i).end;
-continue;
-}
-if (c === '(') {
-flushRun();
-i++;
-var gDepth = 1;
-var gClass = false;
-while (i < src.length && gDepth > 0) {
-var gc = src.charAt(i);
-if (gc === '\\') {
-i += 2;
-continue;
-}
-if (gClass) {
-if (gc === ']') gClass = false;
-i++;
-continue;
-}
-if (gc === '[') {
-gClass = true;
-i++;
-continue;
-}
-if (gc === '(') gDepth++;
-else if (gc === ')') gDepth--;
-i++;
-}
-i = _rrq(src, i).end;
-continue;
-}
-if (c === '^' || c === '$' || c === '.' || c === '?' || c === '*' || c === '+' || c === ')' || c === ']') {
-flushRun();
-i++;
-continue;
-}
-if (c === '{') {
-flushRun();
-i = _rrq(src, i).end;
-continue;
-}
-var qLit = _rrq(src, i + 1);
-if (qLit.kind === 'one') {
-cur += c;
-} else if (qLit.kind === 'plus') {
-cur += c;
-flushRun();
-} else {
-flushRun();
-}
-i = qLit.end;
-}
-flushRun();
-var multiCharRuns = [];
-var singleCharRuns = [];
-for (var rIdx = 0; rIdx < runs.length; rIdx++) {
-var r = runs[rIdx];
-if (r.length >= 2 && !/^\s+$/.test(r)) multiCharRuns.push(r);
-else if (r.length === 1 && !/\s/.test(r)) singleCharRuns.push(r);
-}
-multiCharRuns.sort(function (a, b) {
-return b.length - a.length;
-});
-var anchor1 = '';
-var anchor2 = '';
-if (multiCharRuns.length > 0) {
-anchor1 = multiCharRuns[0];
-for (var mIdx = 1; mIdx < multiCharRuns.length; mIdx++) {
-if (anchor1.indexOf(multiCharRuns[mIdx]) === -1) {
-anchor2 = multiCharRuns[mIdx];
-break;
-}
-}
-} else if (singleCharRuns.length > 0) {
-anchor1 = singleCharRuns[0];
-}
-var bucketType = 'general';
-var startChars = null;
-if (src.charAt(0) === '^') {
-var mLit = /^\^([^\\^$.*+?()[\]{}|])(?![?*{])/.exec(src);
-var mEsc = !mLit ? /^\^\\([^a-zA-Z0-9])(?![?*{])/.exec(src) : null;
-if (mLit) {
-bucketType = 'chars';
-startChars = [mLit[1]];
-} else if (mEsc) {
-bucketType = 'chars';
-startChars = [mEsc[1]];
-} else if (/^\^(?:\\d(?![?*]|\\{0)|\(\\d(?:\+|\{[1-9]\d*(?:,\d*)?\})[^()\\|]*\)(?![?*{]))/.test(src)) {
-bucketType = 'digit';
-} else {
-var mPair = /^\^\[([A-Za-z])([A-Za-z])\](?![?*{])/.exec(src);
-if (mPair) {
-bucketType = 'chars';
-startChars = mPair[1] === mPair[2] ? [mPair[1]] : [mPair[1], mPair[2]];
-} else {
-var mAltGroup = /^\^\((?:\?:)?([^()[\]{}^$.*+?]+)\)(?![?*{])/.exec(src);
-if (mAltGroup && mAltGroup[1].indexOf('\\|') === -1) {
-var alts = mAltGroup[1].split('|');
-var charMap = Object.create(null);
-var charList = [];
-var allValid = alts.length > 0;
-for (var aIdx = 0; aIdx < alts.length; aIdx++) {
-var alt = alts[aIdx];
-if (!alt || !/^[A-Za-z0-9\u4e00-\u9fa5]/.test(alt)) {
-allValid = false;
-break;
-}
-var fc = alt.charAt(0);
-if (!charMap[fc]) {
-charMap[fc] = 1;
-charList.push(fc);
-}
-}
-if (allValid && charList.length > 0) {
-bucketType = 'chars';
-startChars = charList;
-}
-}
-}
-}
-}
-return {
-anchor1: anchor1,
-anchor2: anchor2,
-bucketType: bucketType,
-startChars: startChars,
-};
-}
-function _mspl(listA, listB, listC) {
-var combined = [];
-if (listA && listA.length) combined = combined.concat(listA);
-if (listB && listB.length) combined = combined.concat(listB);
-if (listC && listC.length) combined = combined.concat(listC);
-if (combined.length <= 1) return combined;
-combined.sort(function (a, b) {
-return a.order - b.order;
-});
-var dedup = [combined[0]];
-for (var i = 1; i < combined.length; i++) {
-if (combined[i].order !== combined[i - 1].order) {
-dedup.push(combined[i]);
-}
-}
-return dedup;
-}
-var _cdrm = null;
-function resolveDefaultReverseModule(winObj) {
-if (winObj && winObj.__agPrismHostI18nReversePatterns) {
-return winObj.__agPrismHostI18nReversePatterns;
-}
-if (root && root.__agPrismHostI18nReversePatterns) {
-return root.__agPrismHostI18nReversePatterns;
-}
-if (_cdrm) return _cdrm;
-if (isFn(require)) {
-try {
-_cdrm = require('./reverse-patterns.js');
-return _cdrm;
-} catch (e) {}
-}
-return null;
-}
-function rankReverseCaseStyle(s) {
-if (/^[A-Z][a-z]/.test(s) && s !== s.toUpperCase()) return 0;
-if (s !== s.toLowerCase() && s !== s.toUpperCase()) return 1;
-if (s === s.toLowerCase()) return 2;
-return 3;
-}
-function scoreReverseEnCandidate(s) {
-var score = s.length * 10 + rankReverseCaseStyle(s);
-if (/\s+[.,!?;:]$/.test(s)) score += 500;
-return score;
-}
-function mapZhTrailingPuncToEn(punc) {
-var out = '';
-for (var i = 0; i < punc.length; i++) {
-var ch = punc.charAt(i);
-if (ch === '：') out += ':';
-else if (ch === '。') out += '.';
-else if (ch === '？') out += '?';
-else if (ch === '！') out += '!';
-else if (ch === '…') out += '...';
-else out += ch;
-}
-return out;
-}
-function splitOuterWhitespace(str) {
-var len = str.length;
-var start = 0;
-while (start < len && /\s/.test(str.charAt(start))) start++;
-var end = len;
-while (end > start && /\s/.test(str.charAt(end - 1))) end--;
-return {
-leading: str.slice(0, start),
-core: str.slice(start, end),
-trailing: str.slice(end),
-};
-}
-function createHostI18nEngine(dictData, engineOptions) {
-var engOpts = engineOptions || {};
-var direction = engOpts.direction === 'reverse' ? 'reverse' : 'forward';
-var data = dictData || {};
-var exactDict = data.exact || {};
-var revModule = null;
-var revExactOverrides = null;
-var rawPatterns = null;
-var crossNodeRules = [];
-if (direction === 'reverse') {
-var customRev = engOpts.reversePatterns;
-var fallbackRev = resolveDefaultReverseModule(engOpts.root || null);
-if (Array.isArray(customRev)) {
-rawPatterns = customRev.slice();
-revExactOverrides =
-engOpts.reverseExactOverrides || (fallbackRev && fallbackRev.REVERSE_EXACT_OVERRIDES) || null;
-crossNodeRules =
-engOpts.reverseCrossNodeRules || (fallbackRev && fallbackRev.REVERSE_CROSS_NODE_RULES) || [];
-} else {
-revModule = customRev && typeof customRev === 'object' ? customRev : fallbackRev;
-rawPatterns =
-(revModule && (revModule.REVERSE_PATTERNS || revModule.patterns))
-? (revModule.REVERSE_PATTERNS || revModule.patterns).slice()
-: [];
-revExactOverrides =
-engOpts.reverseExactOverrides ||
-(revModule && (revModule.REVERSE_EXACT_OVERRIDES || revModule.exactOverrides)) ||
-null;
-crossNodeRules =
-engOpts.reverseCrossNodeRules ||
-(revModule && (revModule.REVERSE_CROSS_NODE_RULES || revModule.crossNodeRules)) ||
-[];
-}
-} else {
-rawPatterns = (data.patterns || []).concat(data.rules || []);
-}
-var patterns = [];
-var charBuckets = Object.create(null);
-var digitBucket = [];
-var generalBucket = [];
-var mergedByFirstChar = Object.create(null);
-for (var i = 0; i < rawPatterns.length; i++) {
-var p = rawPatterns[i];
-if (!p || typeof p.regex !== 'string' || typeof p.replacement !== 'string') continue;
-try {
-var compiledRe = new RegExp(p.regex);
-var meta = _epim(p.regex, compiledRe.flags || '');
-var entry = {
-regex: compiledRe,
-replacement: p.replacement,
-order: patterns.length,
-anchor1: meta.anchor1,
-anchor2: meta.anchor2,
-};
-patterns.push(entry);
-if (meta.bucketType === 'chars' && meta.startChars) {
-for (var sc = 0; sc < meta.startChars.length; sc++) {
-var chKey = meta.startChars[sc];
-if (!charBuckets[chKey]) charBuckets[chKey] = [];
-charBuckets[chKey].push(entry);
-}
-} else if (meta.bucketType === 'digit') {
-digitBucket.push(entry);
-} else {
-generalBucket.push(entry);
-}
-} catch (e) {}
-}
-function getCandidatesForText(text) {
-if (!text) return generalBucket;
-var ch0 = text.charAt(0);
-var cachedList = mergedByFirstChar[ch0];
-if (cachedList !== undefined) return cachedList;
-var cBucket = charBuckets[ch0] || null;
-var dBucket = ch0 >= '0' && ch0 <= '9' ? digitBucket : null;
-var merged = !cBucket && !dBucket ? generalBucket : _mspl(cBucket, dBucket, generalBucket);
-mergedByFirstChar[ch0] = merged;
-return merged;
-}
-function matchesPatternAnchors(text, pat) {
-if (pat.anchor1 && text.indexOf(pat.anchor1) === -1) return false;
-if (pat.anchor2 && text.indexOf(pat.anchor2) === -1) return false;
-return true;
-}
-function normalizeWhitespace(str) {
-return str.replace(/\s+/g, ' ').trim();
-}
-var exactLookup = Object.create(null);
-var translatedValues = Object.create(null);
-var reverseScores = direction === 'reverse' ? Object.create(null) : null;
-if (direction === 'reverse') {
-for (var enKey in exactDict) {
-if (!hasOwn.call(exactDict, enKey)) continue;
-var zhVal = exactDict[enKey];
-if (typeof enKey !== 'string' || typeof zhVal !== 'string') continue;
-var normZh = normalizeWhitespace(zhVal), normEn = normalizeWhitespace(enKey);
-if (!normZh || !normEn || !ZH_CHAR_RE.test(normZh)) continue;
-var candScore = scoreReverseEnCandidate(normEn);
-if (!(normZh in exactLookup) || candScore < reverseScores[normZh]) { exactLookup[normZh] = normEn; reverseScores[normZh] = candScore; }
-}
-reverseScores = null;
-if (revExactOverrides && typeof revExactOverrides === 'object') {
-for (var ovZh in revExactOverrides) {
-if (typeof ovZh === 'string' && typeof revExactOverrides[ovZh] === 'string') {
-var cleanZh = normalizeWhitespace(ovZh);
-if (cleanZh) exactLookup[cleanZh] = revExactOverrides[ovZh];
-}
-}
-}
-} else {
-for (var k in exactDict) if (hasOwn.call(exactDict, k)) { exactLookup[k] = exactDict[k]; translatedValues[exactDict[k]] = true; }
-}
-dictData = engineOptions = engOpts = data = exactDict = rawPatterns = revModule = revExactOverrides = null;
-var MAX_UNIT_CACHE_SIZE = 2048, unitCache = _cnbc(MAX_UNIT_CACHE_SIZE);
-function cacheAndReturn(key, value) { unitCache.set(key, value); return value; }
-function applyPatterns(text) {
-if (!text || patterns.length === 0) return null;
-var cands = getCandidatesForText(text);
-for (var ci = 0; ci < cands.length; ci++) {
-var pat = cands[ci];
-if (!matchesPatternAnchors(text, pat)) continue;
-pat.regex.lastIndex = 0;
-if (pat.regex.test(text)) {
-pat.regex.lastIndex = 0;
-var result = text.replace(pat.regex, pat.replacement);
-if (!result) return result;
-var cands2 = getCandidatesForText(result), c2Idx = 0;
-while (c2Idx < cands2.length) {
-var pat2 = cands2[c2Idx];
-if (!matchesPatternAnchors(result, pat2)) { c2Idx++; continue; }
-pat2.regex.lastIndex = 0;
-if (pat2.regex.test(result)) {
-pat2.regex.lastIndex = 0;
-var prevCh0 = result.charAt(0), matchedOrder = pat2.order;
-result = result.replace(pat2.regex, pat2.replacement);
-if (!result) break;
-if (result.charAt(0) !== prevCh0) {
-cands2 = getCandidatesForText(result); c2Idx = 0;
-while (c2Idx < cands2.length && cands2[c2Idx].order <= matchedOrder) c2Idx++;
-continue;
-}
-}
-c2Idx++;
-}
-return result;
-}
-}
-return null;
-}
-if (direction === 'reverse') {
-function lookupReverseExactOrVariant(norm) {
-if (norm in exactLookup) return exactLookup[norm];
-if (':：….。？?!！'.indexOf(norm.charAt(norm.length - 1)) !== -1) {
-var pm = norm.match(/^(.+?)([:：…\.。？\?!！]+)$/);
-if (pm) {
-var base = pm[1].trim(), punc = pm[2];
-if (base in exactLookup) {
-var baseEn = exactLookup[base], mp = mapZhTrailingPuncToEn(punc), be = baseEn.charAt(baseEn.length - 1);
-return mp === '.' && (be === '.' || be === '!' || be === '?') ? baseEn : baseEn + mp;
-}
-if (punc === '…' && base + '...' in exactLookup) return exactLookup[base + '...'];
-if (punc === '...' && base + '…' in exactLookup) return exactLookup[base + '…'];
-}
-}
-if (norm.indexOf('+') !== -1) {
-var hm = norm.match(/(\((?:Ctrl|Cmd|Alt|Shift)\+[^\s\)]+\)|\b(?:Ctrl|Cmd|Alt|Shift)\+[\w;:,\\/+\-]+)$/i);
-if (hm && hm.index > 0) { var cb = norm.slice(0, hm.index).trim(); if (cb && cb in exactLookup) return exactLookup[cb] + ' ' + hm[1].trim(); }
-}
-return null;
-}
-function translateReverseUnit(rawUnit) {
-if (!rawUnit || typeof rawUnit !== 'string' || rawUnit.length > 512 || !ZH_CHAR_RE.test(rawUnit)) return null;
-var norm = normalizeWhitespace(rawUnit);
-if (!norm || !ZH_CHAR_RE.test(norm)) return null;
-if (unitCache.has(norm)) return unitCache.get(norm);
-var ex = lookupReverseExactOrVariant(norm);
-if (ex !== null && ex !== norm) return cacheAndReturn(norm, ex);
-var ph = applyPatterns(norm);
-if (ph !== null && ph !== norm) return cacheAndReturn(norm, ph);
-if (norm.indexOf('。') !== -1 || norm.indexOf('！') !== -1 || norm.indexOf('？') !== -1) {
-var zp = norm.split(/([。！？]\s*)/);
-if (zp.length >= 3) {
-var anyR = false, allR = true, out = [];
-for (var z = 0; z < zp.length; z++) {
-var seg = zp[z], ts = seg.trim();
-if (!ts) continue;
-if (/^[。！？\s]+$/.test(seg)) { out.push(mapZhTrailingPuncToEn(ts) + ' '); continue; }
-var sr = lookupReverseExactOrVariant(ts) || applyPatterns(ts);
-if (sr && sr !== ts) { anyR = true; out.push(sr.replace(/[.!?]+$/, '')); } else { allR = false; break; }
-}
-if (anyR && allR) return cacheAndReturn(norm, out.join('').trim());
-}
-}
-return cacheAndReturn(norm, null);
-}
-function translateReverseText(rawStr) {
-if (!rawStr || typeof rawStr !== 'string' || rawStr.length > 512 || !ZH_CHAR_RE.test(rawStr)) return null;
-var parts = splitOuterWhitespace(rawStr);
-if (!parts.core) return null;
-var cr = translateReverseUnit(parts.core);
-return cr === null || cr === parts.core ? null : parts.leading + cr + parts.trailing;
-}
-return { direction: 'reverse', translate: translateReverseText, translateText: translateReverseText, translateUnit: translateReverseUnit, exactDict: exactLookup, reverseExact: exactLookup, patterns: patterns, crossNodeRules: crossNodeRules, patternIndex: { charBuckets: charBuckets, digitBucket: digitBucket, generalBucket: generalBucket, getCandidatesForText: getCandidatesForText }, translatedValues: translatedValues, cache: unitCache, unitCache: unitCache, maxCacheSize: MAX_UNIT_CACHE_SIZE, normalizeWhitespace: normalizeWhitespace };
-}
-function translateSingleUnit(rawStr) {
-if (!rawStr || typeof rawStr !== 'string' || rawStr.length > 512) return null;
-var normalized = normalizeWhitespace(rawStr);
-if (!normalized) return null;
-if (unitCache.has(normalized)) return unitCache.get(normalized);
-if (normalized in exactLookup) return cacheAndReturn(normalized, exactLookup[normalized]);
-if (!EN_ALPHA_RE.test(normalized) || translatedValues[normalized] || (ZH_CHAR_RE.test(normalized) && !/[a-zA-Z]{2,}/.test(normalized))) return cacheAndReturn(normalized, null);
-var patRes = applyPatterns(normalized);
-if (patRes !== null) return cacheAndReturn(normalized, patRes);
-if (':：….？?!！'.indexOf(normalized.charAt(normalized.length - 1)) !== -1) {
-var pm = normalized.match(/^([\w\s\-\/]+)([:：…\.？\?!！]+)$/);
-if (pm && pm[1].trim() in exactLookup) return cacheAndReturn(normalized, exactLookup[pm[1].trim()] + (pm[2] === ':' ? '：' : pm[2]));
-}
-if (normalized.indexOf('+') !== -1) {
-var hm = normalized.match(/(\((?:Ctrl|Cmd|Alt|Shift)\+[^\s\)]+\)|\b(?:Ctrl|Cmd|Alt|Shift)\+[\w;:,\\/+\-]+)$/i);
-if (hm && hm.index > 0) {
-var cb = normalized.slice(0, hm.index).trim();
-if (cb && /^[\w\s\-\/]+$/.test(cb) && cb in exactLookup) return cacheAndReturn(normalized, exactLookup[cb] + ' ' + hm[1].trim());
-}
-}
-if (normalized.indexOf('. ') !== -1 || normalized.indexOf('! ') !== -1 || normalized.indexOf('? ') !== -1 || normalized.indexOf('。') !== -1) {
-var ss = normalized.split(/([.!?]\s+|[。！？]\s*)/), anyT = false, allT = true, tps = [];
-for (var sIdx = 0; sIdx < ss.length; sIdx++) {
-var part = ss[sIdx], tp = part.trim();
-if (!tp || /^[.!?。！？\s]+$/.test(part)) { tps.push(part.replace(/\.\s*/g, '。 ')); continue; }
-var tr = (tp in exactLookup ? exactLookup[tp] : null) || (tp + '.' in exactLookup ? exactLookup[tp + '.'] : null) || applyPatterns(tp);
-if (!tr && ':：….？?!！'.indexOf(tp.charAt(tp.length - 1)) !== -1) {
-var pMatch = tp.match(/^([\w\s\-\/]+)([:：…\.？\?!！]+)$/);
-if (pMatch && pMatch[1].trim() in exactLookup) tr = exactLookup[pMatch[1].trim()] + (pMatch[2] === ':' ? '：' : pMatch[2]);
-}
-if (tr) { anyT = true; tps.push(tr); } else { allT = false; break; }
-}
-if (anyT && allT) return cacheAndReturn(normalized, tps.join('').replace(/([。！？])[。！？.]*\s*/g, '$1 ').trim());
-}
-return cacheAndReturn(normalized, null);
-}
-function translateForwardText(rawStr) {
-if (!rawStr || typeof rawStr !== 'string' || rawStr.length > 512) return null;
-var parts = splitOuterWhitespace(rawStr);
-if (!parts.core) return null;
-var cr = translateSingleUnit(parts.core);
-return cr === null || cr === parts.core ? null : parts.leading + cr + parts.trailing;
-}
-return { direction: 'forward', translate: translateSingleUnit, translateText: translateForwardText, translateUnit: translateSingleUnit, exactDict: exactLookup, patterns: patterns, crossNodeRules: crossNodeRules, patternIndex: { charBuckets: charBuckets, digitBucket: digitBucket, generalBucket: generalBucket, getCandidatesForText: getCandidatesForText }, translatedValues: translatedValues, cache: unitCache, unitCache: unitCache, maxCacheSize: MAX_UNIT_CACHE_SIZE, normalizeWhitespace: normalizeWhitespace };
-}
+var _detMod = (root && root.__agPrismHostI18nDetect) || (typeof globalThis !== 'undefined' && globalThis.__agPrismHostI18nDetect) || (typeof module === 'object' && typeof require === 'function' ? require('./host-i18n-detect.js') : null);
+var _detRes = _detMod.createHostI18nDetect(EN_ALPHA_RE, ZH_CHAR_RE, hasOwn, isFn, toLookupMap, getAttr, hasAttr, getTid, getClassTokens, tagOf, _idi, _imss, _ics, _iucs);
+var isInsideExplicitDelayedChrome = _detRes[0], safeReadLocalStorage = _detRes[1], detectLayer1External = _detRes[2], detectLayer2ChromeZh = _detRes[3], detectExternalLocalization = _detRes[4];
 function isPortalAttr(el) {
 return hasAttr(el, 'data-floating-ui-portal') || hasAttr(el, 'data-base-ui-portal');
 }
@@ -1354,7 +543,7 @@ function isWorkbenchOrRoot(el, doc) {
 if (!el || el.nodeType !== 1) return true;
 if (doc && (el === doc.body || el === doc.documentElement)) return true;
 if (el.id === 'workbench' || el.id === 'root' || el.id === 'app') return true;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (tid === 'sidebar-split' || tid === 'aux-pane-split') return true;
 var cls = typeof el.className === 'string' ? el.className : '';
 return Boolean(cls && cls.indexOf('monaco-workbench') !== -1);
@@ -1398,40 +587,21 @@ return hasMatchingAncestor(el, function (cur) {
 return getAttr(cur, 'role') === 'dialog';
 }, 48);
 }
+var SMALL_HOVER_ROLES = toLookupMap('button|menuitem|menuitemcheckbox|menuitemradio|option|tab|switch|checkbox|combobox|tooltip');
 function isSmallHoverControlSelf(el) {
 if (!el || el.nodeType !== 1) return false;
 var tag = tagOf(el);
 if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
 var role = getAttr(el, 'role');
-if (
-role === 'button' ||
-role === 'menuitem' ||
-role === 'menuitemcheckbox' ||
-role === 'menuitemradio' ||
-role === 'option' ||
-role === 'tab' ||
-role === 'switch' ||
-role === 'checkbox' ||
-role === 'combobox' ||
-role === 'tooltip'
-) {
-return true;
-}
-if (
-getChildElementCount(el) <= 4 &&
-(hasAttr(el, 'title') || hasAttr(el, 'aria-label') || hasAttr(el, 'data-tooltip'))
-) {
-return true;
-}
+if (role && SMALL_HOVER_ROLES[role]) return true;
+if (getChildElementCount(el) <= 4 && (hasAttr(el, 'title') || hasAttr(el, 'aria-label') || hasAttr(el, 'data-tooltip'))) return true;
 return false;
 }
 function isSmallHoverControl(el) {
 if (!el || el.nodeType !== 1) return false;
 if (isSmallHoverControlSelf(el)) return true;
 var p = el.parentElement;
-if (p && p.nodeType === 1 && getAttr(p, 'role') !== 'dialog' && isSmallHoverControlSelf(p)) {
-return true;
-}
+if (p && p.nodeType === 1 && getAttr(p, 'role') !== 'dialog' && isSmallHoverControlSelf(p)) return true;
 return false;
 }
 function mountHostI18n(options) {
@@ -1440,7 +610,7 @@ var win = opts.root || (typeof window !== 'undefined' ? window : typeof globalTh
 var doc = opts.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
 try { if (win && win.__agPrismHostI18n && isFn(win.__agPrismHostI18n.destroy)) win.__agPrismHostI18n.destroy(); } catch (e) {}
 var mode = opts.mode === 'on' || opts.mode === 'off' ? opts.mode : 'auto';
-var locale = opts.locale === 'tr' ? 'tr' : 'zh-CN';
+var locale = opts.locale === 'tr' || opts.locale === 'vi' || opts.locale === 'pt-BR' || opts.locale === 'zh-TW' ? opts.locale : 'zh-CN';
 var initialHtmlLang = doc && doc.documentElement ? getAttr(doc.documentElement, 'lang') : null;
 var nowFn = isFn(opts.nowFn) ? opts.nowFn : function () { return Date.now(); };
 var perfNowFn = isFn(opts.perfNowFn) ? opts.perfNowFn : isFn(opts.nowFn) ? nowFn : (typeof performance !== 'undefined' && isFn(performance.now) ? function () { return performance.now(); } : nowFn);
@@ -1453,9 +623,7 @@ var cancelRafFn = isFn(opts.cancelRafFn) ? opts.cancelRafFn : (win && isFn(win.c
 var customMutationObserver = opts.MutationObserver || null, inputDict = opts.dict || { exact: {}, patterns: [] };
 var customReversePatterns = opts.reversePatterns || null, customReverseOverrides = opts.reverseExactOverrides || null, customReverseCrossRules = opts.reverseCrossNodeRules || null;
 var seedExact = Object.create(null);
-if (inputDict.exact && typeof inputDict.exact === 'object') {
-for (var sk in inputDict.exact) if (hasOwn.call(inputDict.exact, sk)) seedExact[sk] = inputDict.exact[sk];
-}
+if (inputDict.exact && typeof inputDict.exact === 'object') for (var sk in inputDict.exact) if (hasOwn.call(inputDict.exact, sk)) seedExact[sk] = inputDict.exact[sk];
 var internalDictSeed = { exact: seedExact, patterns: Array.isArray(inputDict.patterns) ? inputDict.patterns.slice() : [], rules: Array.isArray(inputDict.rules) ? inputDict.rules.slice() : [] };
 inputDict = options = opts = null;
 var forwardEngine = null, reverseEngine = null, activeEngine = null, translateSingleUnit = null, translatedValues = Object.create(null), _acnr = [];
@@ -1464,22 +632,23 @@ if (targetMode === 'off') {
 if (!reverseEngine) reverseEngine = createHostI18nEngine(internalDictSeed, { direction: 'reverse', reversePatterns: customReversePatterns, reverseExactOverrides: customReverseOverrides, reverseCrossNodeRules: customReverseCrossRules, root: win });
 activeEngine = reverseEngine; translateSingleUnit = reverseEngine.translateUnit; translatedValues = Object.create(null); _acnr = reverseEngine.crossNodeRules || [];
 } else {
-if (!forwardEngine) forwardEngine = createHostI18nEngine(internalDictSeed, { direction: 'forward', root: win });
+if (!forwardEngine) forwardEngine = createHostI18nEngine(internalDictSeed, { direction: 'forward', locale: locale, root: win });
 activeEngine = forwardEngine; translateSingleUnit = forwardEngine.translateUnit || forwardEngine.translate; translatedValues = forwardEngine.translatedValues || Object.create(null); _acnr = [];
 }
 }
 var state = { active: false, mode: mode, locale: locale, status: 'off', reason: null, detectedProvider: null, yielded: false, destroyed: false };
-var TIER2_SKIP_ATTRS = [['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1']];
+var TIER2_SKIP_ATTRS = [['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1'], ['data-agi18n-ignore', 'true']];
 var textSnapshots = new WeakMap(), textUntranslatedCache = new WeakMap(), attrSnapshots = new WeakMap(), _auc = new WeakMap();
 var _ecs = new WeakMap(), attrConflictStates = new WeakMap(), _t2ss = new WeakMap(), _opre = new WeakMap();
+if (win && _t2OwnIg) try { win.__agPrismT2OwnIg = _t2OwnIg; } catch (e) {}
 var exemptElements=new WeakSet(),exemptNodes=new WeakSet(),processedAlerts=new WeakSet(),_xa=new WeakMap();
 var _mTx = _cwnt(), _mAt = _cwnt(), _t2M = _cwnt(), _blkT = _cwnt(), _ancE = _cwnt();
 var tier1State = null, offRetryTimers = new Set(), inOffRetryPass = false;
 var observer = null, observing = false, dirtyObserver = null, _dpa = false, winBlurObserver = null;
 var _pffs = false, _psrs = false, _pcvr = false;
 var _pns = [], _pnSet = new Set(), _phcn = [];
-var rafId = null, hoverScanTimer = null, hoverRafId = null, hoverCardTimer = null, focusWakeTimer = null, layer2bTimers = [];
-var domReadyHandler = null, hoverHandler = null, visibilityHandler = null, blurHandler = null, focusHandler = null, cvRevealHandler = null;
+var rafId = null, hoverScanTimer = null, hoverRafId = null, hoverCardTimer = null, focusWakeTimer = null, slashPopupScanTimer = null, slashPopupOpenHint = false, layer2bTimers = [];
+var domReadyHandler = null, hoverHandler = null, visibilityHandler = null, blurHandler = null, focusHandler = null, cvRevealHandler = null, inputPopupHandler = null;
 var observedCvEls = new WeakSet(), cvUnsubs = [];
 var bootAt = nowFn(), _den = new Set(), _gcr = [], lastHoverTime = 0;
 var domMutSeq = 0, lastFloatSeq = -1, lastFloatLen = -1, lastFloatTail = [null, null, null, null], lHE = null, lHEAt = 0, hPT = null, hPB = null;
@@ -1569,6 +738,7 @@ for (var j = 0; j < TIER2_SKIP_ATTRS.length; j++) {
 var name = TIER2_SKIP_ATTRS[j][0], targetVal = TIER2_SKIP_ATTRS[j][1];
 if (getAttr(el, name) !== targetVal) { try { el.setAttribute(name, targetVal); } catch (e) {} }
 }
+if (_t2OwnIg && snap['data-agi18n-ignore'] === null) _t2OwnIg.add(el);
 _t2M.add(el);
 }
 function rollbackTier2Element(el) {
@@ -1583,6 +753,7 @@ else if (isFn(el.setAttribute)) el.setAttribute(name, prevVal);
 }
 } catch (e) {}
 }
+if (_t2OwnIg) _t2OwnIg.delete(el);
 _t2ss.delete(el);
 }
 function countTranslatedUnits() {
@@ -1616,7 +787,7 @@ if (hasElementChild(root) && !STREAM_PROSE_TAGS[tagOf(root)] && isFn(root.queryS
 }
 function getHostDomBus() { return (!customMutationObserver && win && (win.__agDomBus || win.__agPrismDomBus)) || null; }
 function _dObs(hard) { if (observer && (observing || hard)) { try { observer.disconnect(hard); } catch (e) {} observing = false; } if (hard) { _clrScChar(); lastFastPassAt = 0; lastFastPassCount = 0; sBC = new WeakMap(); } }
-function _rObs() { if (!state.destroyed && state.active && observer && !observing && doc && doc.documentElement) { try { observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'placeholder', 'aria-label', 'data-tooltip', 'aria-description'] }); observing = true; } catch (e) {} } }
+function _rObs() { if (!state.destroyed && state.active && observer && !observing && doc && doc.documentElement) { try { observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: FAST_ATTRS }); observing = true; } catch (e) {} } }
 function _dDrt() { if (dirtyObserver && _dpa) { try { dirtyObserver.disconnect(); } catch (e) {} } _dpa = false; }
 function _aDrt() {
 if (state.destroyed || !state.active || _dpa || !doc || !doc.documentElement) return;
@@ -1624,7 +795,7 @@ var MOClass = customMutationObserver || (win && win.MutationObserver) || (typeof
 if (!MOClass) { _mwp = _hd = true; return; }
 try {
 if (!dirtyObserver) dirtyObserver = new MOClass(function () { _mwp = _hd = true; _dDrt(); });
-dirtyObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'placeholder', 'aria-label', 'data-tooltip', 'aria-description'] });
+dirtyObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: FAST_ATTRS });
 _dpa = true;
 } catch (e) { _dpa = false; _mwp = _hd = true; }
 }
@@ -1641,6 +812,8 @@ if (hoverRafId !== null) { try { cancelRafFn(hoverRafId); } catch (e) {} hoverRa
 hPT = hPB = null;
 if (hoverScanTimer !== null) { try { clearTimeoutFn(hoverScanTimer); } catch (e) {} hoverScanTimer = null; }
 if (hoverCardTimer !== null) { try { clearTimeoutFn(hoverCardTimer); } catch (e) {} hoverCardTimer = null; }
+if (slashPopupScanTimer !== null) { try { clearTimeoutFn(slashPopupScanTimer); } catch (e) {} slashPopupScanTimer = null; }
+slashPopupOpenHint = false;
 _phcn.length = 0;
 if (focusWakeTimer !== null) { try { clearTimeoutFn(focusWakeTimer); } catch (e) {} focusWakeTimer = null; }
 }
@@ -1657,6 +830,10 @@ doc.removeEventListener('click', hoverHandler, { capture: true });
 }
 if (visibilityHandler) doc.removeEventListener('visibilitychange', visibilityHandler);
 if (cvRevealHandler) doc.removeEventListener('contentvisibilityautostatechange', cvRevealHandler, { capture: true });
+if (inputPopupHandler) {
+doc.removeEventListener('input', inputPopupHandler, { capture: true });
+doc.removeEventListener('keydown', inputPopupHandler, { capture: true });
+}
 }
 while (cvUnsubs.length > 0) { try { cvUnsubs.pop()(); } catch (e) {} }
 observedCvEls = new WeakSet();
@@ -1664,7 +841,7 @@ if (win && isFn(win.removeEventListener)) {
 if (blurHandler) win.removeEventListener('blur', blurHandler);
 if (focusHandler) win.removeEventListener('focus', focusHandler);
 }
-domReadyHandler = hoverHandler = visibilityHandler = blurHandler = focusHandler = cvRevealHandler = null;
+domReadyHandler = hoverHandler = visibilityHandler = blurHandler = focusHandler = cvRevealHandler = inputPopupHandler = null;
 }
 function _rbas() {
 _dObs(true);
@@ -1760,7 +937,7 @@ function exemptDirectTextChildren(el) {
 for (var ch = el.firstChild; ch; ch = ch.nextSibling) if (ch.nodeType === 3) { exemptNodes.add(ch); _mTx.delete(ch); textSnapshots.delete(ch); }
 }
 function isExternalConflictText(currentText, expectedText, el) {
-if (locale === 'tr' || !currentText || !ZH_CHAR_RE.test(currentText) || currentText === expectedText) return false;
+if ((locale !== 'zh-CN' && locale !== 'zh-TW') || !currentText || !ZH_CHAR_RE.test(currentText) || currentText === expectedText) return false;
 if (state.mode !== 'off') return true;
 if (!activeEngine) return false;
 var tr = isFn(activeEngine.translateText) ? activeEngine.translateText(currentText) : translateSingleUnit(currentText);
@@ -2028,7 +1205,7 @@ snap = null;
 }
 if (!snap && textUntranslatedCache.get(node) === original) return;
 var trimmed = original.trim();
-if (!trimmed) { textUntranslatedCache.set(node, original); return; }
+if (!trimmed || (state.mode !== 'off' && SLASH_CMD_TOKEN_RE.test(trimmed))) { textUntranslatedCache.set(node, original); return; }
 var isScopedChrome = Boolean(nodeCtx && nodeCtx.state === 3);
 if (isScopedChrome && !isSafeModelPanelChromeText(trimmed)) { textUntranslatedCache.set(node, original); return; }
 var mpr = isScopedChrome ? getModelPanelRules() : null;
@@ -2045,7 +1222,7 @@ _wrTx(node, original, revEdges.leading + restored + revEdges.trailing);
 return;
 }
 if (nodeCtx && nodeCtx.inStep && !nodeCtx.inStepControl && !isStepPlainTextAllowed(trimmed)) { textUntranslatedCache.set(node, original); return; }
-if (trimmed === '.' && node.previousSibling && ZH_CHAR_RE.test(node.previousSibling.textContent || '')) { _wrTx(node, original, original.replace('.', '。')); return; }
+if ((locale === 'zh-CN' || locale === 'zh-TW') && trimmed === '.' && node.previousSibling && ZH_CHAR_RE.test(node.previousSibling.textContent || '')) { _wrTx(node, original, original.replace('.', '。')); return; }
 var translated = mpr && mpr.resolveUnit ? mpr.resolveUnit(trimmed, true, false, activeEngine, translateSingleUnit) : translateSingleUnit(trimmed);
 if (translated !== null && translated !== trimmed) {
 var edges = sliceEdgeWhitespace(original);
@@ -2128,7 +1305,7 @@ for (var rIdx = 0; rIdx < _acnr.length; rIdx++) {
 var rule = _acnr[rIdx];
 if (!rule) continue;
 if (rule.kind === 'testid-span-prefix') {
-if (getAttr(el, 'data-testid') === rule.testid && isFn(el.querySelector)) {
+if (getTid(el) === rule.testid && isFn(el.querySelector)) {
 var alertSpan = el.querySelector('span');
 if (alertSpan && !processedAlerts.has(alertSpan)) {
 for (var aCh = alertSpan.firstChild; aCh; aCh = aCh.nextSibling) {
@@ -2153,7 +1330,7 @@ _wrTx(revSw.tail, revSw.tail.nodeValue, rule.tailReplacement);
 }
 }
 }
-function isAgentInputBoxSelf(el) { return Boolean(el && el.nodeType === 1 && getAttr(el, 'data-testid') === 'agent-input-box'); }
+function isAgentInputBoxSelf(el) { return Boolean(el && el.nodeType === 1 && getTid(el) === 'agent-input-box'); }
 // 仅穿透翻译安全输入框的 placeholder（严守 value 保护与祖先 Prism/外部插件/data-uri 边界豁免）
 function _mtia(node, parentCtx) {
 if (!node || node.nodeType !== 1 || node.isConnected === false) return false;
@@ -2217,12 +1394,12 @@ if (state.mode === 'off') {
 _trAt(el, ctx);
 if (!isScopedChrome) _arcnr(el);
 } else {
-if (getAttr(el, 'data-testid') === 'plan-command-fyi-alert' && isFn(el.querySelector)) {
+if (getTid(el) === 'plan-command-fyi-alert' && isFn(el.querySelector)) {
 var alertSpan = el.querySelector('span');
 if (alertSpan && !processedAlerts.has(alertSpan)) {
 for (var alertChild = alertSpan.firstChild; alertChild; alertChild = alertChild.nextSibling) {
 if (alertChild.nodeType === 3 && alertChild.nodeValue && alertChild.nodeValue.trim() === 'Type') {
-var typeRep = state.locale === 'tr' ? 'Yazın' : state.locale === 'zh-CN' ? '输入' : '';
+var typeRep = state.locale === 'tr' ? 'Yazın' : state.locale === 'vi' ? 'Nhập' : state.locale === 'pt-BR' ? 'Digite' : state.locale === 'zh-TW' ? '輸入' : state.locale === 'zh-CN' ? '输入' : '';
 if (typeRep) _wrTx(alertChild, alertChild.nodeValue, alertChild.nodeValue.replace('Type', typeRep));
 }
 }
@@ -2230,9 +1407,9 @@ processedAlerts.add(alertSpan);
 }
 }
 _trAt(el, ctx);
-var fwdSw = state.locale !== 'tr' && state.locale === 'zh-CN' && !isScopedChrome ? matchSandwich(el.firstChild, function (t) { return t === 'Also includes'; }, function (t) { return t === 'when working in this project.'; }) : null;
+var fwdSw = (state.locale === 'zh-CN' || state.locale === 'zh-TW') && !isScopedChrome ? matchSandwich(el.firstChild, function (t) { return t === 'Also includes'; }, function (t) { return t === 'when working in this project.'; }) : null;
 if (fwdSw) {
-_wrTx(fwdSw.lead, fwdSw.lead.nodeValue, '在此项目中工作时，也包含');
+_wrTx(fwdSw.lead, fwdSw.lead.nodeValue, state.locale === 'zh-TW' ? '在此專案中工作時，也包含' : '在此项目中工作时，也包含');
 for (var bw = fwdSw.lead.nextSibling; bw && bw !== fwdSw.tail; bw = bw.nextSibling) {
 if (bw.nodeType === 3 && !(bw.nodeValue || '').trim()) _wrTx(bw, bw.nodeValue, '');
 }
@@ -2264,7 +1441,7 @@ function isSidebarHeaderTestId(tid) {
 return tid === 'pinned-section-header' || tid === 'section-header' || tid === 'coordinator-section-header';
 }
 function isSidebarProtectedAttrSelf(el) {
-return hasAttr(el, 'data-resource-name') || hasAttr(el, 'data-uri') || hasAttr(el, 'data-file-path') || hasAttr(el, 'data-file-href') || hasAttr(el, 'data-omni-path');
+return hasAnyAttr(el, USER_CONTENT_BOUNDARY.attrs);
 }
 function _ssc(scope) {
 if (!state.active || state.destroyed || !doc || typeof doc.querySelectorAll !== 'function') return;
@@ -2279,7 +1456,7 @@ if (!el || el.nodeType !== 1 || el.isConnected === false || exemptElements.has(e
 if (isEdEl(el)) return;
 if (IGNORED_TAGS[String(el.tagName || '').toUpperCase()]) return;
 if (checkAncestors ? isPrismOwnedElement(el) || isExternalOwnedElement(el) : _ipos(el) || _iepo(el)) return;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (isSidebarUserTestId(tid) || isModelSelectorSelf(el, tid) || isSidebarProtectedAttrSelf(el)) return;
 _trAt(el);
 for (var ch = el.firstChild; ch; ch = ch.nextSibling) {
@@ -2296,12 +1473,12 @@ var item = items[b];
 if (!item || item.isConnected === false) continue;
 var insideUserRow = false;
 for (var cur = item; cur && cur !== listRoot; cur = cur.parentElement) {
-if (isSidebarUserTestId(getAttr(cur, 'data-testid'))) { insideUserRow = true; break; }
+if (isSidebarUserTestId(getTid(cur))) { insideUserRow = true; break; }
 }
 if (!insideUserRow) walkSubtree(item, true);
 }
 };
-var rootTid = rootScope !== doc ? getAttr(rootScope, 'data-testid') : '';
+var rootTid = rootScope !== doc ? getTid(rootScope) : '';
 try {
 if (isSidebarHeaderTestId(rootTid)) walkSubtree(rootScope, false);
 var headers = rootScope.querySelectorAll(SIDEBAR_HEADER_SEL);
@@ -2519,7 +1696,7 @@ var candidates = [], candidateSet = new Set();
 function addCandidate(el) {
 if (!el || el.nodeType !== 1 || el.isConnected === false || candidateSet.has(el) || exemptElements.has(el)) return;
 if (_idpw(el) || _idi(el)) return;
-if (hasAttr(el, 'data-hover-card-popup') || (isFn(el.querySelector) && isPortalAttr(el) && el.querySelector('[data-hover-card-popup]'))) return;
+if (hasHoverCard(el) || (isFn(el.querySelector) && isPortalAttr(el) && el.querySelector('[data-hover-card-popup]'))) return;
 candidateSet.add(el); candidates.push(el);
 }
 var hasFloatHint = Boolean(fullScan), tailDirty = false, bLen = doc.body.childNodes ? doc.body.childNodes.length : 0;
@@ -2722,7 +1899,6 @@ for (var i = 0; i < list.length; i++) if (list[i] && list[i].isConnected !== fal
 if (scheduled) _sf();
 }, 120);
 };
-var FAST_ATTRS = ['title', 'placeholder', 'aria-label', 'data-tooltip', 'aria-description'];
 var FAST_ATTR_SET = toLookupMap(FAST_ATTRS);
 function _ifcsp(el, memo, forChild) {
 if (!el || el.nodeType !== 1) return false;
@@ -2731,13 +1907,13 @@ var startTag = forChild && tagOf(el);
 var cur = el, hop = 0, sawCtl = false, res = false;
 while (cur && cur.nodeType === 1 && hop < 12) {
 var tg = tagOf(cur);
-if (IGNORED_TAGS[tg] || isEdEl(cur) || hasAttr(cur, 'data-prism-i18n') || hasAttr(cur, 'data-ag-owned') || hasAttr(cur, 'data-ag-no-i18n') || hasAttr(cur, 'data-markdown-root')) { res = true; break; }
+if (IGNORED_TAGS[tg] || isEdEl(cur) || hasAttr(cur, 'data-prism-i18n') || hasSkipI18nAttr(cur) || hasAttr(cur, 'data-markdown-root')) { res = true; break; }
 var toks = getClassTokens(cur);
 for (var ti = 0; ti < toks.length; ti++) { var tk = toks[ti]; if (tk === 'monaco-editor' || CHAT_PROSE_CLASS_MAP[tk]) { res = true; break; } }
 if (res) break;
-var tid = getAttr(cur, 'data-testid') || '';
+var tid = getTid(cur) || '';
 if (tid === 'planner-response-text') { res = true; break; }
-if (tg === 'BUTTON' || getAttr(cur, 'role') === 'button' || (tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid)) || hasAttr(cur, 'data-step-rows') || hasAttr(cur, 'data-step-index')) sawCtl = true;
+if (tg === 'BUTTON' || getAttr(cur, 'role') === 'button' || (tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid)) || hasStepRowAttr(cur)) sawCtl = true;
 if (tid === 'agent-response') { res = !sawCtl && (!forChild || (cur !== el && Boolean(STREAM_PROSE_TAGS[startTag]))); break; }
 cur = cur.parentElement || cur.parentNode;
 hop++;
@@ -2748,7 +1924,7 @@ return res;
 function _fel(raw, pat) {
 if (!raw || raw.length > 160 || !activeEngine || !activeEngine.exactDict) return null;
 var t = raw.trim(), tr;
-if (!t) return null;
+if (!t || (state.mode !== 'off' && SLASH_CMD_TOKEN_RE.test(t))) return null;
 if (t in activeEngine.exactDict) tr = activeEngine.exactDict[t];
 else if (activeEngine.unitCache && activeEngine.unitCache.has(t)) tr = activeEngine.unitCache.get(t);
 else if (pat && t.length <= 48 && /\d/.test(t)) tr = translateSingleUnit(t);
@@ -2817,7 +1993,7 @@ else if (ch.nodeValue && ch.nodeValue.trim()) al = false;
 } else if (ch.nodeType === 1) {
 al = false;
 var nc = advanceBoundaryForChild(ctx, ch);
-if (nc && (nc.state !== 1 || _iicc(ch, true) || String(getAttr(ch, 'data-testid') || '').indexOf('overview-panel') === 0)) {
+if (nc && (nc.state !== 1 || _iicc(ch, true) || String(getTid(ch) || '').indexOf('overview-panel') === 0)) {
 if (!walk(ch, nc, d + 1)) return false;
 } else if (!nc) {
 var ctg = tagOf(ch);
@@ -2885,7 +2061,7 @@ if (targetEl.closest(SIDEBAR_USER_SEL)) return;
 for (var sj = 0; sj < added.length; sj++) {
 var sn = added[sj];
 if (!sn || sn.nodeType !== 1 || sn.isConnected === false) continue;
-if (exemptElements.has(sn) || isSidebarUserTestId(getAttr(sn, 'data-testid'))) continue;
+if (exemptElements.has(sn) || isSidebarUserTestId(getTid(sn))) continue;
 if (_ipos(sn) || _iepo(sn)) continue;
 sidebarNodes.push(sn);
 }
@@ -2905,7 +2081,7 @@ continue;
 }
 if (isChatProseSelf(targetEl) || _ifcsp(targetEl, childProseMemo, true)) continue;
 if (_idi(targetEl)) {
-if (getAttr(targetEl, 'data-testid') === 'conversation-list-sidebar') {
+if (getTid(targetEl) === 'conversation-list-sidebar') {
 realMut = true;
 _cdscn(targetEl, added, true);
 }
@@ -2933,6 +2109,8 @@ if (!pausedNow && targetBound.state !== -1 && targetBound.state !== 3 && (!targe
 continue;
 }
 if (exemptElements.has(addedNode) || isChatProseSelf(addedNode) || _idi(addedNode) || isFocusGuard(addedNode)) continue;
+var addedRole = getAttr(addedNode, 'role');
+if (addedRole === 'dialog' || addedRole === 'listbox' || addedRole === 'menu' || isFloatingElement(addedNode, doc)) slashPopupOpenHint = true;
 if (_ihcp(addedNode)) {
 realMut = true;
 if (!pausedNow) _shcn(addedNode);
@@ -2951,7 +2129,7 @@ if (inLayer2b && _iedm(addedNode)) return;
 if (!pausedNow) { _pendingScAttach.add(addedNode); bulkDeferred.push(addedNode); }
 continue;
 }
-} else if (convAddedCount > 16 || CONV_BULK_TESTIDS[getAttr(addedNode, 'data-testid')] || getChildElementCount(addedNode) >= 16) {
+} else if (convAddedCount > 16 || CONV_BULK_TESTIDS[getTid(addedNode)] || getChildElementCount(addedNode) >= 16) {
 realMut = true;
 if (inLayer2b && _iedm(addedNode)) return;
 if (!pausedNow) { _pendingScAttach.add(addedNode); bulkDeferred.push(addedNode); }
@@ -3177,20 +2355,21 @@ var inRow = false, inSidebar = false, cur = target;
 for (var d = 0; cur && cur.nodeType === 1 && d < 16; d++, cur = cur.parentElement) {
 if (cur === doc.body || cur === doc.documentElement) break;
 if (_ipos(cur) || _iepo(cur)) return { inRow: false, inSidebar: false };
-var tid = getAttr(cur, 'data-testid');
+var tid = getTid(cur);
 if (tid === 'conversation-view' || tid === 'agent-input-box') return { inRow: false, inSidebar: false };
 if (tid === 'conversation-row-sidebar') { inRow = inSidebar = true; }
 else if (tid === 'conversation-list-sidebar') { inSidebar = true; break; }
 }
 return { inRow: inRow, inSidebar: inSidebar };
 }
-var H_TAGS = { BUTTON: 1, A: 1, SUMMARY: 1, LABEL: 1, SELECT: 1, INPUT: 1 };
-var H_ROLES = { button: 1, menuitem: 1, tab: 1, option: 1, switch: 1, combobox: 1, tooltip: 1, menu: 1, listbox: 1, treeitem: 1 };
+var H_TAGS = toLookupMap('BUTTON|A|SUMMARY|LABEL|SELECT|INPUT');
+var H_ROLES = toLookupMap('button|menuitem|tab|option|switch|combobox|tooltip|menu|listbox|treeitem');
+var SVG_CHILD_TAGS = toLookupMap('PATH|CIRCLE|RECT|LINE|POLYLINE|POLYGON|ELLIPSE|G|DEFS|USE|STOP');
 var H_ATTRS = 'title|aria-label|aria-describedby|aria-controls|aria-haspopup|aria-expanded|data-tooltip-id|data-tooltip-content|data-state|data-radix-collection-item|data-base-ui-tooltip-trigger|data-floating-ui-portal|data-base-ui-portal|data-radix-popper-content-wrapper'.split('|');
 function isHoverTriggerNode(el) {
 if (!el || el.nodeType !== 1) return false;
 if (H_TAGS[String(el.tagName || '').toUpperCase()] || H_ROLES[getAttr(el, 'role')]) return true;
-for (var i = 0; i < H_ATTRS.length; i++) if (hasAttr(el, H_ATTRS[i])) return true;
+if (hasAnyAttr(el, H_ATTRS)) return true;
 return false;
 }
 var noopAdd = function () {};
@@ -3207,7 +2386,7 @@ if (isContextMenu) {
 if (e.defaultPrevented || exemptElements.has(target) || target.closest?.('.ag-cs-ctx-menu,.ag-cs-diff-ctx-menu,.ag-omni-menu,#ag-prism-overlay-portal,[data-ag-owned="1"],[data-ag-prism-overlay]')) return;
 _pffs = true;
 } else if (isClick) {
-if (exemptElements.has(target) || hasAttr(target, 'data-ag-owned') || hasAttr(target, 'data-ag-no-i18n')) return;
+if (exemptElements.has(target) || hasSkipI18nAttr(target)) return;
 var clickInfo = classifySidebarClickTarget(target);
 if (!clickInfo.inSidebar) return;
 _psrs = true; if (clickInfo.inRow) _pcvr = true; _pffs = true;
@@ -3215,9 +2394,9 @@ _psrs = true; if (clickInfo.inRow) _pcvr = true; _pffs = true;
 if (target === lHE && now - lHEAt < 60) return;
 lHE = target; lHEAt = now;
 var tg = String(target.tagName || '').toUpperCase();
-if (IGNORED_TAGS[tg] || tg === 'PATH' || tg === 'CIRCLE' || tg === 'RECT' || tg === 'LINE' || tg === 'POLYLINE' || tg === 'POLYGON' || tg === 'ELLIPSE' || tg === 'G' || tg === 'DEFS' || tg === 'USE' || tg === 'STOP') return;
+if (IGNORED_TAGS[tg] || SVG_CHILD_TAGS[tg]) return;
 if (!isHoverTriggerNode(target) && !isHoverTriggerNode(target.parentElement)) return;
-if (exemptElements.has(target) || hasAttr(target, 'data-ag-owned') || hasAttr(target, 'data-ag-no-i18n') || _idpw(target)) return;
+if (exemptElements.has(target) || hasSkipI18nAttr(target) || _idpw(target)) return;
 if (target.closest?.(SIDEBAR_USER_SEL + ',' + SIDEBAR_LIST_SEL + ',[data-testid="sidebar-split"]>div:first-child,[data-hover-card-popup]')) return;
 if (state.mode !== 'off' && hoverClean.get(target) === domMutSeq && !isBodyTailDirty() && domMutSeq === lastFloatSeq && !collectTriggerFloatingHint(target, noopAdd)) return;
 hoverBound = getHoverBoundary(target, now);
@@ -3254,10 +2433,66 @@ if (convViews.length > 0) _sf();
 }
 }, delay);
 };
+function hasActiveBodyTailPopup() {
+var b = doc && doc.body;
+if (!b) return false;
+for (var tail = b.lastElementChild, step = 0; tail && step < 4; tail = tail.previousElementSibling, step++) {
+var tr = getAttr(tail, 'role');
+if (tr === 'dialog' || tr === 'listbox' || tr === 'menu' || isFloatingElement(tail, doc)) return true;
+}
+return false;
+}
+function isSafePopupRoot(el) {
+if (!el || el.nodeType !== 1 || el.isConnected === false || exemptElements.has(el)) return false;
+if (_idi(el) || isPrismOwnedElement(el) || isExternalOwnedElement(el) || isUserContentBoundary(el)) return false;
+return !hasMatchingAncestor(el, function (c) {
+return getTid(c) === 'autoscroll-viewport' || isChatProseSelf(c) || _idi(c);
+}, 48);
+}
+function _scanActivePopups() {
+if (!state.active || state.destroyed || isPaused() || state.mode === 'off' || !doc || !isFn(doc.querySelectorAll)) return;
+var popups = null;
+try { popups = doc.querySelectorAll(SLASH_POPUP_SEL); } catch (e) { return; }
+if (!popups || popups.length === 0) { slashPopupOpenHint = false; return; }
+slashPopupOpenHint = true;
+var visitedSet = new WeakSet();
+_dObs();
+try {
+for (var pi = 0; pi < popups.length; pi++) {
+if (!state.active || state.destroyed) break;
+var pEl = popups[pi];
+if (isSafePopupRoot(pEl)) _trEl(pEl, visitedSet, null, null);
+}
+} catch (e) {}
+_rObs();
+}
+inputPopupHandler = function (e) {
+if (!state.active || state.destroyed || isPaused() || state.mode === 'off') return;
+var eType = e && e.type;
+var eKey = e && typeof e.key === 'string' ? e.key : '';
+var eData = e && typeof e.data === 'string' ? e.data : '';
+var hasTrigger = eKey === '/' || eKey === '@' || eData.indexOf('/') !== -1 || eData.indexOf('@') !== -1;
+if (!hasTrigger && eType === 'input' && e.target && e.target.nodeType === 1) {
+var tEl = e.target, tTag = tagOf(tEl);
+var rawVal = (tTag === 'INPUT' || tTag === 'TEXTAREA') ? (typeof tEl.value === 'string' ? tEl.value : '') : (isEdEl(tEl) ? (typeof tEl.textContent === 'string' ? tEl.textContent : '') : '');
+if (rawVal) {
+var tailVal = rawVal.length > 64 ? rawVal.slice(-64) : rawVal;
+if (/(?:^|\s)[/@][^\s]*$/.test(tailVal)) hasTrigger = true;
+}
+}
+if (!hasTrigger && !slashPopupOpenHint && !hasActiveBodyTailPopup()) return;
+if (slashPopupScanTimer !== null) { try { clearTimeoutFn(slashPopupScanTimer); } catch (e) {} }
+slashPopupScanTimer = setTimeoutFn(function () {
+slashPopupScanTimer = null;
+_scanActivePopups();
+}, 50);
+};
 if (isFn(doc.addEventListener)) {
 doc.addEventListener('pointerenter', hoverHandler, { capture: true, passive: true });
 doc.addEventListener('contextmenu', hoverHandler, { capture: true, passive: true });
 doc.addEventListener('click', hoverHandler, { capture: true, passive: true });
+doc.addEventListener('input', inputPopupHandler, { capture: true, passive: true });
+doc.addEventListener('keydown', inputPopupHandler, { capture: true, passive: true });
 visibilityHandler = function () { if (!state.active || state.destroyed) return; if (isPaused()) _eHib(); else _wHib(); };
 doc.addEventListener('visibilitychange', visibilityHandler);
 }
@@ -3277,41 +2512,22 @@ win.addEventListener('focus', focusHandler);
 function boot(targetMode) {
 mode = targetMode === 'on' || targetMode === 'off' ? targetMode : 'auto';
 state.mode = mode;
-if (locale === 'tr' && doc && doc.documentElement) { try { doc.documentElement.setAttribute('lang', 'tr'); } catch (e) {} }
+if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR') && doc && doc.documentElement) try { doc.documentElement.setAttribute('lang', locale); } catch (e) {}
 selectEngineForMode(mode);
-state.destroyed = false;
-state.yielded = false;
-state.reason = null;
-state.detectedProvider = null;
+state.destroyed = state.yielded = false; state.reason = state.detectedProvider = null;
 bootAt = nowFn();
-_pwb = false;
-_isd = false;
+_pwb = _isd = _mwp = _hd = _dpa = _pffs = _psrs = _pcvr = inOffRetryPass = false;
 hibernating = Boolean(isDocHidden() || ((isWinBlurAttrSet() || isPeriodicPickerOpen()) && !canDrainVisibleBlur()));
-_mwp = _hd = false;
-_dpa = false;
-_pffs = false;
-_psrs = false;
-_pcvr = false;
-inOffRetryPass = false;
-_den.clear();
-_gcr.length = 0;
+_den.clear(); _gcr.length = 0;
 if (mode === 'off') {
 var l1Pre = detectLayer1External(win, doc);
 if (l1Pre.hit) state.detectedProvider = l1Pre.provider || null;
-_at1s();
-state.active = true;
-state.status = 'off-enforced';
-setRootStatusAttr('off-enforced');
+_at1s(); state.active = true; state.status = 'off-enforced'; setRootStatusAttr('off-enforced');
 if (doc) {
 if (doc.readyState === 'loading' && isFn(doc.addEventListener)) {
-domReadyHandler = function () {
-if (!state.active || state.destroyed || state.mode !== 'off') return;
-_alo();
-};
+domReadyHandler = function () { if (!state.active || state.destroyed || state.mode !== 'off') return; _alo(); };
 doc.addEventListener('DOMContentLoaded', domReadyHandler, { once: true });
-} else {
-_alo();
-}
+} else _alo();
 }
 return;
 }
@@ -3332,17 +2548,12 @@ domReadyHandler = function () {
 if (!state.active || state.destroyed) return;
 if (state.mode === 'auto') {
 var recheck = detectExternalLocalization(win, doc, { locale: locale });
-if (recheck.detected) {
-yieldAndRollback(recheck.reason || 'external-ui-zh', recheck.provider);
-return;
-}
+if (recheck.detected) { yieldAndRollback(recheck.reason || 'external-ui-zh', recheck.provider); return; }
 }
 _alo();
 };
 doc.addEventListener('DOMContentLoaded', domReadyHandler, { once: true });
-} else {
-_alo();
-}
+} else _alo();
 }
 }
 boot(mode);
@@ -3358,57 +2569,32 @@ restoredCount: isOffMode ? modUnits : 0, blockedCount: isOffMode ? _blkT.countAc
 },
 destroy: function () {
 teardownRuntime('off', 'destroyed', false, null, true);
-if (locale === 'tr' && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === 'tr') {
-try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
-}
+if (win && win.__agPrismT2OwnIg === _t2OwnIg) try { delete win.__agPrismT2OwnIg; } catch (e) { win.__agPrismT2OwnIg = null; }
+if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR') && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === locale) try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
 },
 setMode: function (nextMode, forceReboot) {
 var norm = nextMode === 'on' || nextMode === 'off' ? nextMode : 'auto';
-if (
-!forceReboot &&
-!state.destroyed &&
-norm === state.mode &&
-((norm === 'off' && state.active && (state.status === 'off-enforced' || state.status === 'off-blocked')) ||
-(norm !== 'off' && state.active && state.status === 'active'))
-) {
-return instance.getStatus();
-}
+if (!forceReboot && !state.destroyed && norm === state.mode && ((norm === 'off' && state.active && (state.status === 'off-enforced' || state.status === 'off-blocked')) || (norm !== 'off' && state.active && state.status === 'active'))) return instance.getStatus();
 teardownRuntime('off', 'mode-switch', false, null, false);
 boot(norm);
 return instance.getStatus();
 },
 scan: function () {
 if (state.active && !state.destroyed) {
-if (!isPaused() && hibernating) {
-_wHib();
-} else if (!isPaused()) {
-_sfs();
-} else if (!(doc && doc.hidden === true)) {
-_sfs();
-_dObs(true);
-}
+if (!isPaused() && hibernating) _wHib();
+else if (!isPaused()) _sfs();
+else if (!(doc && doc.hidden === true)) { _sfs(); _dObs(true); }
 }
 return instance.getStatus();
 },
 };
-if (win) {
-win.__agPrismHostI18n = instance;
-}
+if (win) win.__agPrismHostI18n = instance;
 return instance;
 }
 return {
-createHostI18nEngine: createHostI18nEngine,
-mountHostI18n: mountHostI18n,
-detectExternalLocalization: detectExternalLocalization,
-detectLayer1External: detectLayer1External,
-detectLayer2ChromeZh: detectLayer2ChromeZh,
-isPrismOwnedElement: isPrismOwnedElement,
-isExternalOwnedElement: isExternalOwnedElement,
-isModelSelectorElement: isModelSelectorElement,
-isUserContentBoundary: isUserContentBoundary,
-isIgnoredBoundary: isIgnoredBoundary,
-measureSafeBoundaryDepth: measureSafeBoundaryDepth,
-isStepPlainTextAllowed: isStepPlainTextAllowed,
+createHostI18nEngine: createHostI18nEngine, mountHostI18n: mountHostI18n, detectExternalLocalization: detectExternalLocalization, detectLayer1External: detectLayer1External,
+detectLayer2ChromeZh: detectLayer2ChromeZh, isPrismOwnedElement: isPrismOwnedElement, isExternalOwnedElement: isExternalOwnedElement, isModelSelectorElement: isModelSelectorElement,
+isUserContentBoundary: isUserContentBoundary, isIgnoredBoundary: isIgnoredBoundary, measureSafeBoundaryDepth: measureSafeBoundaryDepth, isStepPlainTextAllowed: isStepPlainTextAllowed,
 looksLikeStepPathOrCmd: looksLikeStepPathOrCmd,
 };
 });

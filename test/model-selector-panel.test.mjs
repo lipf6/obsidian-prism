@@ -27,7 +27,9 @@ test('Issue #257 / beta.4: outer glass shell & inner model panel share unified 3
   assert.match(shellDecls, /(?:^|;)min-width:min\(368px,calc\(100vw - 24px\)\)!important(?:;|$)/);
   assert.match(shellDecls, /(?:^|;)max-width:min\(368px,calc\(100vw - 24px\)\)!important(?:;|$)/);
   assert.match(shellDecls, /(?:^|;)box-sizing:border-box!important(?:;|$)/);
-  assert.match(shellDecls, /(?:^|;)overflow-x:clip!important(?:;|$)/);
+  // Issue #410: outer overlay shell must NOT set overflow-x:clip!important so nested Floating UI submenus (e.g. View Usage) escape freely
+  assert.equal(shellDecls.includes('overflow-x:clip'), false, 'outer model overlay shell must not clip nested Floating UI submenus (#410)');
+  assert.equal(shellDecls.includes('overflow-x:hidden'), false, 'outer model overlay shell must not hide nested Floating UI submenus (#410)');
 
   // 2. Standalone panel fallback keeps the same compact 368px clamp when no separate shell exists
   const panelRule = css.match(/\[data-testid='model-selector-panel'\]\.ces-ag-panel-enhanced\{([^}]+)\}/);
@@ -64,7 +66,8 @@ test('Issue #257 / beta.4: outer glass shell & inner model panel share unified 3
   );
   assert.ok(labelRule, 'model-selector-panel menuitem label truncation rule must exist');
   assert.match(labelRule[1], /(?:^|;)min-width:0(?:;|$)/);
-  assert.match(labelRule[1], /(?:^|;)overflow:hidden(?:;|$)/);
+  assert.match(labelRule[1], /(?:^|;)overflow-x:clip(?:;|$)/);
+  assert.match(labelRule[1], /(?:^|;)overflow-y:visible(?:;|$)/);
   assert.match(labelRule[1], /(?:^|;)text-overflow:ellipsis(?:;|$)/);
 
   const sectionFlexRule = css.match(/(?:^|\})\.ces-ag-section,\.ces-ag-effort-row\{([^}]+)\}/);
@@ -850,4 +853,110 @@ test('Issue #278 (2): 2D Periodic Picker isolates per-trigger comAux badges, syn
   } finally {
     Date.now = origNow;
   }
+});
+
+test('Wave 4-B: installAntigravityObserver narrows doc.body fallback once composer mounts, and installMenuObserver skips/disconnects when Antigravity trigger exists', () => {
+  globalThis.__agCodexEffortSliderDisableAutoBoot = true;
+  const upstream = require(path.join(ROOT, 'vendor/effort-slider/upstream-client.js'));
+
+  const makeEl = (tag, attrs = {}, cls = '') => {
+    const a = new Map(Object.entries(attrs));
+    const cl = new Set(String(cls || '').split(/\s+/).filter(Boolean));
+    const kids = [];
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      style: {},
+      children: kids,
+      childNodes: kids,
+      parentNode: null,
+      parentElement: null,
+      isConnected: false,
+      classList: { contains: (c) => cl.has(c), add: (c) => cl.add(c), remove: (c) => cl.delete(c) },
+      get className() { return [...cl].join(' '); },
+      set className(v) { cl.clear(); String(v || '').split(/\s+/).filter(Boolean).forEach((c) => cl.add(c)); },
+      getAttribute: (k) => (a.has(k) ? a.get(k) : null),
+      setAttribute: (k, v) => a.set(k, String(v)),
+      hasAttribute: (k) => a.has(k),
+      removeAttribute: (k) => a.delete(k),
+      appendChild(c) { c.parentNode = c.parentElement = el; c.isConnected = el.isConnected; kids.push(c); return c; },
+      removeChild(c) { const i = kids.indexOf(c); if (i >= 0) kids.splice(i, 1); c.parentNode = c.parentElement = null; c.isConnected = false; return c; },
+      contains(n) { for (let cur = n; cur; cur = cur.parentElement) if (cur === el) return true; return false; },
+      matches(sel) {
+        return String(sel).split(',').some((raw) => {
+          const s = raw.trim();
+          if (!s) return false;
+          if (s.startsWith('#')) return el.id === s.slice(1) || a.get('id') === s.slice(1);
+          if (s.startsWith('.')) return cl.has(s.slice(1));
+          const m = /^\[([a-zA-Z0-9_-]+)(?:=["']([^"']*)["'])?\]$/.exec(s);
+          if (m) return m[2] !== undefined ? a.get(m[1]) === m[2] : a.has(m[1]);
+          return el.tagName.toLowerCase() === s.toLowerCase();
+        });
+      },
+      closest(sel) { for (let cur = el; cur; cur = cur.parentElement) if (cur.matches(sel)) return cur; return null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => { for (const c of n.children) { if (c.matches(sel)) out.push(c); walk(c); } };
+        walk(el);
+        return out;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+    };
+    return el;
+  };
+
+  const html = makeEl('html');
+  html.isConnected = true;
+  const body = makeEl('body');
+  const head = makeEl('head');
+  html.appendChild(head);
+  html.appendChild(body);
+  const doc = {
+    documentElement: html,
+    body,
+    head,
+    createElement: (t) => makeEl(t),
+    getElementById: (id) => html.querySelector('#' + id),
+    querySelector: (s) => html.querySelector(s),
+    querySelectorAll: (s) => html.querySelectorAll(s),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const win = { document: doc, addEventListener() {}, removeEventListener() {} };
+
+  const mos = [];
+  class SpyMO {
+    constructor(cb) { this.cb = cb; this.calls = []; this.disconnects = 0; mos.push(this); }
+    observe(target, opts) { this.calls.push({ target, opts }); }
+    disconnect() { this.disconnects++; }
+  }
+
+  // 1) Start with NO composer sR -> falls back to doc.body subtree:true
+  const agObs = upstream.installAntigravityObserver({ document: doc, window: win, MutationObserver: SpyMO });
+  assert.equal(mos.length, 1);
+  const mo = mos[0];
+  assert.equal(mo.calls.length, 1);
+  assert.equal(mo.calls[0].target, body);
+  assert.equal(mo.calls[0].opts.subtree, true);
+
+  // Mount composer card later & trigger MO -> immediately disconnects and re-attaches narrowed sR + body(subtree:false)
+  const composer = makeEl('div', { 'data-testid': 'composer' }, 'surface-composer-card');
+  const trig = makeEl('button', { 'data-testid': 'model-selector-trigger' });
+  composer.appendChild(trig);
+  body.appendChild(composer);
+  mo.cb([{ type: 'childList', target: body, addedNodes: [composer], removedNodes: [] }]);
+
+  assert.equal(mo.disconnects, 1, 'Must disconnect broad doc.body fallback once connected sR appears');
+  assert.equal(mo.calls.length, 3);
+  assert.equal(mo.calls[1].target, composer);
+  assert.equal(mo.calls[1].opts.subtree, true);
+  assert.equal(mo.calls[2].target, body);
+  assert.equal(mo.calls[2].opts.subtree, false);
+  agObs.stop();
+
+  // 2) installMenuObserver skips creating d.body MO when Antigravity trigger already exists
+  const mosBeforeMenu = mos.length;
+  const menuObs = upstream.installMenuObserver({ document: doc, window: win, MutationObserver: SpyMO });
+  assert.equal(mos.length, mosBeforeMenu, 'installMenuObserver must skip d.body MO when Antigravity trigger is present');
+  menuObs.stop();
 });

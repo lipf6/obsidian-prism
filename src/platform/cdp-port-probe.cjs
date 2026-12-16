@@ -21,66 +21,90 @@ function isAntigravityCdpVersionInfo(info, port) {
   }
 }
 
-function probeCdpPort(port, timeoutMs = 1000) {
-  const p = Number(port);
-  if (!Number.isInteger(p) || p < 1 || p > 65535) return Promise.resolve(false);
-  const clampedTimeout = Math.max(200, Math.min(4000, Number(timeoutMs) || 1000));
+function hasAntigravityCdpTarget(targets) {
+  if (!Array.isArray(targets) || targets.length === 0) return false;
+  return targets.some((t) => {
+    if (!t || (t.type !== 'page' && t.type !== 'iframe') || !t.webSocketDebuggerUrl) return false;
+    const url = String(t.url || '').trim().toLowerCase();
+    const title = String(t.title || '').trim();
+    if (!url) return false;
+    if (url.startsWith('vscode-file://') || url.startsWith('app://') || url.startsWith('plugin:')) return true;
+    if (url.startsWith('file://')) return /workbench|antigravity/i.test(url) || /\bantigravity\b/i.test(title);
+    if (/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(url)) {
+      return /\bantigravity\b/i.test(title) || /\/launchpad(?:\.html)?(?:[?#]|$)/i.test(url);
+    }
+    return false;
+  });
+}
+
+function fetchLoopbackJson(port, jsonPath, timeoutMs) {
   return new Promise((resolve) => {
     let done = false;
-    const finish = (ok) => {
+    const finish = (val) => {
       if (done) return;
       done = true;
-      resolve(Boolean(ok));
+      resolve(val);
     };
     let req;
     try {
       req = http.get(
-        { host: '127.0.0.1', port: p, path: '/json/version', timeout: clampedTimeout },
+        { host: '127.0.0.1', port, path: jsonPath, timeout: timeoutMs },
         (res) => {
           if (res.statusCode !== 200) {
             try { res.resume(); } catch {}
-            finish(false);
+            finish(null);
             return;
           }
           let body = '';
           res.setEncoding('utf8');
           res.on('data', (chunk) => {
             body += chunk;
-            if (body.length > 65536) {
+            if (body.length > 262144) {
               try { req.destroy(); } catch {}
-              finish(false);
+              finish(null);
             }
           });
           res.on('end', () => {
-            try {
-              finish(isAntigravityCdpVersionInfo(JSON.parse(body), p));
-            } catch {
-              finish(false);
-            }
+            try { finish(JSON.parse(body)); } catch { finish(null); }
           });
-          res.on('error', () => finish(false));
+          res.on('error', () => finish(null));
         }
       );
       req.on('timeout', () => {
         try { req.destroy(); } catch {}
-        finish(false);
+        finish(null);
       });
-      req.on('error', () => finish(false));
+      req.on('error', () => finish(null));
     } catch {
-      finish(false);
+      finish(null);
     }
   });
+}
+
+async function probeCdpPort(port, timeoutMs = 1000, verifyTargets = false) {
+  const p = Number(port);
+  if (!Number.isInteger(p) || p < 1 || p > 65535) return false;
+  const clampedTimeout = Math.max(200, Math.min(4000, Number(timeoutMs) || 1000));
+  const info = await fetchLoopbackJson(p, '/json/version', clampedTimeout);
+  if (!isAntigravityCdpVersionInfo(info, p)) return false;
+  if (!verifyTargets) return true;
+  const sig = `${String(info?.Browser || '')} ${String(info?.['User-Agent'] || '')}`;
+  if (/\bAntigravity\b/i.test(sig)) return true;
+  const targets = await fetchLoopbackJson(p, '/json/list', clampedTimeout);
+  return hasAntigravityCdpTarget(targets);
 }
 
 if (require.main === module) {
   const portArg = Number(process.argv[2]);
   const timeoutArg = Number(process.argv[3]) || 1000;
-  probeCdpPort(portArg, timeoutArg).then((ok) => {
+  const verifyTargetsArg = process.argv[4] === '1';
+  probeCdpPort(portArg, timeoutArg, verifyTargetsArg).then((ok) => {
     process.exit(ok ? 0 : 1);
   });
 }
 
 module.exports = {
   isAntigravityCdpVersionInfo,
+  hasAntigravityCdpTarget,
   probeCdpPort,
 };

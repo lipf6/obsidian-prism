@@ -308,14 +308,6 @@ function makeSnap({ model = 'Gemini 4 Carbon', usedFraction = 0.25, tps = 58.4, 
 test('W5-1 (PR #115 + beta.4 cold-start): standalone chooseQuotaGroupFallback works without __agCsUsageCore, renders 5h/weekly chips, warns <=35%/<=15%, and opens context card', async () => {
   const groups = [
     {
-      id: 'gemini-argon',
-      name: 'Gemini (Argon)',
-      windows: {
-        '5h': { available: true, remaining: 0.77, resetAt: Date.now() + 3600 * 1000 },
-        weekly: { available: true, remaining: 0.55, resetAt: Date.now() + 3 * 86400 * 1000 },
-      },
-    },
-    {
       id: 'gemini',
       name: 'Gemini',
       windows: {
@@ -331,14 +323,23 @@ test('W5-1 (PR #115 + beta.4 cold-start): standalone chooseQuotaGroupFallback wo
         weekly: { available: false, reason: 'unavailable' },
       },
     },
+    {
+      id: 'alt-pool',
+      name: 'Alt Pool',
+      windows: {
+        '5h': { available: true, remaining: 0.77, resetAt: Date.now() + 3600 * 1000 },
+        weekly: { available: true, remaining: 0.55, resetAt: Date.now() + 3 * 86400 * 1000 },
+      },
+    },
   ];
 
   // Direct unit check on standalone fallback matcher (beta.4 Ch12 homeStudio unloaded)
-  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Gemini 4 Argon')?.id, 'gemini-argon');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Gemini 4 Argon')?.id, 'gemini');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Orchestrator (Argon)')?.id, 'gemini');
   assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Gemini 4 Carbon (High)')?.id, 'gemini');
   assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Claude Sonnet 5.5')?.id, 'claude');
   assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'GPT-5.2 Codex')?.id, 'claude');
-  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Unknown Model')?.id, 'gemini-argon', 'unknown model falls back to first available quota group');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(groups, 'Unknown Model')?.id, 'gemini', 'unknown model falls back to first available quota group');
 
   const env = createSwitchMockEnv({ initialCid: CID_A });
   assert.equal(env.win.__agCsUsageCore, undefined, 'conversation cold start must have no __agCsUsageCore loaded');
@@ -409,12 +410,12 @@ test('W5-1 (PR #115 + beta.4 cold-start): standalone chooseQuotaGroupFallback wo
     assert.equal(wChip.hidden, true);
     assert.equal(sr.getElementById('context-week-quota').textContent, '—');
 
-    // When __agCsUsageCore IS loaded later, delegate to it first (Argon: 5h=77%, weekly=55% -> compact shows weekly 55%)
+    // When __agCsUsageCore IS loaded later, delegate to it first (alt-pool: 5h=77%, weekly=55% -> compact shows weekly 55%)
     let usageCoreCalls = 0;
     env.win.__agCsUsageCore = {
       chooseQuotaGroup(gs, m) {
         usageCoreCalls += 1;
-        return gs.find((g) => g.id === 'gemini-argon');
+        return gs.find((g) => g.id === 'alt-pool');
       },
     };
     await ctrl.refresh();

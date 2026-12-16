@@ -74,6 +74,11 @@ extension CdpHelper {
         return lower.range(of: #"(?:^|\s)--remote-debugging-port(?:=|\s|$)"#, options: .regularExpression) != nil
     }
 
+    static func hasRemoteDebuggingPipeFlag(_ cmdline: String) -> Bool {
+        let lower = cmdline.lowercased()
+        return lower.range(of: #"(?:^|\s)--remote-debugging-pipe(?:=|\s|$)"#, options: .regularExpression) != nil
+    }
+
     static func commandLineForPid(_ pid: Int32) -> String? {
         guard pid > 0 else { return nil }
         let proc = Process()
@@ -351,6 +356,13 @@ enum LaunchGuard {
                                 "[✓] Detected CDP-enabled Antigravity (PID \(pid)); cleared auto-relaunch cooldown"
                             ))
                         }
+                        return
+                    }
+                    if CdpHelper.hasRemoteDebuggingPipeFlag(cmd) {
+                        log(InstallerI18n.tr(
+                            "[i] 检测到 Antigravity 使用 --remote-debugging-pipe 启动 (PID \(pid))，仅记录诊断并跳过重开",
+                            "[i] Detected Antigravity launched with --remote-debugging-pipe (PID \(pid)); skipping relaunch"
+                        ))
                         return
                     }
 

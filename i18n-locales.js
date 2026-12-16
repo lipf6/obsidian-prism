@@ -2,8 +2,8 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.__agCsLocales = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
-  const LANG_IDS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const LANG_INDEX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8 };
+  const LANG_IDS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const LANG_INDEX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10 };
   function resolveLangId(lang) {
     if (Object.prototype.hasOwnProperty.call(LANG_INDEX, lang)) return lang;
     const core = typeof globalThis !== 'undefined' ? globalThis.__agCsI18nCore : null;
@@ -17,6 +17,8 @@
     if (c === 'fr' || c.startsWith('fr-')) return 'fr';
     if (c === 'de' || c.startsWith('de-')) return 'de';
     if (c === 'tr' || c.startsWith('tr-') || c === 'turkish' || c === 'türkçe' || c === 'turkce') return 'tr';
+    if (c === 'vi' || c.startsWith('vi-') || c === 'vietnamese' || c === 'tiếng việt' || c === 'tieng viet') return 'vi';
+    if (c === 'pt' || c.startsWith('pt-') || c === 'portuguese' || c === 'português' || c === 'portugues') return 'pt-BR';
     if (c === 'yue' || c.startsWith('yue-') || c === 'zh-yue') return 'zh-CN';
     if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(c)) return 'zh-TW';
     if (c === 'zh' || c === 'zh-cn' || c === 'zh-hans' || c.startsWith('zh-')) return 'zh-CN';
@@ -59,7 +61,7 @@
       'Klicken, um das Einstellungsfeld einzuklappen',
     ],
 
-    // ── About, Repo Sync & Open-Source Credits ───────────────────────────────
+    // About, Repo Sync & Open-Source Credits
     aboutGroupTitle: [
       '关于、更新与开源致谢',
       '關於、更新與開源致謝',
@@ -668,7 +670,7 @@
       'Deinstallation läuft; UI wird wiederhergestellt',
     ],
 
-    // ── Studio Placeholder & Home Dashboard ──────────────────────────────────
+    // Studio Placeholder & Home Dashboard
     studioPlaceholder: [
       '描述任务或提出问题',
       '描述任務或提出問題',
@@ -684,6 +686,7 @@
     kpiSessions: ['会话数', '工作階段數', 'Sessions', 'セッション', '세션', 'Sesiones', 'Sessions', 'Sitzungen'],
     kpiCalls: ['消息数', '訊息數', 'Messages', 'メッセージ', '메시지', 'Mensajes', 'Messages', 'Nachrichten'],
     kpiTokens: ['Token 总量', 'Token 總量', 'Total tokens', '総トークン', '총 토큰', 'Tokens totales', 'Jetons totaux', 'Tokens gesamt'],
+    kpiBillableTokens: ['计费 Token', '計費 Token', 'Billable tokens', '課金トークン', '과금 토큰', 'Tokens facturables', 'Jetons facturés', 'Berechnete Token'],
     kpiDays: ['活跃天数', '活躍天數', 'Active days', 'アクティブ日数', '활동 일수', 'Días activos', 'Jours actifs', 'Aktive Tage'],
     kpiFavModel: ['最常用模型', '最常用模型', 'Favorite model', 'よく使うモデル', '주 사용 모델', 'Modelo favorito', 'Modèle favori', 'Bevorzugtes Modell'],
     noModelUsage: [
@@ -705,7 +708,7 @@
     tokenUnit: ['Token', 'Token', 'tokens', 'トークン', '토큰', 'tokens', 'jetons', 'Tokens'],
     showLess: ['收起', '收合', 'Show less', '折りたたむ', '접기', 'Mostrar menos', 'Réduire', 'Weniger'],
 
-    // ── Studio Quotas & Effort Slider ────────────────────────────────────────
+    // Studio Quotas & Effort Slider
     thinkingEllipsis: ['思考中…', '思考中…', 'Thinking…', '思考中…', '생각 중…', 'Pensando…', 'Réflexion…', 'Denkt nach…'],
     kpiCacheHit: ['缓存命中率', '快取命中率', 'Cache Hit Rate', 'キャッシュ率', '캐시 적중률', 'Tasa de caché', 'Taux de cache', 'Cache-Trefferquote'],
     cacheRead: ['缓存读取', '快取讀取', 'Cache Read', 'キャッシュ読込', '캐시 읽기', 'Lectura de caché', 'Lecture cache', 'Cache-Lesevorgänge'],
@@ -744,7 +747,7 @@
     tabQuotas: ['模型配额', '模型配額', 'Quotas', 'クォータ', '할당량', 'Cuotas', 'Quotas', 'Kontingente'],
     effortTitle: ['推理等级', '推理等級', 'Reasoning effort', '推論レベル', '추론 강도', 'Nivel de razonamiento', 'Effort de raisonnement', 'Denktiefe'],
 
-    // ── Settings Panel ───────────────────────────────────────────────────────
+    // Settings Panel
     grpAppearance: [
       '外观与版面',
       '外觀與版面',
@@ -1278,7 +1281,7 @@
     optConvRippleMedium: ['标准', '標準', 'Medium', '標準', '보통', 'Medio', 'Moyen', 'Mittel'],
     optConvRippleFull: ['鲜明', '鮮明', 'Full', '鮮明', '선명', 'Intenso', 'Intense', 'Kräftig'],
 
-    // ── Thought Translator & OpenAI Polisher ─────────────────────────────────
+    // Thought Translator & OpenAI Polisher
     grpThought: [
       '思考链转译与润色',
       '思考鏈轉譯與潤色',
@@ -1369,7 +1372,7 @@
       'API-Keys und eigene Prompts werden ausschließlich lokal gespeichert und niemals hochgeladen.',
     ],
 
-    // ── Studio Quotas, Scene Presets, Config Keys & Backup ───────────────────
+    // Studio Quotas, Scene Presets, Config Keys & Backup
     workspaceAll: ['全部项目', '全部專案', 'All Projects', '全プロジェクト', '전체 프로젝트', 'Todos los proyectos', 'Tous les projets', 'Alle Projekte'],
     workspaceFilterAria: ['按项目筛选用量', '依專案篩選用量', 'Filter usage by workspace', 'ワークスペースで絞り込み', '프로젝트별 사용량 필터', 'Filtrar uso por proyecto', 'Filtrer par espace de travail', 'Nutzung nach Projekt filtern'],
     homeScopeAll: ['含历史', '含歷史', 'All', '履歴含む', '이력 포함', 'Todo', 'Tout', 'Alle'],
@@ -1668,7 +1671,7 @@
     thoughtClearCacheBtn: ['清空缓存', '清除快取', 'Clear Cache', 'キャッシュ消去', '캐시 비우기', 'Limpiar caché', 'Vider le cache', 'Cache leeren'],
     thoughtViewLabel: ['译文排版视图', '譯文排版檢視', 'Reading View', '翻訳表示レイアウト', '번역 보기 레이아웃', 'Vista de lectura', 'Vue de lecture', 'Leseansicht'],
 
-    // ── Omni Context Menu & Built-in Side-Pane Browser / Viewer ──────────────
+    // Omni Context Menu & Built-in Side-Pane Browser / Viewer
     omniOpenBuiltin: ['在右侧面板打开', '在右側面板開啟', 'Open in Side Pane', '右パネルで開く', '오른쪽 패널에서 열기', 'Abrir en panel lateral', 'Ouvrir dans le panneau latéral', 'Im Seitenpanel öffnen'],
     omniOpenPreview: ['在右侧检视台预览', '在右側檢視台預覽', 'Preview in Workbench', 'ワークベンチでプレビュー', '워크벤치에서 미리보기', 'Vista previa en el banco', 'Aperçu dans l’atelier', 'In Workbench vorschauen'],
     omniOpenExternal: ['使用系统默认程序打开', '使用系統預設程式開啟', 'Open in Default App', '既定のアプリで開く', '기본 앱으로 열기', 'Abrir con app predeterminada', 'Ouvrir avec l’app par défaut', 'In Standard-App öffnen'],
@@ -1705,6 +1708,7 @@
     'kpiSessions',
     'kpiCalls',
     'kpiTokens',
+    'kpiBillableTokens',
     'kpiDays',
     'kpiCacheHit',
     'kpiFavModel',
@@ -1768,22 +1772,19 @@
     'optThoughtBilingual',
   ]);
 
-  // Attach Turkish (tr, index 8) from modular table to keep monolith within Law 2 ratchet
-  const _trPack =
-    (typeof globalThis !== 'undefined' && globalThis.__agPrismI18nTr) ||
-    (typeof window !== 'undefined' && window.__agPrismI18nTr) ||
-    (typeof require === 'function' ? (() => { try { return require('./src/runtime/i18n-tr-locale.js'); } catch { return null; } })() : null);
-  for (const _k in UI_TABLE) {
-    if (UI_TABLE[_k].length === 8) UI_TABLE[_k].push((_trPack && _trPack[_k]) || UI_TABLE[_k][2]);
-  }
+  const _g = typeof globalThis !== 'undefined' ? globalThis : null, _w = typeof window !== 'undefined' ? window : null;
+  [['__agPrismI18nTr', './src/runtime/i18n-tr-locale.js', 8], ['__agPrismI18nVi', './src/runtime/i18n-vi-locale.js', 9], ['__agPrismI18nPtBr', './src/runtime/i18n-pt-br-locale.js', 10]].forEach(([gK, rel, len]) => {
+    const p = (_g && _g[gK]) || (_w && _w[gK]) || (typeof require === 'function' ? (() => { try { return require(rel); } catch { return null; } })() : null);
+    for (const _k in UI_TABLE) if (UI_TABLE[_k].length === len) UI_TABLE[_k].push((p && p[_k]) || UI_TABLE[_k][2]);
+  });
 
   function getUiStrings(lang) {
     const out = {};
     for (const key in UI_TABLE) out[key] = pick(lang, UI_TABLE[key]);
     out.optViewImmersive = out.optThoughtImmersive;
     out.optViewBilingual = out.optThoughtBilingual;
-    out.swarmSplitSub = (m, s) => lang === 'zh-CN' ? `主会话 ${m}% · 子代理 ${s}%` : lang === 'zh-TW' ? `主工作階段 ${m}% · 子代理 ${s}%` : lang === 'ja' ? `メイン ${m}% · 子 ${s}%` : lang === 'ko' ? `메인 ${m}% · 서브 ${s}%` : lang === 'es' ? `Principal ${m}% · Sub ${s}%` : lang === 'fr' ? `Principal ${m} % · Sous-agents ${s} %` : lang === 'de' ? `Haupt ${m} % · Sub ${s} %` : lang === 'tr' ? `Ana ${m}% · Swarm ${s}%` : `Main ${m}% · Swarm ${s}%`;
-    out.showMoreN = (n) => lang === 'zh-CN' ? `再显示 ${n} 个` : lang === 'zh-TW' ? `再顯示 ${n} 個` : lang === 'ja' ? `さらに ${n} 件表示` : lang === 'ko' ? `${n}개 더 보기` : lang === 'es' ? `Mostrar ${n} más` : lang === 'fr' ? `Afficher ${n} de plus` : lang === 'de' ? `${n} weitere anzeigen` : lang === 'tr' ? `${n} tane daha göster` : `Show ${n} more`;
+    out.swarmSplitSub = (m, s) => lang === 'zh-CN' ? `主会话 ${m}% · 子代理 ${s}%` : lang === 'zh-TW' ? `主工作階段 ${m}% · 子代理 ${s}%` : lang === 'ja' ? `メイン ${m}% · 子 ${s}%` : lang === 'ko' ? `메인 ${m}% · 서브 ${s}%` : lang === 'es' ? `Principal ${m}% · Sub ${s}%` : lang === 'fr' ? `Principal ${m} % · Sous-agents ${s} %` : lang === 'de' ? `Haupt ${m} % · Sub ${s} %` : lang === 'tr' ? `Ana ${m}% · Swarm ${s}%` : lang === 'vi' ? `Chính ${m}% · Swarm ${s}%` : lang === 'pt-BR' ? `Principal ${m}% · Swarm ${s}%` : `Main ${m}% · Swarm ${s}%`;
+    out.showMoreN = (n) => lang === 'zh-CN' ? `再显示 ${n} 个` : lang === 'zh-TW' ? `再顯示 ${n} 個` : lang === 'ja' ? `さらに ${n} 件表示` : lang === 'ko' ? `${n}개 더 보기` : lang === 'es' ? `Mostrar ${n} más` : lang === 'fr' ? `Afficher ${n} de plus` : lang === 'de' ? `${n} weitere anzeigen` : lang === 'tr' ? `${n} tane daha göster` : lang === 'vi' ? `Hiện thêm ${n}` : lang === 'pt-BR' ? `Mostrar mais ${n}` : `Show ${n} more`;
     return out;
   }
 

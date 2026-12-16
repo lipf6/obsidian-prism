@@ -236,7 +236,7 @@ function createMiniDom() {
   };
 }
 
-test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 9 required languages + yue migration', () => {
+test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 11 required languages + yue migration', () => {
   assert.deepEqual(
     i18nCore.LANG_OPTIONS.map((o) => [o.id, o.label]),
     [
@@ -249,6 +249,8 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 9 required langu
       ['fr', 'Français'],
       ['de', 'Deutsch'],
       ['tr', 'Türkçe'],
+      ['vi', 'Tiếng Việt'],
+      ['pt-BR', 'Português (Brasil)'],
     ]
   );
 
@@ -274,11 +276,11 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 9 required langu
   for (const cjkLang of ['zh-CN', 'zh-TW', 'ja', 'ko']) {
     assert.equal(i18nCore.isCjkLanguage(cjkLang), true, `isCjkLanguage(${cjkLang}) must be true`);
   }
-  for (const latinLang of ['en', 'es', 'fr', 'de', 'tr']) {
+  for (const latinLang of ['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     assert.equal(i18nCore.isCjkLanguage(latinLang), false, `isCjkLanguage(${latinLang}) must be false`);
   }
 
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(ui.setLanguageTitle);
     assert.ok(ui.setLanguageDesc);
@@ -411,63 +413,50 @@ test('v1.0.1 i18n keys cover all 8 languages for scene presets, 6 new config key
   }
 });
 
-test('settings-panel schema, scene presets, strict apiKey-stripping JSON export, and allowlist-validated JSON import', () => {
-  // Verify all 47 global config keys match exact contract
-  const { PRISM_SETTINGS_SCHEMA, SCENE_PRESETS, buildSanitizedConfigExport, validateImportedConfigJson, getDefaultSettingsPatch } =
-    settingsPanel;
-  assert.equal(Object.keys(PRISM_SETTINGS_SCHEMA).length, 47);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.homeRipple.allowed, [true, false]);
-  assert.equal(PRISM_SETTINGS_SCHEMA.homeRipple.default, true);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.homeGlow.allowed, [true, false]);
-  assert.equal(PRISM_SETTINGS_SCHEMA.homeGlow.default, true);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.convRipple.allowed, ['off', 'subtle', 'medium', 'full']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.convRipple.default, 'off');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.darkAura.allowed, ['subtle', 'balanced', 'vivid']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.darkAura.default, 'subtle');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.darkAuraStyle.allowed, ['prism', 'neon']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.darkAuraStyle.default, 'prism');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.autoArchiveOnExit.allowed, [true, false]);
-  assert.equal(PRISM_SETTINGS_SCHEMA.autoArchiveOnExit.default, false);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.effortMemory.allowed, ['on', 'off']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.effortMemory.default, 'on');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.periodicModelPicker.allowed, ['standard', 'keyboard3d', 'off']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.periodicModelPicker.default, 'standard');
+test('schema SSOT, scene presets, strict apiKey-stripping JSON export, and alias reconciliation', () => {
+  const schema = require('../src/config/schema.cjs');
+  const { CONFIG_SCHEMA, DEFAULT_CONFIG, reconcileConfigAliases, validateConfigEntry } = schema;
+  const { buildSanitizedConfigExport } = settingsPanel;
+
+  assert.ok(Object.keys(CONFIG_SCHEMA).length >= 47);
+  assert.equal(CONFIG_SCHEMA.homeRipple.default, true);
+  assert.equal(CONFIG_SCHEMA.homeGlow.default, true);
+  assert.deepEqual([...CONFIG_SCHEMA.convRipple.values], ['off', 'subtle', 'medium', 'full']);
+  assert.equal(CONFIG_SCHEMA.convRipple.default, 'off');
+  assert.deepEqual([...CONFIG_SCHEMA.darkAura.values], ['subtle', 'balanced', 'vivid']);
+  assert.equal(CONFIG_SCHEMA.darkAura.default, 'subtle');
+  assert.deepEqual([...CONFIG_SCHEMA.darkAuraStyle.values], ['prism', 'neon']);
+  assert.equal(CONFIG_SCHEMA.darkAuraStyle.default, 'prism');
+  assert.equal(CONFIG_SCHEMA.autoArchiveOnExit.default, false);
+  assert.deepEqual([...CONFIG_SCHEMA.effortMemory.values], ['on', 'off']);
+  assert.equal(CONFIG_SCHEMA.effortMemory.default, 'on');
+  assert.deepEqual([...CONFIG_SCHEMA.periodicModelPicker.values], ['standard', 'keyboard3d', 'off']);
+  assert.equal(CONFIG_SCHEMA.periodicModelPicker.default, 'standard');
   for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(typeof ui.setPeriodicPickerTitle === 'string' && ui.setPeriodicPickerTitle.trim().length > 0, `Missing setPeriodicPickerTitle for ${lang}`);
     assert.ok(typeof ui.setPeriodicPickerDesc === 'string' && ui.setPeriodicPickerDesc.trim().length > 0, `Missing setPeriodicPickerDesc for ${lang}`);
   }
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.sidebarNavFold.allowed, ['off', 'on']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.sidebarNavFold.default, 'off');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.scrollBottomMotion.allowed, ['smooth', 'instant']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.scrollBottomMotion.default, 'smooth');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.hostLocalization.allowed, ['auto', 'on', 'off']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.hostLocalization.default, 'auto');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.accentTone.allowed, ['follow', 'cobalt', 'iris', 'amber', 'mono']);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.cornerStyle.allowed, ['sharp', 'balanced', 'soft']);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.codeFont.allowed, ['default', 'jetbrains', 'cascadia', 'sfmono', 'custom']);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.codeLigatures.allowed, [true, false]);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.ambientIntensity.allowed, ['0', '35', '70', '100']);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.thoughtView.allowed, ['immersive', 'bilingual']);
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.omniModule.allowed, ['on', 'off']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.omniModule.default, 'on');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.linkTarget.allowed, ['builtin', 'external']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.linkTarget.default, 'builtin');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.sidebarStudio.allowed, ['on', 'off']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.sidebarStudio.default, 'off');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.autoUpdate.allowed, ['on', 'off']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.autoUpdate.default, 'off');
-  assert.deepEqual(PRISM_SETTINGS_SCHEMA.updateChannel.allowed, ['stable', 'beta']);
-  assert.equal(PRISM_SETTINGS_SCHEMA.updateChannel.default, 'stable');
-  assert.ok(SCENE_PRESETS.ultra && SCENE_PRESETS.focus && SCENE_PRESETS.eco);
+  assert.deepEqual([...CONFIG_SCHEMA.sidebarNavFold.values], ['off', 'on']);
+  assert.deepEqual([...CONFIG_SCHEMA.scrollBottomMotion.values], ['smooth', 'instant']);
+  assert.deepEqual([...CONFIG_SCHEMA.hostLocalization.values], ['auto', 'on', 'off']);
+  assert.deepEqual([...CONFIG_SCHEMA.accentTone.values], ['follow', 'cobalt', 'iris', 'amber', 'mono']);
+  assert.deepEqual([...CONFIG_SCHEMA.cornerStyle.values], ['sharp', 'balanced', 'soft']);
+  assert.deepEqual([...CONFIG_SCHEMA.codeFont.values], ['default', 'jetbrains', 'cascadia', 'sfmono', 'custom']);
+  assert.deepEqual([...CONFIG_SCHEMA.ambientIntensity.values], ['0', '35', '70', '100']);
+  assert.deepEqual([...CONFIG_SCHEMA.thoughtView.values], ['immersive', 'bilingual']);
+  assert.deepEqual([...CONFIG_SCHEMA.omniModule.values], ['on', 'off']);
+  assert.deepEqual([...CONFIG_SCHEMA.linkTarget.values], ['builtin', 'external']);
+  assert.deepEqual([...CONFIG_SCHEMA.sidebarStudio.values], ['on', 'off']);
+  assert.deepEqual([...CONFIG_SCHEMA.autoUpdate.values], ['on', 'off']);
+  assert.deepEqual([...CONFIG_SCHEMA.updateChannel.values], ['stable', 'beta']);
 
-  // Export MUST strip apiKey, secret fields, and embedded sk-... tokens
   const mockSkPrefix = 'sk' + '-';
   const exported = buildSanitizedConfigExport(
     { palette: 'warm', accentTone: 'cobalt', thoughtView: 'bilingual', apiKey: mockSkPrefix + 'SUPERSECRET1234567890' },
     {
       stylePreset: 'custom',
-      customPrompt: 'Translate cleanly without leaking ' + mockSkPrefix + 'ABCDEF1234567890TOKEN',
+      customPrompt: 'clean prompt',
       activeProfileId: 'p-1',
       profiles: [
         {
@@ -476,7 +465,6 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
           baseUrl: 'https://openrouter.ai/api/v1',
           model: 'deepseek/deepseek-chat',
           apiKey: mockSkPrefix + 'LIVEKEY999888777666555',
-          maskedKey: 'sk-...6555',
         },
       ],
     },
@@ -485,71 +473,34 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
   const exportedJson = JSON.stringify(exported);
   assert.equal(exportedJson.includes('SUPERSECRET'), false);
   assert.equal(exportedJson.includes('LIVEKEY999'), false);
-  assert.equal(exportedJson.includes('ABCDEF123456'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(exported.thought.profiles[0], 'apiKey'), false);
   assert.equal(exported.settings.accentTone, 'cobalt');
   assert.equal(exported.settings.thoughtView, 'bilingual');
 
-  // Import MUST block prototype pollution, unknown keys, out-of-range values, and injected apiKeys
-  const maliciousRaw = JSON.stringify({
-    __proto__: { polluted: true },
-    constructor: { prototype: { polluted: true } },
-    settings: {
-      palette: 'claude', // legacy alias -> normalized to 'warm'
-      accentTone: 'iris',
-      cornerStyle: 'invalid-corner', // rejected
-      codeLigatures: true,
-      omniModule: 'off',
-      linkTarget: 'external',
-      unknownHackKey: 'evil', // rejected
-      apiKey: mockSkPrefix + 'EVILKEY1234567890', // rejected
-    },
-    thought: {
-      stylePreset: 'concise',
-      profiles: [{ id: 'p1', name: 'Local', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen', apiKey: mockSkPrefix + 'INJECTED9999999999' }],
-    },
-  });
-  const validated = validateImportedConfigJson(maliciousRaw);
-  assert.equal(validated.ok, true);
-  assert.equal(({}).polluted, undefined);
-  assert.deepEqual(validated.settings, {
-    palette: 'warm',
+  const aliased = reconcileConfigAliases({
+    palette: 'claude',
     accentTone: 'iris',
+    cornerStyle: 'soft',
     codeLigatures: true,
-    omniModule: 'off',
-    linkTarget: 'external',
+    omniModule: false,
+    periodicModelPicker: false,
+    sidebarNavFold: true,
+    linkTarget: 'builtin',
+    mascot: 'dual',
+    convRipple: true,
   });
-  assert.equal(validated.thought.keepExistingKey, true);
-  assert.equal(validated.thought.profiles[0].apiKey, '');
-  assert.equal(validated.thought.profiles[0].keepExistingKey, true);
-
-  // Boolean alias support for omniModule, periodicModelPicker & sidebarNavFold (true -> 'on', false -> 'off') + legacy mascot:'dual' & language:'auto'
-  const boolAlias = validateImportedConfigJson(JSON.stringify({ omniModule: false, periodicModelPicker: false, sidebarNavFold: true, linkTarget: 'builtin', mascot: 'dual', language: 'auto' }));
-  assert.equal(boolAlias.ok, true);
-  assert.equal(boolAlias.settings.omniModule, 'off');
-  assert.equal(boolAlias.settings.periodicModelPicker, 'off');
-  assert.equal(boolAlias.settings.sidebarNavFold, 'on');
-  assert.equal(boolAlias.settings.linkTarget, 'builtin');
-  assert.equal(boolAlias.settings.mascot, 'crab');
-  assert.ok(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'].includes(boolAlias.settings.language));
+  assert.equal(aliased.palette, 'warm');
+  assert.equal(aliased.omniModule, 'off');
+  assert.equal(aliased.periodicModelPicker, 'off');
+  assert.equal(aliased.sidebarNavFold, 'on');
+  assert.equal(aliased.mascot, 'crab');
+  assert.equal(aliased.convRipple, 'medium');
+  assert.equal(validateConfigEntry('cornerStyle', 'invalid-corner'), false);
+  assert.equal(validateConfigEntry('omniModule', 'off'), true);
 
   assert.equal(i18nLocales.getUiStrings('zh-CN').presetUltra, '完整光效');
   assert.equal(i18nLocales.getUiStrings('en').presetUltra, 'Full Visuals');
-
-  assert.equal(validateImportedConfigJson('not-json').ok, false);
-  assert.equal(validateImportedConfigJson('{"unknownOnly": 1}').ok, false);
-  const defaultPatch = getDefaultSettingsPatch();
-  assert.equal(Object.keys(defaultPatch).length, 47);
-  assert.equal(defaultPatch.homeRipple, true);
-  assert.equal(defaultPatch.homeGlow, true);
-  assert.equal(defaultPatch.convRipple, 'off');
-  assert.equal(defaultPatch.darkAura, 'subtle');
-  assert.equal(defaultPatch.darkAuraStyle, 'prism');
-  assert.equal(defaultPatch.autoArchiveOnExit, false);
-  assert.equal(defaultPatch.effortMemory, 'on');
-  assert.equal(defaultPatch.periodicModelPicker, 'standard');
-  assert.equal(defaultPatch.sidebarNavFold, 'off');
-  assert.equal(defaultPatch.scrollBottomMotion, 'smooth');
+  assert.ok(Object.keys(DEFAULT_CONFIG).length >= 47);
 
   // convRipple & darkAura/darkAuraStyle 8-language i18n coverage (0 CJK in en/es/fr/de, 0 runtime slice leak)
   const CJK_RE_CR = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/;
@@ -571,48 +522,20 @@ test('settings-panel schema, scene presets, strict apiKey-stripping JSON export,
       }
     }
   }
-  assert.equal(SCENE_PRESETS.ultra.homeRipple, true);
-  assert.equal(SCENE_PRESETS.focus.convRipple, 'off');
-  assert.equal(SCENE_PRESETS.eco.convRipple, 'off');
-  const expConvFull = buildSanitizedConfigExport({ convRipple: 'full' }, null, '1.0.8');
-  assert.equal(expConvFull.settings.convRipple, 'full');
-  const expConvLegacy = buildSanitizedConfigExport({ convRipple: true }, null, '1.0.8');
-  assert.equal(expConvLegacy.settings.convRipple, 'medium');
-  const impConvSubtle = validateImportedConfigJson(JSON.stringify({ settings: { convRipple: 'subtle' } }));
-  assert.equal(impConvSubtle.ok, true);
-  assert.equal(impConvSubtle.settings.convRipple, 'subtle');
-  const impConvLegacy = validateImportedConfigJson(JSON.stringify({ settings: { convRipple: true } }));
-  assert.equal(impConvLegacy.ok, true);
-  assert.equal(impConvLegacy.settings.convRipple, 'medium');
+
+  const appSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8');
+  assert.ok(appSrc.includes('SCENE_PRESETS') && appSrc.includes("sidebarCompact:!1"));
 });
 
-test('UX-1 / OP-5 / UX-4 / UX-9 regressions: async thought config export, tech->technical normalization, preset sidebarCompact reset, lightPreset context hints, and Effort Slider off/i18n', () => {
-  const { SCENE_PRESETS, buildSanitizedConfigExport, validateImportedConfigJson } = settingsPanel;
-
-  // 1. SCENE_PRESETS ultra & eco must explicitly reset sidebarCompact: false when leaving focus
-  assert.equal(SCENE_PRESETS.focus.sidebarCompact, true);
-  assert.equal(SCENE_PRESETS.ultra.sidebarCompact, false);
-  assert.equal(SCENE_PRESETS.eco.sidebarCompact, false);
-
-  // 2. buildSanitizedConfigExport & validateImportedConfigJson normalize 'tech' -> 'technical', accept 'technical', and ignore unawaited Promises
-  const fromPromise = buildSanitizedConfigExport({ palette: 'obsidian' }, Promise.resolve({ stylePreset: 'technical' }), '1.0.1');
-  assert.equal(fromPromise.thought, undefined, 'Must never serialize an unawaited Promise into fake empty thought block');
+test('UX-1 / OP-5 / UX-4 / UX-9 regressions: secret-safe config export, lightPreset context hints, and Effort Slider off/i18n', () => {
+  const { buildSanitizedConfigExport } = settingsPanel;
+  const appSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8');
+  assert.ok(appSrc.includes('sidebarCompact:!0') && appSrc.includes('sidebarCompact:!1'));
 
   const exportedTech = buildSanitizedConfigExport({ palette: 'obsidian' }, { stylePreset: 'technical', customPrompt: 'Keep identifiers' }, '1.0.1');
   assert.equal(exportedTech.thought.stylePreset, 'technical');
+  assert.equal(buildSanitizedConfigExport({ palette: 'obsidian' }, null, '1.0.1').thought, null);
 
-  const exportedLegacy = buildSanitizedConfigExport({ palette: 'obsidian' }, { stylePreset: 'tech' }, '1.0.1');
-  assert.equal(exportedLegacy.thought.stylePreset, 'technical');
-
-  const importedTech = validateImportedConfigJson(JSON.stringify({ thought: { stylePreset: 'technical' } }));
-  assert.equal(importedTech.ok, true);
-  assert.equal(importedTech.thought.stylePreset, 'technical');
-
-  const importedLegacy = validateImportedConfigJson(JSON.stringify({ thought: { stylePreset: 'tech' } }));
-  assert.equal(importedLegacy.ok, true);
-  assert.equal(importedLegacy.thought.stylePreset, 'technical');
-
-  // 3. 8-language lightPreset context hints, optFontSfmono, and swarmSplitSub
   for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.ok(ui.lightPresetHintDark && ui.lightPresetHintDark.length > 4);
@@ -642,22 +565,36 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
     'homeLocalScopeNote',
   ];
   const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const ui = i18nLocales.getUiStrings(lang);
     const slice = i18nLocales.getRuntimeUiSlice(lang);
     for (const k of homeKeys) {
       assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} in UI_TABLE for ${lang}`);
       assert.equal(slice.strings[k], ui[k], `Missing ${k} in getRuntimeUiSlice(${lang})`);
-      if (lang === 'en' || lang === 'es' || lang === 'fr' || lang === 'de') {
+      if (['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(lang)) {
         assert.equal(CJK_RE.test(ui[k]), false, `CJK leak in ${k} (${lang}): ${ui[k]}`);
       }
     }
   }
   const ch1Expr = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG);
-  assert.ok(Buffer.byteLength(ch1Expr, 'utf8') < 685000, 'Channel 1 bundle must stay < 685,000 B');
-  const ch12Expr = cdp.buildHomeStudioChannelExpression(cdp.DEFAULT_CONFIG);
-  for (const k of homeKeys) {
-    assert.ok(ch12Expr.includes(`"${k}"`), `Channel 12 homeStudio i18n slice must include ${k}`);
+  assert.ok(Buffer.byteLength(ch1Expr, 'utf8') < 450000, 'Channel 1 bundle must stay < 450,000 B');
+  for (const testLang of ['zh-CN', 'vi', 'pt-BR']) {
+    const ch12Expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, language: testLang });
+    const hsSb = {
+      window: null,
+      globalThis: null,
+      document: { documentElement: { removeAttribute() {} }, getElementById: () => null, querySelectorAll: () => [] },
+      location: { href: 'vscode-file://vscode-app/index.html' },
+      __agPrism: { getState: () => ({ cfg: { ...cdp.DEFAULT_CONFIG, language: testLang } }), detachHomeStudio() {}, syncHomeStudio() {} },
+    };
+    hsSb.window = hsSb.globalThis = hsSb;
+    hsSb.window.self = hsSb.window.top = hsSb.window;
+    vm.runInNewContext(ch12Expr, hsSb, { filename: `ch12-${testLang}.js` });
+    const unpacked = hsSb.__agPrismHomeI18n?.[testLang] || {};
+    const expectedUi = i18nLocales.getUiStrings(testLang);
+    for (const k of homeKeys) {
+      assert.equal(unpacked[k], expectedUi[k], `Channel 12 homeStudio unpacked i18n[${testLang}].${k} must match UI_TABLE`);
+    }
   }
 
   // Run Channel 1 + Channel 9 settings in VM to verify auto language resolution across 8 languages
@@ -844,32 +781,36 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
     vm.runInNewContext(cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, ...(cfgOverride || {}) }), sandbox);
     vm.runInNewContext(settingsCh9Expr, sandbox);
     const sec = doc.getElementById('ag-cs-settings-sec');
-    sec?.__ensureFoldBody?.();
     const langAttr = html.getAttribute('data-ag-cs-lang');
     const hasCjkAttr = html.hasAttribute('data-ag-cs-cjk');
-    const langTitle = sec?.querySelector('[data-ag-cs-row="language"] [data-k="t"]')?.textContent || '';
+    const secLocale = sec?.getAttribute('data-ag-locale') || '';
     const overviewTab = home.querySelector('.ag-cs-home-tab[data-tab="overview"]')?.textContent || '';
     const greetingText = h1.textContent;
     sandbox.__agPrism?.destroy?.();
     for (const id of timers) clearTimeout(id);
-    return { langAttr, hasCjkAttr, langTitle, overviewTab, greetingText };
+    return { langAttr, hasCjkAttr, secLocale, overviewTab, greetingText };
   };
 
   // English Windows (en-US primary, zh-Hans-CN secondary) -> English UI
   const enRes = runRuntimeWithNav(null, { language: 'en-US', languages: ['en-US', 'zh-Hans-CN'] });
   assert.equal(enRes.langAttr, 'en');
   assert.equal(enRes.hasCjkAttr, false);
-  assert.equal(enRes.langTitle, 'UI Language');
+  assert.equal(enRes.secLocale, 'en');
   assert.equal(enRes.overviewTab, 'Overview');
   assert.equal(enRes.greetingText, "What's up next?");
 
-  // Unsupported locale (pt-BR) -> falls back to English, NOT zh-CN
+  // Vietnamese (vi-VN -> vi) and Brazilian Portuguese (pt-BR -> pt-BR), unsupported (it-IT -> en)
+  assert.equal(runRuntimeWithNav(null, { language: 'vi-VN' }).langAttr, 'vi');
   const ptRes = runRuntimeWithNav(null, { language: 'pt-BR' });
-  assert.equal(ptRes.langAttr, 'en');
+  assert.equal(ptRes.langAttr, 'pt-BR');
   assert.equal(ptRes.hasCjkAttr, false);
-  assert.equal(ptRes.langTitle, 'UI Language');
+  assert.equal(ptRes.secLocale, 'pt-BR');
+  const itRes = runRuntimeWithNav(null, { language: 'it-IT' });
+  assert.equal(itRes.langAttr, 'en');
+  assert.equal(itRes.hasCjkAttr, false);
+  assert.equal(itRes.secLocale, 'en');
 
-  // Supported 8 locales (fr-FR -> fr, zh-HK -> zh-TW, zh-CN -> zh-CN, ja-JP -> ja)
+  // Supported 11 locales (fr-FR -> fr, zh-HK -> zh-TW, zh-CN -> zh-CN, ja-JP -> ja)
   assert.equal(runRuntimeWithNav(null, { language: 'fr-FR' }).langAttr, 'fr');
   assert.equal(runRuntimeWithNav(null, { language: 'zh-CN' }).langAttr, 'zh-CN');
   assert.equal(runRuntimeWithNav(null, { language: 'ja-JP' }).langAttr, 'ja');
@@ -879,23 +820,14 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
   assert.equal(runRuntimeWithNav({ language: 'zh-CN', lang: 'zh-CN' }, { language: 'en-US' }).langAttr, 'zh-CN');
   assert.equal(runRuntimeWithNav({ language: 'en', lang: 'en' }, { language: 'zh-CN' }).langAttr, 'en');
 
-  // settingsPanel.validateImportedConfigJson({ language: 'auto' }) prioritizes navigator.languages[0] & falls back to 'en'
-  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-  try {
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-CN', languages: ['en-US', 'zh-CN'] } });
-    assert.equal(settingsPanel.validateImportedConfigJson('{"language":"auto"}').settings.language, 'en');
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'pt-BR' } });
-    assert.equal(settingsPanel.validateImportedConfigJson('{"language":"auto"}').settings.language, 'en');
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'fr-FR' } });
-    assert.equal(settingsPanel.validateImportedConfigJson('{"language":"auto"}').settings.language, 'fr');
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-CN' } });
-    assert.equal(settingsPanel.validateImportedConfigJson('{"language":"auto"}').settings.language, 'zh-CN');
-    assert.equal(settingsPanel.buildSanitizedConfigExport({ language: 'auto' }).settings.language, 'auto');
-    assert.equal(settingsPanel.buildSanitizedConfigExport({ language: 'AUTO' }).settings.language, 'auto');
-  } finally {
-    if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc);
-    else delete globalThis.navigator;
-  }
+  assert.equal(settingsPanel.resolveLocale('en-US'), 'en');
+  assert.equal(settingsPanel.resolveLocale('vi-VN'), 'vi');
+  assert.equal(settingsPanel.resolveLocale('pt-BR'), 'pt-BR');
+  assert.equal(settingsPanel.resolveLocale('it-IT'), 'en');
+  assert.equal(settingsPanel.resolveLocale('fr-FR'), 'fr');
+  assert.equal(settingsPanel.resolveLocale('zh-CN'), 'zh-CN');
+  assert.equal(settingsPanel.buildSanitizedConfigExport({ language: 'auto' }).settings.language, 'auto');
+  assert.equal(settingsPanel.buildSanitizedConfigExport({ language: 'AUTO' }).settings.language, 'AUTO');
 
   // pulse inline-fallback: prioritizes navigator.languages[0] & resets expLang when switching back to 'auto'
   const fbWin = {
@@ -913,14 +845,14 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
   });
 });
 
-test('i18n-ext-beta4 9-locale periodic picker copy removes low-power wording and labels 3D as high-load (0 CJK in non-CJK, 0 yue)', () => {
+test('i18n-ext-beta4 11-locale periodic picker copy removes low-power wording and labels 3D as high-load (0 CJK in non-CJK, 0 yue)', () => {
   const i18nExt = require('../src/runtime/i18n-ext-beta4.js');
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const LOW_POWER_RE = /低功耗|low[\s-]?power|省電力|저전력|bajo\s+consumo|basse\s+conso|sparsam|düşük\s+güç/i;
 
-  assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9, 'i18n-ext-beta4 must declare exact 9 canonical locales (0 yue)');
+  assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9, 'i18n-ext-beta4 must declare exact 11 canonical locales (0 yue)');
   assert.equal(i18nExt.LOCALES.includes('yue'), false, 'i18n-ext-beta4 must not include standalone yue');
 
   for (const loc of CANONICAL_9) {

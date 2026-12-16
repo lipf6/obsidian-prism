@@ -308,7 +308,7 @@
         }
         return;
       }
-      const [cols, rows] = gridOf(w, h), pf = isPerf(pm), was2d = mOf(fl) === '2d', drop2d = pChg && pf && was2d;
+      const _gr = gridOf(w, h), cols = _gr[0], rows = _gr[1], pf = isPerf(pm), was2d = mOf(fl) === '2d', drop2d = pChg && pf && was2d;
       const inPlace = !!cv && !lostF && !drop2d && cols > 0 && rows > 0 && !isNo(fl) && isF(fl?.resize);
       setDim(w, h); st.dpr = dpr; pw = cv ? round(cols * CW * dpr) : 0; ph = cv ? round(rows * CH * dpr) : 0;
       shrunk = drawn = false; f1 = true;

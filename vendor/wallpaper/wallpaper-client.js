@@ -12,7 +12,7 @@
   const TINT_ATTR = 'data-ag-wp-tint';
   const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
   const MAX_RECIPES = 64;
-  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '']];
+  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true']];
   const L0_GLOW = ['196,210,232,0.58', '176,192,220,0.48', '164,178,204,0.38', '148,162,188,0.28'].map((v, i) => ['--ag-wp-glow-' + i, `rgba(${v})`]);
   const L0_VARS = ['opacity', 'blur', 'filter', 'blur-pad', 'dim', 'fit'].map((k) => '--ag-prism-wp-' + k).concat(L0_GLOW.map((p) => p[0]));
 
@@ -27,6 +27,7 @@
     'html[data-ag-prism-wallpaper="on"] #ag-prism-wallpaper-root{opacity:1;visibility:visible;}',
     '#ag-prism-wallpaper-root .ag-prism-wp-media{position:absolute;inset:calc(-1 * var(--ag-prism-wp-blur-pad,0px));width:calc(100% + 2 * var(--ag-prism-wp-blur-pad,0px));height:calc(100% + 2 * var(--ag-prism-wp-blur-pad,0px));object-fit:var(--ag-prism-wp-fit,cover);object-position:center;opacity:var(--ag-prism-wp-opacity,0.28);filter:var(--ag-prism-wp-filter,blur(4px));transform:translateZ(0);pointer-events:none;user-select:none;display:block;}',
     '#ag-prism-wallpaper-root .ag-prism-wp-dim{position:absolute;inset:0;pointer-events:none;background-color:rgba(8,10,14,var(--ag-prism-wp-dim,0.45));}',
+    'html[data-ag-wp-live="light"] #ag-prism-wallpaper-root .ag-prism-wp-dim{background-color:rgba(246,249,255,var(--ag-wp-veil-alpha,0.34));}',
     'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"])>body:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent!important;background-color:transparent!important;}',
     'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent!important;background-color:transparent!important;}',
     'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) [data-testid="plugin-theme-home-wallpaper"],html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) .ag-cs-ripple-host{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;}',
@@ -35,6 +36,27 @@
 
   const isObj = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
   const isFn = (v) => typeof v === 'function';
+  const readHostCfg = (w, k) => w?.__agPrism?.getState?.()?.cfg?.[k] ?? w?.__agPrismDock?.getState?.()?.config?.[k];
+  const isIgnoreReducedMotion = (d, w) => Boolean(d?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm') === '1' || readHostCfg(w, 'ignoreReducedMotion') === true);
+  const isMotionOff = (d, w) => {
+    const a = d?.documentElement?.getAttribute?.('data-ag-cs-motion');
+    return a === 'off' ? true : (a ? false : readHostCfg(w, 'motionLevel') === 'off');
+  };
+  const isSystemReducedMotion = (d, w) => {
+    if (isIgnoreReducedMotion(d, w)) return false;
+    const g = w?.__agPrismReducedMotionGuard || G.__agPrismReducedMotionGuard, fn = w?.__agPrismReducedMotion || G.__agPrismReducedMotion;
+    if (g && fn === g.isReducedMotion && isFn(g.querySystemReducedMotion)) { try { return Boolean(g.querySystemReducedMotion(w)); } catch {} }
+    if (isFn(fn) && (!g || fn !== g.isReducedMotion)) { try { return Boolean(fn(d, w)); } catch {} }
+    try { return Boolean(w?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches); } catch {}
+    return false;
+  };
+  const isRmActive = (d, w) => isMotionOff(d, w) || d?.documentElement?.getAttribute?.('data-ag-cs-battery-saving') === '1' || isSystemReducedMotion(d, w);
+  const detectL0Theme = (d) => {
+    const h = d?.documentElement, b = d?.body, dt = String(h?.getAttribute?.('data-ag-cs-theme') || h?.getAttribute?.('data-theme') || b?.getAttribute?.('data-theme') || '').trim().toLowerCase();
+    if (dt === 'light' || dt === 'dark') return dt;
+    for (const n of [h, b]) { const c = n?.classList; if (c && (c.contains('theme-light') || c.contains('light-theme') || c.contains('light'))) return 'light'; }
+    return 'dark';
+  };
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const str = (v, fb = '') => (typeof v === 'string' ? v : fb);
   const bool = (v, fb) => (v === undefined ? fb : Boolean(v));
@@ -197,33 +219,51 @@
     const bridge = opts.bridge || createWallpaperBridge(win, (cfg) => { if (!destroyed) applyConfig(cfg); });
     const subs = new Set(), qCmds = [];
     let state = normalizeWallpaperConfig({ enabled: false });
-    let destroyed = false, winBlurred = false, l1 = null, l1Factory = null, l1Hash = '', rtReq = false, pendHot = false, pendCfg = null, lastError = '', lastConfigMutSeq = -1, applyEpoch = 0;
+    let destroyed = false, winBlurred = false, l1 = null, l1Factory = null, l1Hash = '', rtReq = false, pendHot = false, pendCfg = null, lastError = '', lastConfigMutSeq = -1, lastConfigMutEpoch = '', applyEpoch = 0;
     try { if (isFn(doc.hasFocus) && doc.hasFocus() === false) winBlurred = true; } catch {}
 
-    let l0Root = null, l0Dim = null, l0Media = null, l0Tag = '', l0Src = '', l0Sheet = null;
+    let l0Root = null, l0Dim = null, l0Media = null, l0Tag = '', l0Src = '', l0Sheet = null, l0VisBound = false, l0BlurBound = false;
+
+    const shouldPauseL0 = () => {
+      if (destroyed || !state.enabled || isHole() || doc.hidden || isRmActive(doc, win)) return true;
+      const html = doc.documentElement;
+      if (html && isFn(html.getAttribute) && html.getAttribute('data-ag-pp-open') === '1' && /^(performance|eco)$/.test(String(html.dataset?.agCsPerfMode || html.getAttribute('data-ag-cs-perf-mode') || '').trim().toLowerCase())) return true;
+      return Boolean(state.pauseOnBlur !== false && (winBlurred || html?.getAttribute?.('data-ag-cs-win-blur') === '1'));
+    };
+    const syncL0Video = () => { if (!destroyed && !l1 && l0Tag === 'VIDEO' && l0Media) { if (shouldPauseL0()) l0Media.pause?.(); else l0Media.play?.()?.catch?.(() => {}); } };
+    const onL0Vis = () => syncL0Video(), onL0Blur = () => { winBlurred = true; syncL0Video(); }, onL0Focus = () => { winBlurred = false; syncL0Video(); };
+    const setL0Blur = (on) => {
+      if (l0BlurBound === on) return;
+      l0BlurBound = on;
+      const m = on ? 'addEventListener' : 'removeEventListener';
+      try { win[m]?.('blur', onL0Blur); win[m]?.('focus', onL0Focus); } catch {}
+    };
+    function unbindL0Listeners() {
+      if (l0VisBound) { l0VisBound = false; try { doc.removeEventListener?.('visibilitychange', onL0Vis); } catch {} }
+      setL0Blur(false);
+    }
+    function syncL0Listeners() {
+      if (destroyed || l1 || !l0Root || !state.enabled) { unbindL0Listeners(); return; }
+      if (!l0VisBound) { l0VisBound = true; try { doc.addEventListener?.('visibilitychange', onL0Vis); } catch {} }
+      setL0Blur(state.pauseOnBlur !== false);
+    }
 
     const notify = () => { const snap = getState(); for (const fn of subs) { try { fn(snap); } catch {} } };
     const emitL0Vars = (on) => { try { const CE = win.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null), d = { detail: on ? { tint: '1', l0: true } : { tint: '0', persona: null, overlayBg: '', overlayFg: '', l0: true } }; win.dispatchEvent?.(CE ? new CE('ag-prism-wp-vars-updated', d) : { type: 'ag-prism-wp-vars-updated', ...d }); } catch {} };
     const isHole = () => Boolean(doc.body && (doc.body.getAttribute?.('data-has-browser-hole') === 'true' || doc.body.getAttribute?.('data-has-drawer-browser-hole') === 'true'));
-    const detectSlotKey = () => 'dark';
     const getEffSlot = () => 'dark';
     const getFactory = () => win?.__agPrismWallpaperRuntimeFactory || G.__agPrismWallpaperRuntimeFactory || bundledRuntimeFactory;
 
     function detachL0Sheet() {
       if (!l0Sheet) return;
-      const target = l0Sheet;
-      l0Sheet = null;
-      try {
-        if (doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) {
-          doc.adoptedStyleSheets = Array.from(doc.adoptedStyleSheets).filter((s) => s !== target);
-        }
-      } catch {}
+      const t = l0Sheet; l0Sheet = null;
+      try { if (doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) doc.adoptedStyleSheets = Array.from(doc.adoptedStyleSheets).filter((s) => s !== t); } catch {}
     }
 
     function ensureL0Style() {
       try {
         const SC = win.CSSStyleSheet || (typeof CSSStyleSheet === 'function' ? CSSStyleSheet : null);
-        if (SC && isFn(SC.prototype?.replaceSync) && 'adoptedStyleSheets' in doc && doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) {
+        if (SC && isFn(SC.prototype?.replaceSync) && doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) {
           if (!l0Sheet) {
             const s = new SC(); s.__agWpSheet = 1; s.replaceSync(L0_FALLBACK_CSS);
             const cur = Array.from(doc.adoptedStyleSheets);
@@ -241,6 +281,7 @@
     }
 
     function unmountL0(rmStyle) {
+      unbindL0Listeners();
       if (l0Media) { if (l0Tag === 'VIDEO') releaseVideoElement(l0Media); try { l0Media.remove?.(); } catch {} }
       l0Media = null; l0Tag = ''; l0Src = ''; l0Dim = null;
       if (l0Root) { try { l0Root.remove?.(); } catch {} l0Root = null; }
@@ -282,7 +323,7 @@
         html.removeAttribute?.('data-ag-wp-bright-veil');
         setP(html, L0_GLOW);
         if (hole) { html.setAttribute(HOLE_ATTR, '1'); html.removeAttribute?.(LIVE_ATTR); html.removeAttribute?.(TINT_ATTR); }
-        else { html.removeAttribute?.(HOLE_ATTR); html.setAttribute(LIVE_ATTR, 'dark'); html.setAttribute(TINT_ATTR, '1'); }
+        else { html.removeAttribute?.(HOLE_ATTR); html.setAttribute(LIVE_ATTR, detectL0Theme(doc)); html.setAttribute(TINT_ATTR, '1'); }
       }
       const wantTag = mType === 'video' ? 'VIDEO' : 'IMG';
       if (!l0Media || l0Tag !== wantTag || l0Src !== url) {
@@ -314,15 +355,9 @@
         if (typeof state.convOverlay === 'number') doc.body.style.setProperty?.('--ag-prism-wp-conv-scrim', `${Math.round(state.convOverlay * 100)}%`);
         else doc.body.style.removeProperty?.('--ag-prism-wp-conv-scrim');
       }
-      const ppOpen = Boolean(
-        html && isFn(html.getAttribute) && html.getAttribute('data-ag-pp-open') === '1' &&
-        /^(performance|eco)$/.test(String(html.dataset?.agCsPerfMode || html.getAttribute('data-ag-cs-perf-mode') || '').trim().toLowerCase())
-      );
       l0Root.hidden = hole;
-      if (wantTag === 'VIDEO' && l0Media) {
-        if (hole || doc.hidden || ppOpen || (state.pauseOnBlur !== false && winBlurred)) l0Media.pause?.();
-        else l0Media.play?.()?.catch?.(() => {});
-      }
+      syncL0Listeners();
+      syncL0Video();
       emitL0Vars(!hole);
       notify();
     }
@@ -338,8 +373,8 @@
     function ensureL1() {
       if (destroyed) return null;
       const f = getFactory();
-      if (isFn(f)) { attachRuntimeModules(f); return l1; }
-      if (l1) return l1;
+      if (isFn(f)) { attachRuntimeModules(f); if (l1) unbindL0Listeners(); return l1; }
+      if (l1) { unbindL0Listeners(); return l1; }
       if (state.enabled && !rtReq && bridge.isOnline()) {
         rtReq = true;
         const onFb = () => { rtReq = false; if (!destroyed && !l1 && pendHot && state.enabled) { pendHot = false; pendCfg = null; renderL0(); } };
@@ -381,6 +416,8 @@
 
     function applyConfig(nextCfg) {
       if (destroyed || !nextCfg || typeof nextCfg !== 'object') return getState();
+      const rawEpoch = typeof nextCfg.configMutEpoch === 'string' ? nextCfg.configMutEpoch.trim() : '';
+      if (rawEpoch && rawEpoch !== lastConfigMutEpoch) { lastConfigMutSeq = -1; lastConfigMutEpoch = rawEpoch; }
       const rawSeq = nextCfg.configMutSeq;
       if (rawSeq !== undefined && rawSeq !== null && rawSeq !== '') {
         const seq = Number(rawSeq);
@@ -430,8 +467,11 @@
       return res;
     }
 
+    function resetMutSeq() { lastConfigMutSeq = -1; lastConfigMutEpoch = ''; l1?.resetMutSeq?.(); }
+
     function sync(bootCfg) {
       if (destroyed) return;
+      if (bootCfg && typeof bootCfg === 'object' && bootCfg.resetMutSeq) resetMutSeq();
       if (bootCfg && typeof bootCfg === 'object' && (hasOwn(bootCfg, 'mediaPath') || hasOwn(bootCfg, 'slots'))) applyConfig(bootCfg);
       else if (state.enabled) { if (l1) { l1.syncHoleAvoidance(); l1.syncVideoPlayback(); } else if (!pendHot) renderL0(); }
       if (bridge.isOnline()) void refresh();
@@ -475,15 +515,25 @@
       return bridge.resetMediaPreset({ slot: 'dark', ...(mk ? { mediaKey: mk } : {}) });
     }
 
+    const getRmFlags = () => {
+      const live = Boolean(state.enabled && !destroyed);
+      return {
+        pausedByReducedMotion: Boolean(live && isRmActive(doc, win)),
+        pausedByMotionOff: Boolean(live && isMotionOff(doc, win)),
+        pausedBySystemReducedMotion: Boolean(live && isSystemReducedMotion(doc, win)),
+        ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
+      };
+    };
+
     function getState() {
       if (l1) return l1.getState();
-      const slotKey = detectSlotKey(), eff = getEffSlot(), slot = state.slots[eff] || state.slots.dark;
+      const eff = getEffSlot(), slot = state.slots[eff] || state.slots.dark;
       return {
-        ...state, activeSlotKey: slotKey, effectiveSlotKey: eff, adaptiveTint: state.adaptiveTint !== false,
+        ...state, activeSlotKey: eff, effectiveSlotKey: eff, adaptiveTint: state.adaptiveTint !== false,
         activeSlot: slot, mediaKey: computeMediaKey(slot, eff),
         stage: slot.stage || 'melt', scene: 'conv', narrow: false, focalPoint: { fx: 0.5, fy: 0.42 },
         renderMode: l0Media ? 'http' : 'idle', lastError, holeHidden: isHole(),
-        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused),
+        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused), ...getRmFlags(),
         hasObjectUrl: false, bridgeOnline: bridge.isOnline(), peekActive: false, splitActive: false, splitPct: 50,
       };
     }
@@ -496,8 +546,8 @@
         lastError, mediaTag: l0Tag, mediaKey: computeMediaKey(state.slots[eff] || state.slots.dark, eff),
         hasRoot: Boolean(l0Root?.parentElement), hasStyle: Boolean(l0Sheet || doc.getElementById?.(STYLE_ID)),
         hasPlaque: false, hasPulseLine: false, holeHidden: isHole(),
-        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused),
-        hasObjectUrl: false, activeObjectUrl: '', listenersBound: false,
+        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused), ...getRmFlags(),
+        hasObjectUrl: false, activeObjectUrl: '', listenersBound: Boolean(l0VisBound || l0BlurBound),
       };
     }
 
@@ -511,14 +561,14 @@
       try { if ('__agPrismWallpaperHud' in G) G.__agPrismWallpaperHud = null; } catch {}
       const hadL1 = Boolean(l1);
       if (l1) { l1.destroy(); l1 = l1Factory = null; l1Hash = ''; }
-      unmountL0(!hadL1); bridge.dispose();
+      unbindL0Listeners(); unmountL0(!hadL1); bridge.dispose();
     }
 
     const api = {
-      sync, refresh, applyConfig, previewVisualVars, resetMediaPreset,
+      sync, refresh, applyConfig, resetMutSeq, previewVisualVars, resetMediaPreset,
       syncHoleAvoidance: () => (l1 ? l1.syncHoleAvoidance() : isHole()),
-      syncVideoPlayback: () => { if (l1) l1.syncVideoPlayback(); else if (state.enabled && !pendHot) renderL0(); },
-      shouldPauseVideo: () => (l1 ? l1.shouldPauseVideo() : true),
+      syncVideoPlayback: () => { if (l1) l1.syncVideoPlayback(); else if (state.enabled && !pendHot) { if (l0Root) syncL0Video(); else renderL0(); } },
+      shouldPauseVideo: () => (l1 ? l1.shouldPauseVideo() : shouldPauseL0()),
       setPeek: (a) => (ensureL1() ? l1.setPeek(a) : false),
       setSplit: (a, p) => (ensureL1() ? l1.setSplit(a, p) : false),
       openHud, handleCommand, attachRuntimeModules, attachProceduralEngine,
@@ -530,7 +580,7 @@
 
   let exported = {
     WALLPAPER_ROOT_ID: ROOT_ID, WALLPAPER_STYLE_ID: STYLE_ID, WALLPAPER_HTML_ATTR: HTML_ATTR, WALLPAPER_CSS: L0_FALLBACK_CSS,
-    computeMediaKey, normalizeWallpaperConfig, createWallpaperBridge, createWallpaperClient, releaseVideoElement,
+    computeMediaKey, normalizeWallpaperConfig, createWallpaperBridge, createWallpaperClient, releaseVideoElement, isIgnoreReducedMotion, isMotionOff, isSystemReducedMotion,
   };
 
   if (typeof module === 'object' && module.exports && isFn(require)) {
@@ -539,9 +589,8 @@
     const pM = require('./home-plaque.js'), prM = require('./wallpaper-procedural.js'), rtM = require('./wallpaper-runtime.js');
     bundledRuntimeFactory = rtM.createWallpaperRuntime;
     exported = {
-      ...cM, ...dM, ...tM, ...csM, ...lM, ...lvM, ...pM,
-      WALLPAPER_PROCEDURAL: prM, computeMediaKey: dM.computeMediaKey, normalizeWallpaperConfig,
-      createWallpaperBridge, createWallpaperClient, createWallpaperRuntime: rtM.createWallpaperRuntime, releaseVideoElement,
+      ...exported, ...cM, ...dM, ...tM, ...csM, ...lM, ...lvM, ...pM,
+      WALLPAPER_PROCEDURAL: prM, computeMediaKey: dM.computeMediaKey, createWallpaperRuntime: rtM.createWallpaperRuntime,
     };
     module.exports = exported;
   }

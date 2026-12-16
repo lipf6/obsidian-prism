@@ -180,10 +180,12 @@
     return [h0, ...best];
   }
 
-  function solvePrismCh(H, tL, tC, ach) {
+  function solvePrismCh(H, tL, tC, ach, isLight) {
     let h = normH(H), tl = tL, tc = tC;
     if (!ach) { const fx = fixDislikedOklch(tl, tc, h, { strict: true }); h = fx.H; tl = fx.L; tc = fx.C; }
-    const lLo = ach ? 0.764 : 0.724, lHi = ach ? 0.856 : 0.836;
+    const lLo = isLight ? (ach ? 0.46 : 0.505) : (ach ? 0.764 : 0.724);
+    const lHi = isLight ? (ach ? 0.57 : 0.585) : (ach ? 0.856 : 0.836);
+    if (isLight) tc = cl(tc, ach ? 0.055 : 0.13, ach ? 0.095 : 0.19, ach ? 0.075 : 0.155);
     let bL = cl(tl, lLo, lHi, (lLo + lHi) * 0.5), bC = maxSrgbC(bL, h);
     if (bC < tc) {
       let oL = bL, oS = -1, oC = bC;
@@ -194,14 +196,17 @@
   }
 
   function derivePrismSpectrumTokens(swatches, activeRimRgb, isLight, isMono, archOrDna) {
+    const light = Boolean(isLight);
     const raw = (activeRimRgb ? [activeRimRgb] : []).concat(isArr(swatches) ? swatches.map((s) => (s && s.rgb) || s) : []), oks = [];
     for (let i = 0; i < raw.length; i++) { const rgb = raw[i] ? parseRgb(raw[i], null) : null; if (rgb) oks.push(srgbToOklch(rgb)); }
     const bOk = oks[0] || srgbToOklch([91, 137, 214]), swS = computeSwatchCircularStats(oks), dO = isObj(archOrDna) ? archOrDna : null;
-    const persona = classifyWallpaperPersona(dO ? { ...swS, ...dO, ...(dO.chromaProfile || {}) } : swS, false, isMono === true ? true : undefined);
+    const persona = classifyWallpaperPersona(dO ? { ...swS, ...dO, ...(dO.chromaProfile || {}) } : swS, light, isMono === true ? true : undefined);
     const anc = bOk.C >= 0.025 ? bOk : (oks.find((o) => o.C >= 0.025) || bOk);
     if (persona === 'achromatic-silver') {
       const w = anc.C >= 0.008 && anc.H >= 25 && anc.H <= 85;
-      const o = (w ? [68, 344, 286, 222] : [222, 286, 344, 68]).map((h, i) => solvePrismCh(h, (w ? [0.84, 0.8, 0.78, 0.8] : [0.8, 0.78, 0.8, 0.84])[i], (w ? [0.106, 0.114, 0.122, 0.116] : [0.116, 0.122, 0.114, 0.106])[i], true));
+      const ls = light ? (w ? [0.50, 0.53, 0.48, 0.55] : [0.48, 0.52, 0.50, 0.55]) : (w ? [0.84, 0.8, 0.78, 0.8] : [0.8, 0.78, 0.8, 0.84]);
+      const cs = light ? [0.065, 0.072, 0.078, 0.068] : (w ? [0.106, 0.114, 0.122, 0.116] : [0.116, 0.122, 0.114, 0.106]);
+      const o = (w ? [68, 344, 286, 222] : [222, 286, 344, 68]).map((h, i) => solvePrismCh(h, ls[i], cs[i], true, light));
       return { sp0: pk(o[0]), sp1: pk(o[1]), sp2: pk(o[2]), sp3: pk(o[3]), isMonochrome: true, persona, glow0: pk(o[0]), glow1: pk(o[1]), glow2: pk(o[2]), glow3: pk(o[3]), glowMeta: { mode: 'achromatic-opal', template: 'opal', groundHue: null, deltaH: 180, deltaE: 0.45 } };
     }
     const H0 = clnH(anc.C >= 0.015 ? anc.H : 240, max(anc.C, 0.16)), dH = [H0], mR = dO?.chromaProfile?.realSwatchCount;
@@ -217,8 +222,15 @@
       while (u.length < 4) u.push(exp[u.length % exp.length]);
       hues = orderHuesCyclically(u[0], u.slice(1));
     }
-    const isM = persona === 'muted-pastel', o = hues.map((h, i) => solvePrismCh(h, (isM ? [0.78, 0.74, 0.8, 0.83] : [0.76, 0.73, 0.78, 0.82])[i], (isM ? [0.162, 0.154, 0.158, 0.148] : [0.188, 0.178, 0.182, 0.164])[i], false));
+    const isM = persona === 'muted-pastel';
+    const lVec = light ? (isM ? [0.52, 0.55, 0.51, 0.57] : [0.515, 0.545, 0.51, 0.565]) : (isM ? [0.78, 0.74, 0.8, 0.83] : [0.76, 0.73, 0.78, 0.82]);
+    const cVec = light ? (isM ? [0.145, 0.138, 0.142, 0.134] : [0.168, 0.158, 0.162, 0.148]) : (isM ? [0.162, 0.154, 0.158, 0.148] : [0.188, 0.178, 0.182, 0.164]);
+    const o = hues.map((h, i) => solvePrismCh(h, lVec[i], cVec[i], false, light));
     const base = { sp0: pk(o[0]), sp1: pk(o[1]), sp2: pk(o[2]), sp3: pk(o[3]), isMonochrome: false, persona };
+    if (light) {
+      const g = hues.map((h, i) => solvePrismCh(h, [0.51, 0.54, 0.505, 0.56][i], [0.178, 0.164, 0.168, 0.152][i], false, true));
+      return { ...base, glow0: pk(g[0]), glow1: pk(g[1]), glow2: pk(g[2]), glow3: pk(g[3]), glowMeta: { mode: 'light-jewel-ink', template: 'jewel', groundHue: r2(H0), deltaH: 0, deltaE: 0.35 } };
+    }
     return { ...base, ...deriveBreakoutGlowTokens(dO || swatches, activeRimRgb, base, false) };
   }
 

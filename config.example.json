@@ -2,6 +2,7 @@
   "language": "auto",
   "lang": "auto",
   "palette": "obsidian",
+  "preAstraPalette": "",
   "themeOverride": "auto",
   "lightPreset": "crystal",
   "darkAuraStyle": "prism",
@@ -11,6 +12,7 @@
   "targetFps": "180",
   "telemetryModule": "auto",
   "telemetryQuotaMode": "compact",
+  "telemetryPassiveQuotaOnly": false,
   "effortSliderModule": "auto",
   "effortMemory": "on",
   "periodicModelPicker": "standard",
@@ -79,5 +81,9 @@
   "composerDrafts": "off",
   "inlineDiff": "on",
   "strictInputFocus": "on",
-  "batterySaver": "off"
+  "batterySaver": "off",
+  "codexFlow": "on",
+  "sideStage": "on",
+  "sideStageMiniPod": "off",
+  "nativeSkin": "on"
 }

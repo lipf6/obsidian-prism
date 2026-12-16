@@ -566,21 +566,21 @@ test('AntigravityClient: 120s Probe proxy reuse (15m OS recheck), iterative byte
     try {
       const srv1 = await client.discover();
       assert.equal(srv1.mode, 'renderer-proxy');
-      assert.equal(osDiscoverCalls, 1);
+      assert.equal(osDiscoverCalls, 0);
       assert.equal(probeCalls, 1);
 
-      // +130s (>120s cacheTtl, <15m OS recheck): Probe reuse only, 0 OS scans
+      // +130s (>120s cacheTtl): Probe reuse only, 0 OS scans
       fakeNow += 130000;
       const srv2 = await client.discover();
       assert.equal(srv2.mode, 'renderer-proxy');
-      assert.equal(osDiscoverCalls, 1, 'TTL refresh within 15m must reuse renderer-proxy via Probe only');
+      assert.equal(osDiscoverCalls, 0, 'TTL refresh must reuse renderer-proxy via Probe with 0 OS scans');
       assert.equal(probeCalls, 2);
 
-      // +15m (>=900s): triggers OS recheck cleanly
+      // +15m (>=900s): remains renderer-proxy only with 0 OS scans
       fakeNow += 900000;
       const srv3 = await client.discover();
       assert.equal(srv3.mode, 'renderer-proxy');
-      assert.equal(osDiscoverCalls, 2, '15m OS recheck boundary must scan processes once');
+      assert.equal(osDiscoverCalls, 0, 'Pure renderer-proxy mode never scans OS processes');
       assert.equal(probeCalls, 3);
 
       // 0e7ceaf freshContext & estimatedAfterCompaction fast-refresh must remain intact
@@ -602,7 +602,7 @@ test('AntigravityClient: 120s Probe proxy reuse (15m OS recheck), iterative byte
       oversizeToggle = true;
       await assert.rejects(() => client.call('GetCascadeTrajectory', { cascadeId: CID_A, force: true }), /超过采集上限/);
       assert.equal(client.server?.mode, 'renderer-proxy', 'PROXY_PAYLOAD_LIMIT must not invalidate healthy renderer-proxy');
-      assert.equal(osDiscoverCalls, 2, 'Non-transport payload cap error must not trigger OS rescan');
+      assert.equal(osDiscoverCalls, 0, 'Non-transport payload cap error must not trigger OS rescan');
     } finally {
       client.dispose();
     }
@@ -975,4 +975,101 @@ test('B10-12: >8MB oversize proxy trajectory caches lightweight MetricsStore sna
   assert.equal(execCalls, 1, 'getCombinedMemoryStatsAsync must spawn tasklist.exe only once');
   assert.equal(combined.ls.totalMb, 1024);
   assert.equal(combined.agyFamily.totalMb, 1536);
+});
+
+test('Daemon boot/main anti-ping-pong signatures and >50MB / >1200ms heavy trajectory circuit breaker', async (t) => {
+  const { isObsidianPrismDaemonCommandLine } = await import('../src/daemon/pid-lock.mjs');
+  const {
+    createScopedRendererClient,
+    invokeRendererLsRpc,
+    HEAVY_TRAJECTORY_DB_BYTES,
+    HEAVY_TRAJECTORY_RPC_MS,
+  } = await import('../src/daemon/telemetry-scope.mjs');
+  const { fetchUsageRollupBatch } = await import('../src/daemon/telemetry-service.mjs');
+
+  // 1) Command-line recognizer accepts relative boot.mjs, main.mjs, and ../daemon/main.mjs
+  assert.equal(isObsidianPrismDaemonCommandLine('"C:\\Program Files\\nodejs\\node.exe" boot.mjs'), true);
+  assert.equal(isObsidianPrismDaemonCommandLine('Antigravity.exe --import=file:///x/sidecar_sdk/register_loader.js boot.mjs'), true);
+  assert.equal(isObsidianPrismDaemonCommandLine('Antigravity.exe --import=file:///x/sidecar_sdk/register_loader.js ../daemon/main.mjs'), true);
+  assert.equal(isObsidianPrismDaemonCommandLine('Antigravity.exe --type=renderer boot.mjs'), false);
+
+  // 2) >50MB .db size (via lstatSync or dbSize) immediately trips heavy circuit and uses PeekContextState without GetCascadeTrajectory
+  const tmpDir = mkTempDir('prism-heavy-traj-');
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const heavyCid = '22222222-2222-4222-8222-222222222222';
+  const slowCid = '33333333-3333-4333-8333-333333333333';
+  const logs = [];
+  const rpcCounts = { getTraj: 0, peek: 0 };
+  const entry = {
+    pageId: 'p-heavy',
+    sidebarDocument: 1,
+    _usageScopeVerified: true,
+    session: { closed: false },
+  };
+
+  let fakeNow = 10_000;
+  const origNow = Date.now;
+  Date.now = () => fakeNow;
+  t.after(() => { Date.now = origNow; });
+
+  const telMock = {
+    _rootDir: ROOT,
+    _conversationsDir: tmpDir,
+    _scopedTrajCache: new Map(),
+    _scopedTrajInFlight: new Map(),
+    _backendSummariesCache: new Map(),
+    _usageDiskCache: new Map(),
+    _quotaForceRefreshGuard: { prepare: (b) => ({ action: 'proceed', body: b }), recordSuccess: () => fakeNow },
+    log: (m) => logs.push(m),
+    _getSessions: () => new Map(),
+    getUsageDiskCache: () => new Map(),
+    getRendererRpcCandidates: () => [entry],
+    discoverLocalAppConversations: async () => ({ conversations: [] }),
+    invokeRendererLsRpc: async (method, body) => {
+      if (method === 'GetCascadeTrajectory') {
+        rpcCounts.getTraj += 1;
+        if (body?.cascadeId === slowCid) fakeNow += HEAVY_TRAJECTORY_RPC_MS + 250;
+        return { status: 'CASCADE_RUN_STATUS_IDLE', numTotalSteps: 42, trajectory: { cascadeId: body?.cascadeId, steps: [], generatorMetadata: [] } };
+      }
+      if (method === 'PeekContextState') {
+        rpcCounts.peek += 1;
+        return { status: 'CASCADE_RUN_STATUS_IDLE', stepCount: 99, contextWindowUsage: { estimatedTokensUsed: 12000 } };
+      }
+      if (method === 'GetAllCascadeTrajectories') {
+        return { trajectorySummaries: {} };
+      }
+      return {};
+    },
+  };
+
+  const client = createScopedRendererClient(telMock, entry, 'local', { strictEntry: true });
+  telMock.ensureLsClient = async () => client;
+
+  // Case A: >50MB dbSize bypasses GetCascadeTrajectory on very first call
+  const heavyRes = await client.trajectory(heavyCid, { dbSize: HEAVY_TRAJECTORY_DB_BYTES + 1024 });
+  assert.equal(heavyRes.heavyCircuitOpen, true);
+  assert.equal(heavyRes.numTotalSteps, 99);
+  assert.equal(rpcCounts.getTraj, 0, 'Heavy >50MB trajectory must never call GetCascadeTrajectory');
+  assert.equal(rpcCounts.peek, 1, 'Heavy trajectory must fallback to lightweight PeekContextState');
+
+  // Case B: RPC latency >1200ms trips circuit so subsequent force call skips GetCascadeTrajectory
+  await client.trajectory(slowCid, { dbSize: 1024 });
+  assert.equal(rpcCounts.getTraj, 1);
+  assert.equal(telMock._heavyTrajectoryIds.has(slowCid), true);
+  const slowSecond = await client.trajectory(slowCid, { force: true });
+  assert.equal(slowSecond.heavyCircuitOpen, true);
+  assert.equal(rpcCounts.getTraj, 1, 'Subsequent force call after >1200ms trip must skip GetCascadeTrajectory');
+  assert.equal(rpcCounts.peek, 2);
+
+  // Case C: fetchUsageRollupBatch skips GetCascadeTrajectory when heavy circuit is open
+  const rollup = await fetchUsageRollupBatch(
+    telMock,
+    [{ id: heavyCid, stepCount: 99, dbSize: HEAVY_TRAJECTORY_DB_BYTES + 1024 }],
+    { entry, scopeKey: 'local' }
+  );
+  assert.equal(rollup.ok, true);
+  assert.equal(rollup.records.length, 1);
+  assert.equal(rollup.records[0].heavyCircuitOpen, true);
+  assert.equal(rpcCounts.getTraj, 1, 'fetchUsageRollupBatch must also bypass GetCascadeTrajectory for heavy conversations');
+  assert.ok(logs.some((l) => l.includes('Heavy trajectory circuit opened')));
 });

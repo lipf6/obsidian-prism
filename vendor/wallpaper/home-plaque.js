@@ -221,6 +221,50 @@
       builtin_monolith: 'Monolit Meridyeni',
       untitled: 'Etkin Eser',
     },
+    vi: {
+      'anime-vibrant': 'Anime rực rỡ',
+      'dark-neon': 'Neon đêm',
+      'bright-scenic': 'Phong cảnh sáng',
+      'minimal-editorial': 'Phòng tranh tối giản',
+      tone_crimson: 'Đỏ thẫm',
+      tone_cobalt: 'Xanh coban',
+      tone_emerald: 'Ngọc lục bảo',
+      tone_amber: 'Hổ phách',
+      tone_violet: 'Tím',
+      tone_cyan: 'Xanh lơ',
+      tone_rose: 'Hồng',
+      tone_silver: 'Bạc',
+      peek: 'Xem ảnh gốc',
+      hide: 'Ẩn thẻ',
+      builtin_obsidian: 'Obsidian Caustics',
+      builtin_caustics: 'Obsidian Caustics',
+      builtin_daylight: 'Rèm nắng',
+      builtin_mica: 'Mica lỏng',
+      builtin_monolith: 'Kinh tuyến Monolith',
+      untitled: 'Tác phẩm hiện tại',
+    },
+    'pt-BR': {
+      'anime-vibrant': 'Anime Vibrante',
+      'dark-neon': 'Neon Noturno',
+      'bright-scenic': 'Paisagem Clara',
+      'minimal-editorial': 'Galeria Mínima',
+      tone_crimson: 'Carmesim',
+      tone_cobalt: 'Cobalto',
+      tone_emerald: 'Esmeralda',
+      tone_amber: 'Âmbar',
+      tone_violet: 'Violeta',
+      tone_cyan: 'Ciano',
+      tone_rose: 'Rosa',
+      tone_silver: 'Prata',
+      peek: 'Segurar p/ Espiar',
+      hide: 'Ocultar Placa',
+      builtin_obsidian: 'Cáusticas Obsidiana',
+      builtin_caustics: 'Cáusticas Obsidiana',
+      builtin_daylight: 'Persianas Diurnas',
+      builtin_mica: 'Mica Líquida',
+      builtin_monolith: 'Meridiano Monólito',
+      untitled: 'Obra Atual',
+    },
   });
 
   function resolvePlaqueLocale(doc, win) {
@@ -245,6 +289,8 @@
     if (raw.startsWith('fr')) return 'fr';
     if (raw.startsWith('de')) return 'de';
     if (raw.startsWith('tr')) return 'tr';
+    if (raw.startsWith('vi') || raw === 'vietnamese') return 'vi';
+    if (raw.startsWith('pt') || raw.startsWith('portugu')) return 'pt-BR';
     return 'en';
   }
 

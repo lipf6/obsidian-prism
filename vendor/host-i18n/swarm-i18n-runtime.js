@@ -340,13 +340,16 @@
   }
   return false;
  }
+ function isNoI18nMarked(el) {
+  return getAttr(el, 'data-ag-no-i18n') !== null || getAttr(el, 'data-agy-i18n') !== null || getAttr(el, 'data-agi18n-ignore') === 'true';
+ }
  function isCompletelySkippedSubtree(el) {
   if (!el || el.nodeType !== 1) return true;
   var tag = getTag(el);
   if (SKIP_SUBTREE_TAGS[tag]) return true;
   var id = getId(el);
   if (id && SKIP_SUBTREE_IDS[id]) return true;
-  if (getAttr(el, 'data-ag-no-i18n') !== null || getAttr(el, 'data-agy-i18n') !== null) return true;
+  if (isNoI18nMarked(el)) return true;
   return false;
  }
  function isInsideChannelTabs(el) {
@@ -437,7 +440,7 @@
    if (cid && SKIP_SUBTREE_IDS[cid]) return { allow: false, isOption: false };
    var ctag = getTag(cur);
    if (SKIP_SUBTREE_TAGS[ctag] || ctag === 'SVG') return { allow: false, isOption: false };
-   if (getAttr(cur, 'data-ag-no-i18n') !== null || getAttr(cur, 'data-agy-i18n') !== null) {
+   if (isNoI18nMarked(cur)) {
     return { allow: false, isOption: false };
   }
    if (hasAnyClass(cur, EXEMPT_TEXT_CLASSES)) {
