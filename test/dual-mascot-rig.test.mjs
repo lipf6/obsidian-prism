@@ -466,6 +466,7 @@ function createInteractiveStageHarness(opts = {}) {
   const mockDoc = {
     hidden: false,
     defaultView: {
+      ...opts.windowEvents,
       devicePixelRatio: 1,
       localStorage,
       matchMedia: () => ({ matches: false }),
@@ -651,7 +652,14 @@ test('three-stage chromaResonance state machine, diagonal spectrum flow, crystal
   assert.notEqual(cA, cB, 'Chroma coat must vary diagonally across (gx + gy)');
   assert.notEqual(cA, cShadow, 'Shadow pixels must use darkened matching hue for blocky volume');
 
-  const h1 = createInteractiveStageHarness({ miniPileEnabled: true, reducedMotion: false });
+  const windowEvents = new EventTarget();
+  const h1 = createInteractiveStageHarness({
+    miniPileEnabled: true, reducedMotion: false,
+    windowEvents: {
+      addEventListener: windowEvents.addEventListener.bind(windowEvents),
+      removeEventListener: windowEvents.removeEventListener.bind(windowEvents),
+    },
+  });
   try {
     // 搭起 3 层塔（clawd -> cowboy -> cat），但在前置编码门禁达成前连点 4 次绝不误触发
     h1.stage.stackOnto('cowboy', 'clawd');
@@ -679,6 +687,19 @@ test('three-stage chromaResonance state machine, diagonal spectrum flow, crystal
       [...catCanvasColors].some((c) => c.toUpperCase() === '#FFFFFF'),
       'Chroma cat must paint pure #FFFFFF crystal ear glints'
     );
+
+    const fx = h1.host.children.find((el) => el.className === 'ag-v2-chroma-fx');
+    assert.ok(fx.width > 0 && fx.height > 0, 'Awakening must allocate the spark surface');
+    windowEvents.dispatchEvent(new Event('blur'));
+    assert.deepEqual([fx.width, fx.height], [0, 0], 'Paused sparks must release their surface');
+    assert.equal(h1.stage.getLayoutSnapshot().chromaResonance.sparkCount, 0);
+    for (const id of ['clawd', 'cat']) {
+      const canvas = h1.findActorEl(id).children.find((el) => el.className === 'ag-v2-mascot-canvas');
+      assert.ok(canvas.width > 0 && canvas.height > 0, 'A visible, unfocused window must keep its actors');
+    }
+    windowEvents.dispatchEvent(new Event('focus'));
+    // The airborne cat can immediately emit one fresh trail particle.
+    assert.ok(h1.stage.getLayoutSnapshot().chromaResonance.sparkCount <= 1, 'Focus must not replay the burst');
 
     // 验证跨会话重挂载自动恢复炫彩形态，且叠塔连点 4 次可自由切回原色紫猫
     const h2 = createInteractiveStageHarness({
@@ -1637,6 +1658,7 @@ test('Issue #2/#4/#5 regressions: RLE fillRect batching pixel-equivalence, tier-
     const blurSnap = stage.getLayoutSnapshot();
     assert.equal(blurSnap.perf.timerIntervalMs, 0, 'data-ag-cs-win-blur="1" must stop mascot timer to 0fps');
     assert.equal(blurSnap.perf.timerPaused, true);
+    assert.equal(blurSnap.perf.vramReclaimed, false, 'Keep the last visible frame on blur');
     const tickAtBlur = blurSnap.actors[0].tick;
     await new Promise((r) => setTimeout(r, 230));
     assert.equal(stage.getLayoutSnapshot().actors[0].tick, tickAtBlur, 'Zero ticks may fire while data-ag-cs-win-blur="1"');
@@ -4398,6 +4420,97 @@ test('window blur during mid-air flight keeps transition active until grounded a
       await new Promise((r) => setTimeout(r, 30));
     }
     assert.equal(landed, true, 'Airborne mascot must land to y=0 before win-blur pauses heartbeat');
+  } finally {
+    stage.dispose();
+  }
+});
+
+test('superseded mid-air flight never leaves a stale ballistic flag that blocks airborne gravity recovery', async () => {
+  const htmlAttrs = new Map();
+  const mockHtml = {
+    setAttribute(k, v) { htmlAttrs.set(k, String(v)); },
+    getAttribute(k) { return htmlAttrs.get(k) ?? null; },
+    hasAttribute(k) { return htmlAttrs.has(k); },
+    removeAttribute(k) { htmlAttrs.delete(k); },
+  };
+  const mockWin = { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+  const gradientStub = { addColorStop() {} };
+  const mkCtx = () => new Proxy({}, {
+    get: (o, p) => (p in o ? o[p] : () => gradientStub),
+    set: (o, p, v) => { o[p] = v; return true; },
+  });
+  const makeNode = (tag) => {
+    const listeners = new Map(), attrs = new Map(), children = [];
+    return {
+      tagName: tag.toUpperCase(),
+      ownerDocument: null,
+      clientWidth: 720,
+      width: 96,
+      height: 84,
+      className: '',
+      dataset: {},
+      style: {},
+      children,
+      get firstChild() { return children[0] || null; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) { children.push(c); return c; },
+      removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); return c; },
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 720, bottom: 84, width: 720, height: 84 }),
+      addEventListener(t, f) { if (!listeners.has(t)) listeners.set(t, new Set()); listeners.get(t).add(f); },
+      removeEventListener(t, f) { listeners.get(t)?.delete(f); },
+      dispatch(t, ev = {}) { for (const fn of [...(listeners.get(t) || [])]) fn({ type: t, button: 0, preventDefault() {}, stopPropagation() {}, ...ev }); },
+      getContext: (k) => (k === '2d' ? mkCtx() : null),
+    };
+  };
+  const doc = {
+    hidden: false,
+    documentElement: mockHtml,
+    defaultView: mockWin,
+    createElement(tag) { const n = makeNode(tag); n.ownerDocument = doc; return n; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const hostEl = doc.createElement('div');
+  const stage = rig.mountDualMascotStage(hostEl, { mascot: 'quad', miniPileEnabled: false, reducedMotion: false });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // clawd has no cat/whale "loaf" sleeping pose, so the poke path stays deterministic regardless of wall clock
+  const snapC = () => stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd');
+  const waitGround = async (ms) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (snapC().footY === 0) return true;
+      await sleep(25);
+    }
+    return snapC().footY === 0;
+  };
+  try {
+    const clawdEl = hostEl.children.find((n) => n.getAttribute('data-mascot-id') === 'clawd');
+    assert.ok(clawdEl, 'Clawd actor must mount in quad mode');
+
+    // 1) Poke #1 on the ground: anticipation hop, then land.
+    clawdEl.dispatch('pointerdown', { clientX: 480, clientY: 70 });
+    clawdEl.dispatch('pointerup', { clientX: 480, clientY: 70 });
+    assert.equal(await waitGround(2500), true, 'Poke #1 hop must land');
+    assert.equal(snapC().pokeCount, 1);
+
+    // 2) Toss it high so the next press happens mid-air.
+    clawdEl.dispatch('pointerdown', { clientX: 480, clientY: 70 });
+    clawdEl.dispatch('pointermove', { clientX: 480, clientY: 15, buttons: 1 });
+    clawdEl.dispatch('pointerup', { clientX: 480, clientY: 15 });
+    await sleep(80);
+    assert.ok(snapC().footY < -10, `Expected clawd airborne after toss, got footY=${snapC().footY}`);
+
+    // 3) Press-and-release on the airborne pet. The press cancels the toss; while held (> 1 heartbeat tick)
+    //    the airborne gravity safety net relaunches a fall; the release (poke #2) supersedes that fall.
+    clawdEl.dispatch('pointerdown', { clientX: 480, clientY: 20 });
+    await sleep(160);
+    assert.ok(snapC().footY < -1, `Expected clawd still airborne during the press, got footY=${snapC().footY}`);
+    clawdEl.dispatch('pointerup', { clientX: 480, clientY: 20 });
+    assert.equal(snapC().pokeCount, 2);
+
+    assert.equal(await waitGround(3000), true, `Superseded flight must not strand the pet mid-air (footY=${snapC().footY})`);
   } finally {
     stage.dispose();
   }

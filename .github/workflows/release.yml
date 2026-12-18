@@ -34,6 +34,7 @@ jobs:
       # if required credentials are missing, or if a stable release tag uses an empty/test-signing policy.
       # Explicit SIGNPATH_ENABLED='false' is allowed with a warning for unsigned transitional builds.
       - name: "[SignPath Preflight] Validate signing configuration"
+        id: signing
         shell: pwsh
         env:
           SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ENABLED }}
@@ -44,6 +45,9 @@ jobs:
         run: |
           $isStable = -not $env:TAG_NAME.Contains('-')
           $enabled = if ($null -ne $env:SIGNPATH_ENABLED) { $env:SIGNPATH_ENABLED.Trim().ToLowerInvariant() } else { '' }
+          # Every downstream branch consumes this single normalized decision.
+          $decision = if ($enabled -eq 'true') { 'true' } else { 'false' }
+          "enabled=$decision" | Out-File -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           if ($enabled -eq 'false') {
             if ($isStable) {
               Write-Host "::warning::Stable release tag '$($env:TAG_NAME)' running with explicit SIGNPATH_ENABLED=false (unsigned transitional build while production certificate CSR is pending)."
@@ -88,14 +92,14 @@ jobs:
 
       - name: "[SignPath Step 1/6] Upload unsigned wgc-bridge.exe artifact"
         id: upload-unsigned-wgc-bridge
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: unsigned-wgc-bridge
           path: dist/unsigned/wgc-bridge/obsidian-prism-wgc-bridge.exe
           retention-days: 1
       - name: "[SignPath Step 2/6] Sign obsidian-prism-wgc-bridge.exe via SignPath Foundation"
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -108,11 +112,20 @@ jobs:
           output-artifact-directory: dist/signed-wgc-bridge
       # Default unsigned staging path (runs when SIGNPATH_ENABLED != 'true' so wgc-trust & DLC packing share one unified flow)
       - name: Stage unsigned obsidian-prism-wgc-bridge.exe (SignPath disabled)
-        if: ${{ vars.SIGNPATH_ENABLED != 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'false' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/signed-wgc-bridge | Out-Null
           Copy-Item dist/unsigned/wgc-bridge/obsidian-prism-wgc-bridge.exe dist/signed-wgc-bridge/obsidian-prism-wgc-bridge.exe -Force
+
+      - name: Verify production signature on obsidian-prism-wgc-bridge.exe
+        if: ${{ steps.signing.outputs.enabled == 'true' && !contains(github.ref_name, '-') }}
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath 'dist/signed-wgc-bridge/obsidian-prism-wgc-bridge.exe' -ErrorAction Stop
+          if ($signature.Status -ne 'Valid' -or !$signature.SignerCertificate) {
+            throw "Invalid production signature ($($signature.Status))"
+          }
 
       - name: "[DLC Trust 2.5/6] Register wgc-bridge.exe SHA-256 into trust roots"
         id: wgc-trust
@@ -135,23 +148,23 @@ jobs:
         run: node scripts/build-dlc-pack.mjs --pack wallpaper-scene-engine --exe dist/signed-wgc-bridge/obsidian-prism-wgc-bridge.exe --out-dir dist/dlc --release-tag "$env:TAG_NAME"
 
       - name: Build standalone Windows installer (unsigned default)
-        if: ${{ vars.SIGNPATH_ENABLED != 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'false' }}
         run: npm run build:installer
 
       # Signed watcher.exe & installer.exe (built AFTER src/config/dlc-trust-roots.cjs is updated with signed WGC SHA-256)
       - name: "[SignPath Step 3/6] Build unsigned watcher.exe"
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         run: node scripts/build-installer.mjs --watcher-only --out dist/unsigned/obsidian-prism-watcher.exe
       - name: "[SignPath Step 3.5/6] Upload unsigned watcher.exe artifact"
         id: upload-unsigned-watcher
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: unsigned-watcher
           path: dist/unsigned/obsidian-prism-watcher.exe
           retention-days: 1
       - name: "[SignPath Step 4/6] Sign watcher.exe via SignPath Foundation"
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -162,19 +175,28 @@ jobs:
           github-artifact-id: ${{ steps.upload-unsigned-watcher.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: dist/signed-watcher
+      - name: Verify production signature on obsidian-prism-watcher.exe
+        if: ${{ steps.signing.outputs.enabled == 'true' && !contains(github.ref_name, '-') }}
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath 'dist/signed-watcher/obsidian-prism-watcher.exe' -ErrorAction Stop
+          if ($signature.Status -ne 'Valid' -or !$signature.SignerCertificate) {
+            throw "Invalid production signature ($($signature.Status))"
+          }
+
       - name: "[SignPath Step 5/6] Build installer.exe embedding signed watcher.exe"
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         run: node scripts/build-installer.mjs --prebuilt-watcher dist/signed-watcher/obsidian-prism-watcher.exe --out dist/unsigned/obsidian-prism-installer.exe
       - name: "[SignPath Step 5.5/6] Upload unsigned installer.exe artifact"
         id: upload-unsigned-installer
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: unsigned-installer
           path: dist/unsigned/obsidian-prism-installer.exe
           retention-days: 1
       - name: "[SignPath Step 6/6] Sign installer.exe via SignPath Foundation"
-        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        if: ${{ steps.signing.outputs.enabled == 'true' }}
         uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -185,6 +207,15 @@ jobs:
           github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: dist
+
+      - name: Verify production signature on obsidian-prism-installer.exe
+        if: ${{ steps.signing.outputs.enabled == 'true' && !contains(github.ref_name, '-') }}
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath 'dist/obsidian-prism-installer.exe' -ErrorAction Stop
+          if ($signature.Status -ne 'Valid' -or !$signature.SignerCertificate) {
+            throw "Invalid production signature ($($signature.Status))"
+          }
 
       - uses: actions/upload-artifact@v7
         with:

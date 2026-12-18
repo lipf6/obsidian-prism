@@ -8,6 +8,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { probeWindowsStorageBusySync, probeWindowsStorageBusyAsync, probeStorageBaselineDriftSync } from './archive-storage-probe.mjs';
 import {
   WIN_ANTIGRAVITY_EXE_RE,
+  WIN_TASKLIST_NO_MATCH_RE,
   parseCsvFields,
   decodeWindowsConsoleOutput,
   formatProbeErrorCode,
@@ -642,21 +643,26 @@ export function evaluateWindowsFastLoopGuardSync(opts = {}) {
       if (lsCheckState.lastCheckedAt && now >= lsCheckState.lastCheckedAt && now - lsCheckState.lastCheckedAt < lsCheckIntervalMs) {
         return { running: false, blockers: [], ignoredAcp: [], ignoredSidecars: [] };
       }
-      lsCheckState.lastCheckedAt = now;
     }
     const rawCsv = tasklistCsv !== null && tasklistCsv !== undefined
       ? tasklistCsv
-      : exec('tasklist.exe', ['/FI', 'IMAGENAME eq language_server*', '/NH', '/FO', 'CSV'], { encoding: 'buffer', windowsHide: true, timeout: 3000, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-    const csvText = decodeWindowsConsoleOutput(rawCsv);
-    for (const rawLine of String(csvText || '').split(/\r?\n/)) {
+      : exec('tasklist.exe', ['/FI', 'IMAGENAME eq language_server*', '/NH', '/FO', 'CSV'], { encoding: 'buffer', windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    const csvText = decodeWindowsConsoleOutput(rawCsv).trim();
+    for (const rawLine of csvText.split(/\r?\n/)) {
+      if (WIN_TASKLIST_NO_MATCH_RE.test(rawLine.trim())) continue;
       const fields = parseCsvFields(rawLine);
+      if (tasklistCsv == null && (!WIN_LS_ONLY_PROCESS_RE.test(fields[0]) || !/^[1-9]\d*$/.test(fields[1]))) {
+        return { running: true, blockers: [{ imageName: '<invalid-tasklist-csv>', pid: 0 }], ignoredAcp: [], ignoredSidecars: [] };
+      }
       if (fields.length >= 2 && WIN_LS_ONLY_PROCESS_RE.test(fields[0])) {
         return { running: true, blockers: [{ imageName: fields[0], pid: Number(fields[1]) || 0 }], ignoredAcp: [], ignoredSidecars: [] };
       }
     }
+    // Cache only a completed, clear probe. Slow queries and blockers must not consume the next interval.
+    if (lsCheckState && lsCheckIntervalMs > 0 && tasklistCsv == null) lsCheckState.lastCheckedAt = nowFn();
     return { running: false, blockers: [], ignoredAcp: [], ignoredSidecars: [] };
   } catch (err) {
-    return { running: true, blockers: [{ imageName: `<probe-error:${String(err?.code || 'ERR')}>`, pid: 0 }], ignoredAcp: [], ignoredSidecars: [] };
+    return { running: true, blockers: [{ imageName: `<probe-error:${formatProbeErrorCode(err)}>`, pid: 0 }], ignoredAcp: [], ignoredSidecars: [] };
   }
 }
 

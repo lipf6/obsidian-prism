@@ -1509,3 +1509,26 @@ test('Audit A6: _tryReuseLiveHostPort rejects commandLineObservable=false when l
   const explicitPort = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
   assert.equal(explicitPort.port, 9333);
 });
+
+test('#448 repeated version mismatch stops reinjection, recovers after repair and resets on navigation', async () => {
+  const daemon = makeMinimalDaemon();
+  let count = 0, version = 'old';
+  const { entry } = makeMockEntry({ evalHandler: async expr => {
+    if (expr === daemon.injectExpr) { count++; return { status: 'ok' }; }
+    return { ready: true, isHostDom: true, hasPrism: true, prismAttr: version,
+      hasRepoBridge: true, hasThoughtBridge: true, hasUsageBridge: true };
+  } });
+  const tick = () => daemon.verifyAndHealEntry(entry, true);
+  for (let i = 0; i < 9; i++) await tick();
+  assert.equal(count, 3);
+  assert.equal((await tick()).versionMismatch, true);
+  entry.sidebarDocument++;
+  await tick();
+  assert.equal(count, 4);
+  version = cdp.PLUGIN_VERSION;
+  assert.equal((await tick()).ready, true);
+  assert.equal(entry.versionMismatch, null);
+  version = 'old';
+  await tick();
+  assert.equal(count, 5);
+});

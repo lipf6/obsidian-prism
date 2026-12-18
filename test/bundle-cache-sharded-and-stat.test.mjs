@@ -13,8 +13,9 @@ const { createBundleCache } = require(path.join(ROOT, 'src', 'compiler', 'bundle
 const { createCh1Compiler } = require(path.join(ROOT, 'src', 'compiler', 'ch1-bundle.cjs'));
 const { createCh1Templates } = require(path.join(ROOT, 'src', 'compiler', 'ch1-templates.cjs'));
 const { createBundleCacheIo } = require(path.join(ROOT, 'src', 'compiler', 'bundle-cache-io.cjs'));
-const { DEFAULT_CONFIG, PLUGIN_VERSION } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
+const { DEFAULT_CONFIG } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
 const cdp = require(path.join(ROOT, 'cdp.js'));
+const { PLUGIN_VERSION } = cdp;
 
 test('OPT-04: isShardedCachePath detects custom sharded directories and mascotBondCore shard slot resolves cleanly', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-shard-custom-'));
@@ -149,7 +150,7 @@ test('OPT-04: noDiskCache compile followed by cachePath reuses curMem without re
   }
 });
 
-test('OPT-05: bundle-cache-io memoizes 27 shared self-source statSync calls across multi-channel fast-stat checks', () => {
+test('OPT-05: bundle-cache-io memoizes shared compiler and channel file stats across multi-channel fast-stat checks', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-stat-memo-'));
   const cacheDir = path.join(tmpDir, '.bundle-cache');
   fs.mkdirSync(cacheDir, { recursive: true });
@@ -188,9 +189,10 @@ test('OPT-05: bundle-cache-io memoizes 27 shared self-source statSync calls acro
     const channels = cdp.CHANNEL_REGISTRY.filter((ch) => ch.shouldEnable(enabledCfg));
 
     const origStatSync = fs.statSync;
-    let statCalls = 0;
+    let statCalls = 0, hits = 0, sharedReads = 0;
     fs.statSync = (...args) => {
       statCalls += 1;
+      if (args[0] === path.join(ROOT, 'cdp.js')) sharedReads++;
       return origStatSync(...args);
     };
     try {
@@ -198,7 +200,8 @@ test('OPT-05: bundle-cache-io memoizes 27 shared self-source statSync calls acro
       try {
         for (const ch of channels) {
           const fileEntries = ch.files.map((rel) => ({ rel, fullPath: path.join(ROOT, ...rel.split('/')) }));
-          io.tryReadChannelCacheHitSync(cacheDir, ch.id, () => '', { fileEntries, opts: { sharded: true } });
+          const lookup = io.tryReadChannelCacheHitSync(cacheDir, ch.id, () => '', { fileEntries, opts: { sharded: true } });
+          if (lookup.hit && lookup.usedFastStat) hits++;
         }
       } finally {
         io.endStatEpoch();
@@ -207,7 +210,8 @@ test('OPT-05: bundle-cache-io memoizes 27 shared self-source statSync calls acro
       fs.statSync = origStatSync;
     }
 
-    // Without memoization, 16 channels * 27 selfFiles ~= 432+ statSync calls; with memoization <= 140 total
+    assert.ok(hits > 1, 'must verify real disk hits, not just count failed lookups');
+    assert.equal(sharedReads, 1, 'a shard miss must not evict the shared source snapshot');
     assert.ok(statCalls < 150, `Expected < 150 statSync calls across ${channels.length} channels, got ${statCalls}`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

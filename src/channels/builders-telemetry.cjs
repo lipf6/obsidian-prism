@@ -6,7 +6,6 @@ const path = require('path');
 const vm = require('vm');
 const {
   getFileSig,
-  sha256Text,
   computeHash,
   serializeJsonForEval,
 } = require('../utils/fs-safe.cjs');
@@ -50,6 +49,7 @@ const TELEMETRY_CFG_KEYS = Object.freeze([
   'telemetryMetrics',
   'telemetrySpeedCard',
   'telemetryCardOrder',
+  'telemetryVialMode',
   'language',
   'lang',
 ]);
@@ -373,17 +373,6 @@ function createTelemetryChannelBuilders({ rootDir, readConfig, bundleCache }) {
       fileEntries,
       opts,
       compileFn,
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 
@@ -400,6 +389,7 @@ function createTelemetryChannelBuilders({ rootDir, readConfig, bundleCache }) {
       ...(typeof cfg.telemetryMetrics === 'string' && cfg.telemetryMetrics ? { telemetryMetrics: cfg.telemetryMetrics } : {}),
       ...(cfg.telemetrySpeedCard === true ? { telemetrySpeedCard: true } : {}),
       ...(cfg.telemetryCardOrder !== undefined ? { telemetryCardOrder: cfg.telemetryCardOrder } : {}),
+      ...(cfg.telemetryVialMode !== undefined ? { telemetryVialMode: cfg.telemetryVialMode } : {}),
       language: cfg.language,
       ...(cfg.__fallbackDelayMs !== undefined ? { __fallbackDelayMs: cfg.__fallbackDelayMs } : {}),
     });

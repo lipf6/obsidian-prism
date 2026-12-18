@@ -2411,6 +2411,11 @@ test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runti
   }
   const topEntries = buildCommon.collectOptionalOmniTopEntries();
   const topNames = new Set(topEntries.map((e) => e.name));
+  assert.equal(topEntries.length, topNames.size, 'shared channel files must appear only once in the installer');
+  for (const name of ['src/runtime/host-ls-bridge.js', 'src/runtime/annotation-basket.js']) {
+    const source = fs.readFileSync(path.join(ROOT_DIR, name), 'utf8');
+    assert.equal(topEntries.find(e => e.name === name)?.data.toString('utf8'), cdp.minifyJs(source));
+  }
   for (const name of expectedNames) {
     assert.equal(topNames.has(name), true, `collectOptionalOmniTopEntries must include ${name}`);
   }
@@ -3283,9 +3288,9 @@ test('#433 Watcher single-sovereignty lock: ShouldSuppressNativeDaemonRespawn su
 });
 
 test(
-  'Windows watcher.exe de-residency: setup removes startup shortcut & resident --watch; --once-archive and --once-relaunch escape 0x2000 Job Object safely',
+  'Windows watcher.exe de-residency: setup removes startup shortcut & resident --watch; --once-archive and --once-relaunch respect Windows job membership',
   { skip: process.platform !== 'win32' ? 'Windows-only de-residency E2E test' : false },
-  async () => {
+  async (t) => {
     const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
     const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
     const oneShotCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs'), 'utf8');
@@ -3294,9 +3299,14 @@ test(
     assert.equal(setupCs.includes('--watch --dir '), false, 'setup must NOT launch resident --watch on install');
     assert.ok(setupCs.includes('st["watcherResident"]'), 'setup --status must report watcherResident');
     assert.ok(setupCs.includes('st["watcherMode"] = "on-demand"'), 'setup --status must report on-demand mode');
-    assert.ok(watcherCs.includes('9BA05972-F6A8-11CF-A442-00A0C90A8F39'), 'watcher must use Explorer IShellWindows COM CLSID');
+    assert.ok(watcherCs.includes('9BA05972-F6A8-11CF-A442-00A0C90A8F39') && watcherCs.includes('TryRelaunchViaExplorerDesktopShell'), 'watcher must keep Level 2 Explorer IShellWindows COM fallback');
     assert.ok(watcherCs.includes('--once-archive') && watcherCs.includes('--once-relaunch') && watcherCs.includes('--once-relaunch-prompt'), 'watcher must implement all one-shot modes');
-    assert.ok(watcherCs.includes('NeedsJobEscape()') && watcherCs.includes('CreateProcessW(') && watcherCs.includes('ErrorAccessDenied'), 'watcher must use Level 1 CreateProcessW + Level 2 Explorer COM escape on err=5');
+    assert.ok(watcherCs.includes('CreateProcessW(') && watcherCs.includes('CreateBreakawayFromJob') && watcherCs.includes('CreateSuspended'), 'watcher must use Level 1 CreateProcessW with suspended job inspection');
+    assert.match(watcherCs, /return !IsProcessInJob\(GetCurrentProcess\(\), IntPtr.Zero, out inJob\) \|\| inJob;/);
+    assert.ok(watcherCs.includes('IsImmediateJobFreeOfKillOnClose()') && watcherCs.includes('IsParentTrustedWindowsExplorer()'), 'watcher must validate Level 2 Explorer shell children without NODE_TEST_CONTEXT bypass');
+    const guardMatch = watcherCs.match(/private\s+static\s+bool\s+EnforceChildEscapedJobGuard\s*\([^)]*\)[\s\S]*?\n\s{8}\}/);
+    assert.ok(guardMatch && !guardMatch[0].includes('NODE_TEST_CONTEXT'), 'EnforceChildEscapedJobGuard must never bypass job guard via NODE_TEST_CONTEXT');
+    assert.equal(oneShotCs.match(/EnforceChildEscapedJobGuard\(/g)?.length, 2);
     assert.ok(watcherCs.includes('EnforceChildEscapedJobGuard(') && oneShotCs.includes('EnforceChildEscapedJobGuard('), 'watcher must enforce bidirectional fail-closed job escape');
     assert.ok(watcherCs.includes('OneShotWatchdogMs = 210000') && watcherCs.includes('180000, out ec'), 'watcher must allow up to 180s archive + 210s watchdog');
     assert.ok(watcherCs.includes('string.IsNullOrEmpty(_logFile)'), 'watcher Log() must record --once-* diagnostics when _logFile is set');
@@ -3312,7 +3322,20 @@ test(
     try {
       buildInstaller({ watcherOnly: true, outputPath: watcherExe });
 
-      // 1) --once-archive claims pending task, runs script, exits 0, leaves zero .watch.pid
+      // 0) Direct --escaped invocation from inside an arbitrary job must fail closed (exit 2)
+      const directBlockTask = path.join(workDir, '.relaunch-task-blocked.json');
+      fs.writeFileSync(directBlockTask, '{}', 'utf8');
+      for (const args of [['--once-archive', '--archive-dir', archDir], ['--once-relaunch', '--task-file', directBlockTask]]) {
+        const result = path.join(workDir, args[0] + '-direct-escaped.json');
+        await assert.rejects(
+          runExe(watcherExe, [...args, '--dir', workDir, '--plugin-dir', pluginDir, '--escaped', '--out', result], 10000),
+          /exited with code 2$/
+        );
+        assert.equal(JSON.parse(fs.readFileSync(result, 'utf8')).message, 'one-shot job membership not cleared');
+      }
+      assert.ok(fs.existsSync(directBlockTask));
+
+      // 1) --once-archive claims pending task, runs script (via Level 1 or Level 2 Explorer fallback), exits 0, leaves zero .watch.pid
       const archMarker = path.join(workDir, 'arch-marker.txt');
       fs.writeFileSync(
         path.join(scDir, 'conversation-archive.mjs'),
@@ -3325,102 +3348,121 @@ test(
         'utf8'
       );
       const archOut = path.join(workDir, 'arch-out.json');
-      await runExe(watcherExe, ['--once-archive', '--dir', workDir, '--archive-dir', archDir, '--plugin-dir', pluginDir, '--out', archOut], 15000);
-      await waitFor(() => (fs.existsSync(archMarker) && fs.existsSync(archOut) ? true : null), 8000, 100);
-      assert.ok(fs.readFileSync(archMarker, 'utf8').startsWith('--run-task='));
-      assert.equal(fs.existsSync(path.join(archDir, '.archive-task-pending.json')), false);
-      assert.equal(fs.existsSync(path.join(workDir, '.watch.pid')), false);
-      assert.ok(fs.existsSync(path.join(workDir, 'watch.log')), '--once-archive must persist watch.log diagnostics');
-
-      // 1b) --once-relaunch-prompt exits cleanly (0) when suppressed and logs nothing invasive
-      const promptOut = path.join(workDir, 'prompt-out.json');
-      await runExe(watcherExe, ['--once-relaunch-prompt', '--dir', workDir, '--plugin-dir', pluginDir, '--out', promptOut, '--no-relaunch-prompt'], 10000);
-      assert.equal(JSON.parse(fs.readFileSync(promptOut, 'utf8')).ok, true);
-
-      // 2) --once-relaunch refuses non-Antigravity exePath & unsafe args and deletes task file
-      const badTask = path.join(workDir, '.relaunch-task-bad.json');
-      const badOut = path.join(workDir, 'bad-out.json');
-      fs.writeFileSync(badTask, JSON.stringify({ hostPid: 999999, exePath: process.execPath, args: ['--remote-debugging-port=0'] }), 'utf8');
-      await assert.rejects(() => runExe(watcherExe, ['--once-relaunch', '--task-file', badTask, '--escaped', '--out', badOut], 10000));
-      assert.equal(fs.existsSync(badTask), false, 'Rejected task file must be cleaned up');
-      assert.equal(JSON.parse(fs.readFileSync(badOut, 'utf8')).ok, false);
-
-      const badArgTask = path.join(workDir, '.relaunch-task-badarg.json');
-      const stubDir = path.join(workDir, 'stub');
-      fs.mkdirSync(stubDir, { recursive: true });
-      const stubExe = path.join(stubDir, 'Antigravity.exe');
-      const relaunchMarker = path.join(workDir, 'relaunch-marker.txt');
-      const stubCs = path.join(workDir, 'stub.cs');
-      fs.writeFileSync(
-        stubCs,
-        `using System; using System.IO; class S { static void Main(string[] a) { File.WriteAllText(${JSON.stringify(relaunchMarker)}, string.Join("|", a) + "|ENV=" + (Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE") ?? "")); } }`,
-        'utf8'
-      );
-      const csc = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-      execFileSync(csc, ['/nologo', `/out:${stubExe}`, stubCs]);
-
-      fs.writeFileSync(badArgTask, JSON.stringify({ hostPid: 999999, exePath: stubExe, args: ['not-a-flag'] }), 'utf8');
-      await assert.rejects(() => runExe(watcherExe, ['--once-relaunch', '--task-file', badArgTask, '--escaped'], 10000));
-      assert.equal(fs.existsSync(badArgTask), false);
-
-      // 3) --once-relaunch valid stub Antigravity.exe + app_storage.json suspend/restore + loopback CDP Browser.close
-      let browserCloseHit = false;
-      const appStoragePath = path.join(workDir, 'app_storage.json');
-      fs.writeFileSync(appStoragePath, JSON.stringify({ runInBackground: 'true', keep: 1 }), 'utf8');
-      cdpSrv = http.createServer((req, res) => {
-        const p = cdpSrv.address().port;
-        if (req.url === '/json/version') {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ Browser: 'Electron/35', webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/browser/test` }));
-          return;
-        }
-        res.writeHead(404);
-        res.end();
-      });
-      cdpSrv.on('upgrade', (req, socket) => {
-        socket.on('error', () => {});
-        const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-        socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-        socket.on('data', (chunk) => {
-          if (chunk.length < 6) return;
-          const masked = (chunk[1] & 0x80) !== 0;
-          const len = chunk[1] & 0x7f;
-          const off = masked ? 6 : 2;
-          const raw = chunk.subarray(off, off + len);
-          const text = (masked ? Buffer.from(raw.map((b, i) => b ^ chunk[2 + (i & 3)])) : raw).toString('utf8');
-          if (text.includes('Browser.close')) {
-            browserCloseHit = true;
-            const resp = Buffer.from('{"id":1,"result":{}}', 'utf8');
-            socket.write(Buffer.concat([Buffer.from([0x81, resp.length]), resp]));
-            socket.end();
-          }
+      let restricted = false;
+      try {
+        await runExe(watcherExe, ['--once-archive', '--dir', workDir, '--archive-dir', archDir, '--plugin-dir', pluginDir, '--out', archOut], 15000);
+      } catch (err) {
+        const log = fs.readFileSync(path.join(workDir, 'watch.log'), 'utf8');
+        if (!/exited with code 2$/.test(err.message) || !/(CreateProcessW err=5,|childStillInJob=True)/.test(log)) throw err;
+        await t.test('Headless/sandbox OS denial leaves pending archive intact when both Level 1 and Level 2 fail', async () => {
+          assert.equal(JSON.parse(fs.readFileSync(archOut, 'utf8')).ok, false);
+          assert.ok(fs.existsSync(path.join(archDir, '.archive-task-pending.json')));
+          assert.equal(fs.existsSync(archMarker), false);
         });
+        restricted = log.includes('childStillInJob=True') ? 'Windows retained an enclosing job without Explorer desktop' : 'Windows denied independent process creation (5) without Explorer desktop';
+      }
+      await t.test('Unconfined / Explorer-delegated archive and relaunch lifecycle', { skip: restricted }, async () => {
+        await waitFor(() => (fs.existsSync(archMarker) && fs.existsSync(archOut) ? true : null), 8000, 100);
+        assert.ok(fs.readFileSync(archMarker, 'utf8').startsWith('--run-task='));
+        assert.equal(JSON.parse(fs.readFileSync(archOut, 'utf8')).ok, true);
+        assert.equal(fs.existsSync(path.join(archDir, '.archive-task-pending.json')), false);
+        assert.equal(fs.existsSync(path.join(workDir, '.watch.pid')), false);
+        assert.ok(fs.existsSync(path.join(workDir, 'watch.log')), '--once-archive must persist watch.log diagnostics');
+
+        // 1b) --once-relaunch-prompt exits cleanly (0) when suppressed and logs nothing invasive
+        const promptOut = path.join(workDir, 'prompt-out.json');
+        await runExe(watcherExe, ['--once-relaunch-prompt', '--dir', workDir, '--plugin-dir', pluginDir, '--out', promptOut, '--no-relaunch-prompt'], 10000);
+        assert.equal(JSON.parse(fs.readFileSync(promptOut, 'utf8')).ok, true);
+
+        // 2) --once-relaunch refuses non-Antigravity exePath & unsafe args and deletes task file
+        const badTask = path.join(workDir, '.relaunch-task-bad.json');
+        const badOut = path.join(workDir, 'bad-out.json');
+        fs.writeFileSync(badTask, JSON.stringify({ hostPid: 999999, exePath: process.execPath, args: ['--remote-debugging-port=0'] }), 'utf8');
+        await runExe(watcherExe, ['--once-relaunch', '--dir', workDir, '--plugin-dir', pluginDir, '--task-file', badTask, '--out', badOut], 15000).catch(() => {});
+        await waitFor(() => (!fs.existsSync(badTask) && fs.existsSync(badOut) ? true : null), 8000, 100);
+        assert.equal(fs.existsSync(badTask), false, 'Rejected task file must be cleaned up');
+        assert.equal(JSON.parse(fs.readFileSync(badOut, 'utf8')).ok, false);
+
+        const badArgTask = path.join(workDir, '.relaunch-task-badarg.json');
+        const badArgOut = path.join(workDir, 'badarg-out.json');
+        const stubDir = path.join(workDir, 'stub');
+        fs.mkdirSync(stubDir, { recursive: true });
+        const stubExe = path.join(stubDir, 'Antigravity.exe');
+        const relaunchMarker = path.join(workDir, 'relaunch-marker.txt');
+        const stubCs = path.join(workDir, 'stub.cs');
+        fs.writeFileSync(
+          stubCs,
+          `using System; using System.IO; class S { static void Main(string[] a) { File.WriteAllText(${JSON.stringify(relaunchMarker)}, string.Join("|", a) + "|ENV=" + (Environment.GetEnvironmentVariable("ELECTRON_RUN_AS_NODE") ?? "")); } }`,
+          'utf8'
+        );
+        const csc = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+        execFileSync(csc, ['/nologo', `/out:${stubExe}`, stubCs]);
+
+        fs.writeFileSync(badArgTask, JSON.stringify({ hostPid: 999999, exePath: stubExe, args: ['not-a-flag'] }), 'utf8');
+        await runExe(watcherExe, ['--once-relaunch', '--dir', workDir, '--plugin-dir', pluginDir, '--task-file', badArgTask, '--out', badArgOut], 15000).catch(() => {});
+        await waitFor(() => (!fs.existsSync(badArgTask) && fs.existsSync(badArgOut) ? true : null), 8000, 100);
+        assert.equal(fs.existsSync(badArgTask), false);
+        assert.equal(JSON.parse(fs.readFileSync(badArgOut, 'utf8')).ok, false);
+
+        // 3) --once-relaunch valid stub Antigravity.exe + app_storage.json suspend/restore + loopback CDP Browser.close
+        let browserCloseHit = false;
+        const appStoragePath = path.join(workDir, 'app_storage.json');
+        fs.writeFileSync(appStoragePath, JSON.stringify({ runInBackground: 'true', keep: 1 }), 'utf8');
+        cdpSrv = http.createServer((req, res) => {
+          const p = cdpSrv.address().port;
+          if (req.url === '/json/version') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ Browser: 'Electron/35', webSocketDebuggerUrl: `ws://127.0.0.1:${p}/devtools/browser/test` }));
+            return;
+          }
+          res.writeHead(404);
+          res.end();
+        });
+        cdpSrv.on('upgrade', (req, socket) => {
+          socket.on('error', () => {});
+          const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+          socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+          socket.on('data', (chunk) => {
+            if (chunk.length < 6) return;
+            const masked = (chunk[1] & 0x80) !== 0;
+            const len = chunk[1] & 0x7f;
+            const off = masked ? 6 : 2;
+            const raw = chunk.subarray(off, off + len);
+            const text = (masked ? Buffer.from(raw.map((b, i) => b ^ chunk[2 + (i & 3)])) : raw).toString('utf8');
+            if (text.includes('Browser.close')) {
+              browserCloseHit = true;
+              const resp = Buffer.from('{"id":1,"result":{}}', 'utf8');
+              socket.write(Buffer.concat([Buffer.from([0x81, resp.length]), resp]));
+              socket.end();
+            }
+          });
+        });
+        await new Promise((r) => cdpSrv.listen(0, '127.0.0.1', r));
+        const goodTask = path.join(workDir, '.relaunch-task-good.json');
+        const goodOut = path.join(workDir, 'good-out.json');
+        fs.writeFileSync(
+          goodTask,
+          JSON.stringify({
+            schema: 1,
+            hostPid: 999999,
+            exePath: stubExe,
+            args: ['--remote-debugging-port=0'],
+            cdpPort: cdpSrv.address().port,
+            appStoragePath,
+            maxWaitMs: 3000,
+            pollMs: 50,
+            settleMs: 50,
+          }),
+          'utf8'
+        );
+        await runExe(watcherExe, ['--once-relaunch', '--dir', workDir, '--plugin-dir', pluginDir, '--task-file', goodTask, '--out', goodOut], 15000, { ...process.env, ELECTRON_RUN_AS_NODE: '1' });
+        await waitFor(() => (fs.existsSync(relaunchMarker) && fs.existsSync(goodOut) ? true : null), 8000, 100);
+        assert.equal(browserCloseHit, true, 'must send CDP Browser.close');
+        assert.equal(fs.existsSync(goodTask), false, 'must clean up task file');
+        assert.equal(JSON.parse(fs.readFileSync(appStoragePath, 'utf8')).runInBackground, 'true', 'must restore runInBackground');
+        assert.equal(fs.readFileSync(relaunchMarker, 'utf8'), '--remote-debugging-port=0|ENV=', 'must relaunch without ELECTRON_RUN_AS_NODE');
+        assert.equal(JSON.parse(fs.readFileSync(goodOut, 'utf8')).ok, true);
       });
-      await new Promise((r) => cdpSrv.listen(0, '127.0.0.1', r));
-      const goodTask = path.join(workDir, '.relaunch-task-good.json');
-      const goodOut = path.join(workDir, 'good-out.json');
-      fs.writeFileSync(
-        goodTask,
-        JSON.stringify({
-          schema: 1,
-          hostPid: 999999,
-          exePath: stubExe,
-          args: ['--remote-debugging-port=0'],
-          cdpPort: cdpSrv.address().port,
-          appStoragePath,
-          maxWaitMs: 3000,
-          pollMs: 50,
-          settleMs: 50,
-        }),
-        'utf8'
-      );
-      await runExe(watcherExe, ['--once-relaunch', '--task-file', goodTask, '--escaped', '--out', goodOut], 15000, { ...process.env, ELECTRON_RUN_AS_NODE: '1' });
-      assert.equal(browserCloseHit, true, 'must send CDP Browser.close');
-      assert.equal(fs.existsSync(goodTask), false, 'must clean up task file');
-      assert.equal(JSON.parse(fs.readFileSync(appStoragePath, 'utf8')).runInBackground, 'true', 'must restore runInBackground');
-      await waitFor(() => (fs.existsSync(relaunchMarker) ? true : null), 5000, 50);
-      assert.equal(fs.readFileSync(relaunchMarker, 'utf8'), '--remote-debugging-port=0|ENV=', 'must relaunch without ELECTRON_RUN_AS_NODE');
-      assert.equal(JSON.parse(fs.readFileSync(goodOut, 'utf8')).ok, true);
     } finally {
       if (cdpSrv) await new Promise((r) => cdpSrv.close(r)).catch(() => {});
       try { fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 }); } catch {}

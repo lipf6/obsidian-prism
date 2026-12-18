@@ -904,3 +904,137 @@ test('A9② + P5 regression: 128+ LRU eviction protects connected --ag-cf-mini-t
     gal.destroy();
   }
 });
+
+test('Gallery drops delayed full images and retries after switching away and back', async t => {
+  const { doc, win, activeBlobs, setCascadeId } = createGalleryLifecycleEnv();
+  const gallery = galleryMod.createCodexFlowGallery({ win, doc });
+  t.after(() => gallery.destroy());
+  gallery.syncTurns([]);
+  const fetches = [];
+  win.fetch = () => new Promise(resolve => fetches.push(resolve));
+  const url = 'http://127.0.0.1:49999/pending.png';
+  const full = gallery.ensureFullBlobUrl({ kind: 'path', path: 'pending.png', httpUrl: url });
+  const item = { kind: 'direct', directUrl: url, hydrated: true };
+  const retry = gallery.rehydrateItem(item, 'cid-1');
+  assert.equal(fetches.length, 2);
+  for (const next of ['cid-2', 'cid-1']) {
+    setCascadeId(next);
+    gallery.syncTurns([]);
+  }
+  win.fetch = async () => { throw new Error('stale follow-up'); };
+  for (const resolve of fetches) resolve({ ok: true, blob: async () => new Blob([VALID_PNG], { type: 'image/png' }) });
+  assert.equal(await full, '');
+  await retry;
+  assert.equal(gallery.getStats().cachedMedia, 0);
+  assert.equal(activeBlobs.size, 0);
+  assert.equal(item.hydrated, true);
+});
+
+test('Gallery bounds registrations and releases all ids, including late replies', async t => {
+  const { win, doc, setCascadeId } = createGalleryLifecycleEnv();
+  const gallery = galleryMod.createCodexFlowGallery({ win, doc });
+  t.after(() => gallery.destroy());
+  const revoked = new Set();
+  let issued = 0, resolveLate;
+  win.fetch = async () => ({ ok: false });
+  win.__agPrismCodexMediaRpc = raw => {
+    const req = JSON.parse(raw);
+    if (req.action === 'revoke') {
+      assert.ok(req.mediaIds.length <= 1024);
+      for (const id of req.mediaIds) revoked.add(id);
+      return;
+    }
+    const mediaId = String(++issued).padStart(32, '0');
+    const reply = () => win.__agPrismCodexMediaResolve(req.reqId, {
+      ok: true, items: [{ ok: true, mediaId, url: 'http://127.0.0.1:49999/img/' + mediaId }],
+    });
+    if (issued === 1026) resolveLate = reply;
+    else reply();
+  };
+  gallery.syncTurns([]);
+  const load = i => gallery.hydrateItem({ kind: 'path', path: i + '.png' }, 'cid-1');
+  for (let i = 0; i < 1025; i++) await load(i);
+  const stats = gallery.getStats();
+  assert.ok(stats.registeredMedia <= 1024 && stats.mediaById <= 128);
+  assert.ok(!revoked.has(String(1025).padStart(32, '0')));
+  const pending = load(1025);
+  setCascadeId('cid-2');
+  gallery.syncTurns([]);
+  resolveLate();
+  await pending;
+  assert.equal(revoked.size, 1026);
+  assert.equal(gallery.getStats().registeredMedia, 0);
+  assert.equal(gallery.getStats().cachedMedia, 0);
+});
+
+test('Gallery rehydrates an item after its blob URLs were revoked by a conversation switch', async t => {
+  const { win, doc, activeBlobs, revokedBlobs, setCascadeId } = createGalleryLifecycleEnv();
+  const gallery = galleryMod.createCodexFlowGallery({ win, doc });
+  t.after(() => gallery.destroy());
+  gallery.syncTurns([]);
+  const item = {
+    kind: 'inline',
+    mimeType: 'image/png',
+    data: VALID_PNG.toString('base64'),
+    displayName: 'switch.png',
+    isSvg: false,
+  };
+
+  await gallery.hydrateItem(item, 'cid-1');
+  const oldThumb = item.thumbUrl;
+  const oldFull = item.fullUrl;
+  assert.ok(oldThumb.startsWith('blob:'));
+  assert.ok(oldFull.startsWith('blob:'));
+  assert.equal(activeBlobs.has(oldThumb), true);
+  assert.equal(activeBlobs.has(oldFull), true);
+
+  setCascadeId('cid-2');
+  gallery.syncTurns([]);
+  assert.equal(activeBlobs.has(oldThumb), false);
+  assert.equal(activeBlobs.has(oldFull), false);
+  assert.ok(revokedBlobs.includes(oldThumb));
+  assert.ok(revokedBlobs.includes(oldFull));
+  assert.equal(item.hydrated, true);
+
+  assert.equal(await gallery.ensureFullBlobUrl(item), '');
+  assert.equal(item.hydrated, false);
+  await gallery.hydrateItem(item, 'cid-2');
+  assert.ok(item.thumbUrl.startsWith('blob:'));
+  assert.ok(item.fullUrl.startsWith('blob:'));
+  assert.notEqual(item.thumbUrl, oldThumb);
+  assert.notEqual(item.fullUrl, oldFull);
+  assert.equal(activeBlobs.has(item.thumbUrl), true);
+  assert.equal(activeBlobs.has(item.fullUrl), true);
+
+  setCascadeId('cid-1');
+  gallery.syncTurns([]);
+  await gallery.hydrateItem(item, 'cid-1');
+  assert.ok(item.thumbUrl.startsWith('blob:'));
+  assert.ok(item.fullUrl.startsWith('blob:'));
+  assert.equal(activeBlobs.has(item.thumbUrl), true);
+  assert.equal(activeBlobs.has(item.fullUrl), true);
+});
+
+test('Gallery preserves a host-owned direct blob URL during conversation reset', async t => {
+  const { win, doc, activeBlobs, setCascadeId } = createGalleryLifecycleEnv();
+  const gallery = galleryMod.createCodexFlowGallery({ win, doc });
+  t.after(() => gallery.destroy());
+  gallery.syncTurns([]);
+  const hostBlob = 'blob:host-owned-image';
+  const item = {
+    kind: 'direct',
+    directUrl: hostBlob,
+    fullUrl: hostBlob,
+    thumbUrl: hostBlob,
+    hydrated: true,
+  };
+
+  setCascadeId('cid-2');
+  gallery.syncTurns([]);
+  assert.equal(item.fullUrl, hostBlob);
+  assert.equal(item.thumbUrl, hostBlob);
+  assert.equal(activeBlobs.has(hostBlob), false);
+  await gallery.hydrateItem(item, 'cid-2');
+  assert.equal(item.fullUrl, hostBlob);
+  assert.equal(item.thumbUrl, hostBlob);
+});

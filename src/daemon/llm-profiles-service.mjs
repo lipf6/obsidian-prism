@@ -14,6 +14,7 @@ import {
   isClashFakeIp,
   isExplicitLoopbackHost,
   isPrivateOrReservedIp,
+  isLanModelEndpoint,
   verifyOutboundUrlSafety,
 } from '../security/net-guard.mjs';
 import {
@@ -146,11 +147,11 @@ function parseProfileEndpoint(text, allowInsecureHttp = false) {
   return parsed;
 }
 
-function assertStaticProfileSafety(url) {
+function assertStaticProfileSafety(url, allowHttp) {
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
   if (BLOCKED_AI_PORTS.has(port) || isBlockedSsrfHost(hostname)
-    || (!isExplicitLoopbackHost(hostname) && net.isIP(hostname) && isPrivateOrReservedIp(hostname))) {
+    || (!isExplicitLoopbackHost(hostname) && net.isIP(hostname) && isPrivateOrReservedIp(hostname) && !isLanModelEndpoint(url, allowHttp))) {
     throw new Error('Blocked endpoint (SSRF protection)');
   }
 }
@@ -264,6 +265,7 @@ export async function validateOutboundProfileUrl(rawUrl, opts = {}) {
     );
   }
   const safety = await verifyOutboundUrlSafety(parsed.toString(), {
+    allowPrivateIp: isLanModelEndpoint(parsed, opts.allowInsecureHttp),
     dnsLookup: opts.dnsLookup,
     skipDnsLookup: opts.skipDnsLookup,
     allowUnresolvedForProxy: opts.allowUnresolvedForProxy,
@@ -424,7 +426,7 @@ export class LlmProfilesService {
       lockFilePath: this.filePath,
       normalizeProfile: (record, index) => {
         const profile = normalizeProfileRecord(record, index);
-        assertStaticProfileSafety(parseProfileBaseUrl(profile.baseUrl));
+        assertStaticProfileSafety(parseProfileBaseUrl(profile.baseUrl), profile.allowInsecureHttp);
         return profile;
       },
       onPrimaryRevisions: (revs) => { this._expectedLegacyRevisions = revs; },
@@ -493,7 +495,7 @@ export class LlmProfilesService {
     let nextBaseUrl;
     try {
       nextBaseUrl = draft.baseUrl !== undefined ? normalizeBaseUrl(draft.baseUrl) : existing?.baseUrl || '';
-      if (nextBaseUrl) assertStaticProfileSafety(parseProfileEndpoint(nextBaseUrl, allowInsecureHttp));
+      if (nextBaseUrl) assertStaticProfileSafety(parseProfileEndpoint(nextBaseUrl, allowInsecureHttp), allowInsecureHttp);
     } catch (err) {
       if (err?.reason === 'http_requires_opt_in') return { ok: false, code: 'invalid_url', reason: 'http_requires_opt_in', error: err.message };
       const code = err.message.includes('SSRF protection') ? 'ssrf_blocked' : 'invalid_url';
@@ -649,10 +651,11 @@ export class LlmProfilesService {
         dnsLookup: opts.dnsLookup || this._dnsLookup || undefined,
         signal: controller.signal,
       };
-      const activeProxy = !customFetch && !opts.requestImpl && target.useProxy
+      const useProxy = target.useProxy && !isLanModelEndpoint(probe.url, allowInsecureHttp);
+      const activeProxy = !customFetch && !opts.requestImpl && useProxy
         ? await resolveConfiguredProxy(probe.url, proxyOpts)
         : null;
-      const effectiveProxyMode = !target.useProxy ? 'direct' : await resolveConfiguredProxyMode(proxyOpts);
+      const effectiveProxyMode = !useProxy ? 'direct' : await resolveConfiguredProxyMode(proxyOpts);
       const probeHost = new URL(probe.url).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
       if (activeProxy && (isExplicitLoopbackHost(probeHost) || (net.isIP(probeHost) && isPrivateOrReservedIp(probeHost)))) {
         const safeErr = 'Blocked proxy target (SSRF protection)';
@@ -693,7 +696,7 @@ export class LlmProfilesService {
       }
       const sendProbeOnce = async (targetUrl) => {
         const init = { method: 'GET', headers: probe.headers, redirect: 'manual', signal: controller.signal };
-        const proxyResponse = !customFetch && !opts.requestImpl && target.useProxy &&
+        const proxyResponse = !customFetch && !opts.requestImpl && useProxy &&
           await requestModelsViaProxy(targetUrl, init, pinnedIp, { ...proxyOpts, proxy: activeProxy, allowInsecureHttp, allowPrivateIp: false });
         return customFetch
           ? await customFetch(targetUrl, init)

@@ -99,7 +99,7 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
     'sideQuestionButton', 'optional', 'overlay', '2.35.0',
     ['context-menu-btw.js', 'ui-runtime.js'],
     ['[data-testid="side-question-toolbar-button"], [data-testid="side-question-button"], [data-testid="btw-button"]', '侧边追问 (/btw) 原生触发按钮锚点（2.38.0 空闲态按需隐藏，仅运行态/侧边追问态挂出，保留 2.35~2.37 兼容）'],
-    ['button[aria-label*="side question" i], button[aria-label*="/btw" i]', '侧边追问 ARIA 标签语义兜底'],
+    ['button[aria-label*="side question" i]:not([data-testid="model-selector-trigger"]), button[aria-label*="/btw" i]:not([data-testid="model-selector-trigger"])', '侧边追问 ARIA 标签语义兜底（排除 2.41+ 模型选择器 aria-label 中提及 /btw 的误匹配）'],
     ['.agy-composer-footer button[title*="btw" i], [data-testid="composer-footer"] button[title*="btw" i]', '底栏 title 模糊结构兜底']
   ),
   mkContract(

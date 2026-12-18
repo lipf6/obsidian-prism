@@ -1150,3 +1150,25 @@ test('WGC_TRUSTED_EXE_SHA256 includes v1.0.9 & v1.1.0-beta.1 hashes and Ed25519-
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('Stable signed builds validate each native binary before use and share one signing decision', () => {
+  const workflow = fs.readFileSync(path.join(ROOT_DIR, '.github/workflows/release.yml'), 'utf8');
+  const steps = workflow.split(/^      - /m);
+  const preflight = steps.find(step => step.includes('[SignPath Preflight]'));
+  assert.match(preflight, /id: signing/);
+  assert.ok(preflight.includes('enabled=$decision'));
+  assert.doesNotMatch(workflow, /if: .*vars\.SIGNPATH_ENABLED/);
+  for (const step of steps.filter(s => s.includes('signpath/github-action-submit-signing-request'))) {
+    assert.ok(step.includes("steps.signing.outputs.enabled == 'true'"));
+  }
+  for (const [file, consumer] of [
+    ['signed-wgc-bridge/obsidian-prism-wgc-bridge.exe', 'id: wgc-trust'],
+    ['signed-watcher/obsidian-prism-watcher.exe', '--prebuilt-watcher'],
+    ['obsidian-prism-installer.exe', 'name: windows-installer'],
+  ]) {
+    const check = steps.findIndex(s => s.includes("Get-AuthenticodeSignature -LiteralPath 'dist/" + file + "'"));
+    assert.ok(check > 0 && check < steps.findIndex(s => s.includes(consumer)), file);
+    assert.ok(steps[check].includes("steps.signing.outputs.enabled == 'true' && !contains(github.ref_name, '-')"));
+    assert.ok(steps[check].includes("$signature.Status -ne 'Valid'") && steps[check].includes('throw '));
+  }
+});

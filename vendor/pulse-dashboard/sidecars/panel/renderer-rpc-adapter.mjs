@@ -58,7 +58,10 @@ function buildRendererRpcParams(method, body = {}) {
   return safeParams;
 }
 
-const RENDERER_RPC_DISPATCHER_FN = `async (params) => {
+const RENDERER_RPC_DISPATCHER_FN = `(() => {
+let quotaOwner, quotaSince = 0, quotaCache, quotaEpoch = 0;
+let statusRequest = 0, acceptedStatus = 0;
+return async (params) => {
 const g = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null;
 const guidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isLs = (v) => Boolean(v && typeof v === 'object' && typeof v.getUserStatus === 'function' && typeof v.getCascadeTrajectory === 'function');
@@ -822,30 +825,36 @@ if (!ls) return { ok: false, error: 'renderer_ls_unavailable' };
 if (params.method === 'Probe') return { ok: true, data: { available: true } };
 const execWithLs = async (activeLs, retry = false) => {
   if (params.method === 'GetUserStatus') {
+    const request = ++statusRequest;
+    const changed = { ok: false, error: 'Account changed during quota refresh' };
     const r = await activeLs.getUserStatus({});
+    // A slow status response must not reinstall the previous account or spend a cloud call.
     const us = (r && r.userStatus) || {};
     const cfgs = (us.cascadeModelConfigData && us.cascadeModelConfigData.clientModelConfigs) || [];
     const email = typeof us.email === 'string' ? us.email : '';
+    if (request < acceptedStatus && quotaOwner !== email) return changed;
+    acceptedStatus = Math.max(request, acceptedStatus);
     const now = Date.now();
-    let lazy = g && g.__agPrismLazyQuota;
-    if (lazy && lazy.email !== email) {
-      clearCachedRef('__agPrismLazyQuota');
-      lazy = null;
+    // Keep identity private to this dispatcher and reject snapshots predating a switch.
+    if (quotaOwner !== email) {
+      if (quotaOwner !== undefined) quotaSince = now;
+      quotaOwner = email;
+      quotaEpoch++;
+      quotaCache = undefined;
     }
+    const epoch = quotaEpoch;
+    const lazy = quotaCache;
     const rx = inspectReduxQuota();
+    const passiveQuotaOnly = params?.passiveQuotaOnly === true || us.isUsingLocalGeminiApiKey === true;
     const { sig: liveQuotaSig, minResetMs } = calcLiveQuotaSignals(cfgs);
-    const trajMark = calcTrajMark();
-    const saveLazy = (val) => {
-      try { if (g) Object.defineProperty(g, '__agPrismLazyQuota', { value: val, configurable: true, writable: true, enumerable: false }); }
-      catch { try { if (g) g.__agPrismLazyQuota = val; } catch {} }
-      lazy = val;
-    };
+    const trajMark = passiveQuotaOnly ? undefined : calcTrajMark();
+    const saveLazy = (val) => { if (epoch === quotaEpoch) quotaCache = val; };
     const lazyAt = Number(lazy?.at || 0);
     let quotaSummary;
     let activeAt = 0;
     let bestSig = lazy?.sig;
     let bestTraj = lazy?.traj;
-    if (rx.summary && (!lazy?.summary || rx.at > lazyAt)) {
+    if (rx.summary && (!quotaSince || rx.at >= quotaSince) && (!lazy?.summary || rx.at > lazyAt)) {
       quotaSummary = rx.summary;
       activeAt = rx.at;
       bestSig = liveQuotaSig;
@@ -854,7 +863,6 @@ const execWithLs = async (activeLs, retry = false) => {
         saveLazy({
           at: rx.at,
           attemptAt: Math.max(rx.at, Number(lazy?.attemptAt || 0)),
-          email,
           summary: rx.summary,
           sig: liveQuotaSig,
           traj: trajMark,
@@ -871,12 +879,10 @@ const execWithLs = async (activeLs, retry = false) => {
       (minResetMs > 0 && activeAt > 0 && activeAt < minResetMs && now >= minResetMs);
     const isVisibleFg = !isRemoteWin && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
     const lastAttempt = Math.max(activeAt, Number(lazy?.attemptAt || 0));
-    const passiveQuotaOnly = params?.passiveQuotaOnly === true;
     if (!passiveQuotaOnly && consumedOrReset && isVisibleFg && now - lastAttempt >= 300000) {
       saveLazy({
         at: activeAt,
         attemptAt: now,
-        email,
         summary: quotaSummary,
         sig: bestSig,
         traj: bestTraj,
@@ -885,6 +891,7 @@ const execWithLs = async (activeLs, retry = false) => {
         const cloud = findCloudCodeService();
         if (cloud && typeof cloud.retrieveUserQuotaSummary === 'function') {
           const rawQs = await cloud.retrieveUserQuotaSummary(false);
+          if (epoch !== quotaEpoch) return changed;
           const rawGroups = (rawQs && Array.isArray(rawQs.groups) && rawQs.groups) || (rawQs && rawQs.response && Array.isArray(rawQs.response.groups) && rawQs.response.groups) || null;
           const projected = rawGroups ? projectQuotaGroups(rawGroups) : undefined;
           if (projected) {
@@ -893,14 +900,16 @@ const execWithLs = async (activeLs, retry = false) => {
             saveLazy({
               at: now,
               attemptAt: now,
-              email,
               summary: projected,
               sig: liveQuotaSig,
               traj: trajMark,
             });
           }
         }
-      } catch {}
+      } catch {
+        // A rejected lookup must not fall back to a snapshot for a superseded account.
+        if (epoch !== quotaEpoch) return changed;
+      }
     }
     return {
       ok: true,
@@ -1263,7 +1272,8 @@ try {
   }
   return { ok: false, error: String((err && err.message) || err || 'renderer_rpc_failed') };
 }
-}`;
+};
+})()`;
 
 export const RENDERER_RPC_DISPATCHER_VERSION = crypto.createHash('sha256').update(RENDERER_RPC_DISPATCHER_FN).digest('hex').slice(0, 12);
 const RENDERER_RPC_VERSION_LITERAL = serializeJsonForEval(RENDERER_RPC_DISPATCHER_VERSION);
@@ -1279,6 +1289,7 @@ export function buildRendererRpcExpression(method, body = {}) {
   const g = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null;
   let fn = g && g.__agPrismRendererRpc;
   if (typeof fn !== 'function' || fn.__v !== ${RENDERER_RPC_VERSION_LITERAL}) {
+    try { if (g) delete g.__agPrismLazyQuota; } catch {}
     fn = ${RENDERER_RPC_DISPATCHER_FN};
     try { fn.__v = ${RENDERER_RPC_VERSION_LITERAL}; } catch {}
     if (g) { try { Object.defineProperty(g, '__agPrismRendererRpc', { value: fn, configurable: true, writable: true, enumerable: false }); } catch { try { g.__agPrismRendererRpc = fn; } catch {} } }

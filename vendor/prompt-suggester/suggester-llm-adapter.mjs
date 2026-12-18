@@ -5,7 +5,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { createLlmProfilesService, validateOutboundProfileUrl } from '../../src/daemon/llm-profiles-service.mjs';
 import { cleanProfileInput, maskApiKey, requestModelsViaProxy, resolveConfiguredProxy, resolveConfiguredProxyMode } from '../../src/daemon/llm-profiles-ops.mjs';
-import { isClashFakeIp, isExplicitLoopbackHost, isPrivateOrReservedIp } from '../../src/security/net-guard.mjs';
+import { isClashFakeIp, isExplicitLoopbackHost, isLanModelEndpoint, isPrivateOrReservedIp } from '../../src/security/net-guard.mjs';
 import {
   adaptBody, buildChatReq, buildNoThinkingParams, clampMs, extractAssistantResult, fmtFail, inferProto, isMaskedKey,
   isReasoningModel, mkErr, normUrl, pinnedDirectReq, readBoundedText, recordRejectedParams, redactAll,
@@ -139,7 +139,7 @@ async function sendSuggesterOutbound(svc, targetUrl, init, profile, opts = {}) {
   try {
     const cleanUrl = normUrl(targetUrl), insecure = checkRemoteInsecureHttp(cleanUrl, profile?.apiKey, init?.headers, allowHttp);
     if (insecure) return insecure;
-    const host = hostOfUrl(cleanUrl), useProxy = profile?.useProxy !== false, proxOpts = { configDir, legacyConfigDir, dnsLookup, signal: ctl.signal, maxResponseBytes: MAX_BYTES };
+    const host = hostOfUrl(cleanUrl), useProxy = profile?.useProxy !== false && !isLanModelEndpoint(cleanUrl, allowHttp), proxOpts = { configDir, legacyConfigDir, dnsLookup, signal: ctl.signal, maxResponseBytes: MAX_BYTES };
     proxy = !fetchFn && useProxy ? await resolveConfiguredProxy(cleanUrl, proxOpts) : null;
     if (proxy && (isExplicitLoopbackHost(host) || (net.isIP(host) && isPrivateOrReservedIp(host)))) return blockRes('ssrf_blocked', 'Blocked proxy target (SSRF)');
     const skipDns = Boolean(fetchFn && !dnsLookup), proxyMode = !useProxy ? 'direct' : await resolveConfiguredProxyMode(proxOpts);

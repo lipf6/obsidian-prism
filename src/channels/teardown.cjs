@@ -57,6 +57,7 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
   delete globalThis.__agCsUiMain;
   for (const k of [
     '__agPrism', '__agClaudeStyle', '__agCsI18n', '__agSP', '__agM', '__agCsLocales',
+    '__agPrismRendererRpc', '__agPrismLazyQuota', '__agPrismMetricsLast', '__agPrismMetricsInflight',
     '__agPrismMetricsResolve', '__agPrismRepoBridge', '__agPrismRepoResolve',
     '__agPrismThoughtBridge', '__agPrismThoughtOnChunk', '__agPrismThoughtResolve',
     '__agPrismUsageBridge', '__agPrismUsageResolve', '__agPrismBrandLogoSvg',
@@ -91,7 +92,7 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
       'data-ag-cs-win-blur', 'data-ag-cs-blur-p', 'data-ag-cs-doc-hidden', 'data-ag-cs-scroll-bottom', 'data-ag-cs-resizing', 'data-ag-cs-mascot-drag',
       'data-ag-prism-wallpaper', 'data-ag-prism-wallpaper-hole', 'data-ag-prism-suggester', 'data-ag-dock-sheet-yield', 'data-ag-dock-right-slot-yield', 'data-ag-prism-mutex',
       'data-ag-cs-side-panel-vertical-tabs', 'data-ag-cs-ui-font', 'data-ag-cs-terminal-font', 'data-ag-prism-custom-css',
-      'data-ag-prism-prompt-enhancer', 'data-ag-cs-telemetry-speed-card', 'data-ag-cs-telemetry-card-order', 'data-ag-cs-telemetry-metrics',
+      'data-ag-prism-prompt-enhancer', 'data-ag-cs-telemetry-speed-card', 'data-ag-cs-telemetry-card-order', 'data-ag-cs-telemetry-metrics', 'data-ag-cs-telemetry-vial-mode',
       'data-ag-prism-side-stage', 'data-ag-prism-native-skin',
       'data-ag-hp-blur', 'data-ag-hp-hidden', 'data-ag-cs-codex-flow', 'data-ag-prism-codex-flow',
     ].forEach((attr) => root.removeAttribute(attr));

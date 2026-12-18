@@ -470,15 +470,16 @@ test('titleBarOverlay (#258 / PR #274): cold-start light without theme classes s
 test('ui-runtime (P1-B5): syncs telemetryMetrics, telemetrySpeedCard & telemetryCardOrder root attrs and re-syncs __agPrismTelemetry on change', () => {
   const ctx = createOverlaySandbox({
     bodyClass: 'theme-standalone dark',
-    initialConfig: { telemetryMetrics: 'ctx,rate', telemetrySpeedCard: false, telemetryCardOrder: 'rate,ctx' },
+    initialConfig: { telemetryMetrics: 'ctx,rate', telemetrySpeedCard: false, telemetryCardOrder: 'rate,ctx', telemetryVialMode: 'bar' },
   });
   const telSyncCalls = [];
-  ctx.sb.__agPrismTelemetry = { sync: (c) => telSyncCalls.push({ m: c.telemetryMetrics, s: c.telemetrySpeedCard, o: c.telemetryCardOrder }) };
+  ctx.sb.__agPrismTelemetry = { sync: (c) => telSyncCalls.push({ m: c.telemetryMetrics, s: c.telemetrySpeedCard, o: c.telemetryCardOrder, v: c.telemetryVialMode }) };
   const api = ctx.sb.__agPrism;
   try {
     assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-metrics'), 'ctx,rate');
     assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-speed-card'), '0');
     assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-card-order'), 'rate,ctx');
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-vial-mode'), 'bar');
 
     api.sync({ telemetryMetrics: 'ctx,cost,rate' });
     assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-metrics'), 'ctx,cost,rate');
@@ -495,10 +496,17 @@ test('ui-runtime (P1-B5): syncs telemetryMetrics, telemetrySpeedCard & telemetry
     assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-card-order'), 'cost,rate,ctx');
     assert.equal(telSyncCalls.length, beforeOrder + 1);
     assert.equal(telSyncCalls.at(-1)?.o, 'cost,rate,ctx');
+
+    const beforeVial = telSyncCalls.length;
+    api.saveSettingsBatch({ telemetryVialMode: 'vial' });
+    assert.equal(ctx.html.getAttribute('data-ag-cs-telemetry-vial-mode'), 'vial');
+    assert.equal(telSyncCalls.length, beforeVial + 1);
+    assert.equal(telSyncCalls.at(-1)?.v, 'vial');
   } finally {
     api.destroy();
     assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-metrics'), false);
     assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-speed-card'), false);
     assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-card-order'), false);
+    assert.equal(ctx.html.hasAttribute('data-ag-cs-telemetry-vial-mode'), false);
   }
 });

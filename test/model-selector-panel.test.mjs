@@ -808,12 +808,12 @@ test('Issue #278 (2): 2D Periodic Picker isolates per-trigger comAux badges, syn
     assert.equal(t1a.state.opt.label, 'Orchestrator');
     assert.equal(t1b.state.opt.label, 'Orchestrator', 'linked peer t1b must sync to Orchestrator');
 
-    // Close picker and syncBadges: conv-2 Carbon (6C) MUST NOT clear conv-1's committed comAux badge 0·Ne!
+    // Close picker and syncBadges: conv-2 Carbon (6C) MUST NOT clear conv-1's committed comAux badge 0·10Ne!
     picker.close(true);
     picker.syncBadges();
     const t1aBadge = t1a.btn.querySelector('.ag-pp-mini-keycap');
     assert.equal(t1aBadge?.getAttribute('data-aux-id'), 'orchestrator', 'conv-2 badge sync must never wipe conv-1 comAux badge');
-    assert.equal(t1aBadge?.textContent, '0·Ne', 'conv-1 committed Orchestrator planner symbol 0·Ne must survive syncBadges with conv-2 6C');
+    assert.equal(t1aBadge?.textContent, '0·10Ne', 'conv-1 committed Orchestrator planner symbol 0·10Ne must survive syncBadges with conv-2 6C');
     assert.equal(t2.btn.querySelector('.ag-pp-mini-keycap')?.getAttribute('data-z'), '6');
 
     // 2) Cross-trigger long-press: open on t1a, then long-press DIFFERENT trigger t2 -> MUST switch picker to t2 (not close!)

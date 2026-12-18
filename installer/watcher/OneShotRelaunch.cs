@@ -151,13 +151,13 @@ namespace AgyClaudeStyle.Watcher
                 WriteResult(outFile, false, "task file missing or unsafe", null);
                 return 1;
             }
+            if (!EnforceChildEscapedJobGuard(escaped, outFile)) return 2;
             if (!escaped && NeedsJobEscape())
             {
                 if (TryEscape("--once-relaunch --task-file " + QuoteArgStrict(taskFile), outFile, null)) return 0;
-                WriteResult(outFile, false, "failed to escape KILL_ON_JOB_CLOSE Job Object", null);
+                WriteResult(outFile, false, "independent one-shot process unavailable", null);
                 return 2;
             }
-            if (!EnforceChildEscapedJobGuard(escaped, outFile)) return 2;
 
             using (ManualResetEventSlim exitEvent = new ManualResetEventSlim(false))
             using (Timer watchdog = StartHardWatchdog(exitEvent, OneShotWatchdogMs))
@@ -253,16 +253,16 @@ namespace AgyClaudeStyle.Watcher
                 return Task.FromResult(0);
             }
 
+            if (!EnforceChildEscapedJobGuard(escaped, outFile)) return Task.FromResult(2);
             if (!escaped && NeedsJobEscape())
             {
                 StringBuilder sb = new StringBuilder("--once-relaunch-prompt");
                 if (!string.IsNullOrEmpty(customDir)) sb.Append(" --dir ").Append(QuoteArgStrict(Path.GetFullPath(customDir)));
                 if (!string.IsNullOrEmpty(customPluginDir)) sb.Append(" --plugin-dir ").Append(QuoteArgStrict(Path.GetFullPath(customPluginDir)));
                 if (TryEscape(sb.ToString(), outFile, _baseDir)) return Task.FromResult(0);
-                WriteResult(outFile, false, "failed to escape KILL_ON_JOB_CLOSE Job Object", null);
+                WriteResult(outFile, false, "independent one-shot process unavailable", null);
                 return Task.FromResult(2);
             }
-            if (!EnforceChildEscapedJobGuard(escaped, outFile)) return Task.FromResult(2);
 
             string defaultWatcherDir = GetDefaultWatcherInstallDir();
             string shortcutStateDir = !string.IsNullOrEmpty(_pluginDir) ? _pluginDir : _baseDir;

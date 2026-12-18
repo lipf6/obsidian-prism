@@ -40,6 +40,10 @@ Because `obsidian-prism-installer.exe` embeds both `src/config/dlc-trust-roots.c
    `node scripts/build-installer.mjs --prebuilt-watcher dist/signed-watcher/obsidian-prism-watcher.exe --out dist/unsigned/obsidian-prism-installer.exe`
    Compute exact SHA-256 digests into `install-manifest.json`, embed the signed `watcher.exe` and updated [`src/config/dlc-trust-roots.cjs`](../src/config/dlc-trust-roots.cjs) into `AGY_PAYLOAD.zip`, compile `installer.exe` with synchronized PE version metadata derived from `package.json#version`, then submit `obsidian-prism-installer.exe` to SignPath Foundation.
 
+When signing is enabled for a stable tag, the Windows job requires a valid Authenticode signature on the WGC bridge before registering its hash, on the watcher before embedding it and on the installer before upload. The explicitly disabled transitional path remains unsigned. A checksum alone does not certify a publisher.
+
+正式标签启用签名后，Windows 构建在登记 WGC 哈希、嵌入 Watcher 和上传安装器前分别验证 Authenticode 签名。明确关闭签名的过渡构建仍为未签名产物，校验和只能用于核对文件完整性。
+
 ### Hybrid Same-Repo Dual-Track DLC Hosting / 混合同仓双轨 DLC 托管规则
 
 To keep binary signing traceable while keeping pure web assets fast and decoupled from installer tags:

@@ -18,6 +18,7 @@ import {
   isBlockedSsrfHost,
   isClashFakeIp,
   isPrivateOrReservedIp,
+  isLanModelEndpoint,
   verifyOutboundUrlSafety,
   atomicWriteFileExclusiveSync,
   atomicWriteFileExclusiveAsync,
@@ -1654,7 +1655,7 @@ export class ThoughtTranslatorService {
       const allowHttp = reqOpts?.allowInsecureHttp !== undefined ? Boolean(reqOpts.allowInsecureHttp) : this._allowInsecureHttp;
       const res = await fetchPinnedDirect(targetUrl, init, pinnedIp, {
         allowInsecureHttp: allowHttp,
-        allowPrivateIp: this._allowPrivateIp,
+        allowPrivateIp: this._allowPrivateIp || reqOpts?.lan === true,
         allowTunFakeIp: reqOpts?.allowTunFakeIp === true,
         tlsOptions: this._proxyTlsOptions,
         maxResponseBytes: MAX_STREAM_BYTES,
@@ -1668,14 +1669,15 @@ export class ThoughtTranslatorService {
   async _request(url, init = {}, proxyOverride = null, reqOpts = null) {
     const safeInit = { ...(init && typeof init === 'object' ? init : {}), redirect: 'error' };
     const allowHttp = reqOpts?.allowInsecureHttp !== undefined ? Boolean(reqOpts.allowInsecureHttp) : this._allowInsecureHttp;
-    const proxy = !this._hasCustomFetch ? await this._resolveProxyForUrlAsync(url, proxyOverride) : null;
+    const lan = isLanModelEndpoint(url, allowHttp);
+    const proxy = !lan && !this._hasCustomFetch ? await this._resolveProxyForUrlAsync(url, proxyOverride) : null;
     const effectiveProxyMode = this._resolveEffectiveProxyMode(proxyOverride);
     const isSocks5h = Boolean(proxy && proxy.protocol === 'socks5h:');
     const isSocks5Plain = Boolean(proxy && proxy.protocol === 'socks5:');
     const skipDns = isSocks5h || (!isSocks5Plain && this._hasCustomFetch && !this._dnsLookup);
     const safety = await verifyOutboundUrlSafety(url, {
       dnsLookup: this._dnsLookup, skipDnsLookup: skipDns,
-      allowUnresolvedForProxy: Boolean(proxy), allowPrivateIp: this._allowPrivateIp,
+      allowUnresolvedForProxy: Boolean(proxy), allowPrivateIp: this._allowPrivateIp || lan,
       ...(!proxy ? { proxyMode: effectiveProxyMode, networkInterfacesFn: this._networkInterfacesFn, platform: this._proxyPlatform || process.platform } : {}),
     });
     const pinnedIp = Array.isArray(safety?.resolvedAddresses) ? safety.resolvedAddresses[0] || '' : '';
@@ -1684,7 +1686,7 @@ export class ThoughtTranslatorService {
       ? pinnedIp
       : (safety?.loopback && net.isIP(safety.host) === 0 ? '127.0.0.1' : '');
     if (!this._hasCustomFetch && directPin) {
-      return this._fetchPinnedDirect(url, safeInit, directPin, { allowInsecureHttp: allowHttp, allowTunFakeIp: Boolean(safety?.tunFakeIp) });
+      return this._fetchPinnedDirect(url, safeInit, directPin, { lan, allowInsecureHttp: allowHttp, allowTunFakeIp: Boolean(safety?.tunFakeIp) });
     }
     if (!this.fetchImpl) throw new Error('Fetch unavailable in runtime');
     return this.fetchImpl(url, safeInit);

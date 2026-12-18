@@ -14,7 +14,7 @@ Four dark & daylight themes · Right-hand Prism Dock · 2D Flat Periodic Model P
 
 <p>
   <a href="https://github.com/RMvdesi/obsidian-prism/releases"><img src="https://img.shields.io/github/v/release/RMvdesi/obsidian-prism?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.1.0--beta.5-0f172a?style=flat-square" alt="Version 1.1.0-beta.5" />
+  <img src="https://img.shields.io/badge/Version-1.1.0--beta.6-0f172a?style=flat-square" alt="Version 1.1.0-beta.6" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20Universal%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <a href="https://github.com/RMvdesi/obsidian-prism/actions"><img src="https://img.shields.io/github/actions/workflow/status/RMvdesi/obsidian-prism/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square" alt="License: GPL-3.0" /></a>
@@ -24,7 +24,7 @@ Four dark & daylight themes · Right-hand Prism Dock · 2D Flat Periodic Model P
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hero-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/hero-light.webp" />
-  <img src="assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.0-beta.5 showcase" />
+  <img src="assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.0-beta.6 showcase" />
 </picture>
 
 <sub>Footage is rendered frame by frame by an offline stage that runs this repository's front-end source directly. All workspaces and conversations shown are fictional.</sub>
@@ -104,7 +104,7 @@ Off by default (`0 B` when disabled) — enable it under **Prism Dock → Worksp
 <details>
 <summary><strong>Technical details: performance, security, telemetry & configuration (click to expand)</strong></summary>
 
-**Obsidian Prism (`v1.1.0-beta.5`)** provides Smoked Obsidian dark/daylight themes, the unified right-hand Prism Dock, host workbench & inline diff enhancements, a built-in side-pane browser and streaming multi-format file viewer, live quota telemetry, chain-of-thought translation, static/video/scene wallpapers, and Official DLC extensions for the Antigravity desktop client through a modular on-demand local plugin architecture — without altering host business logic or conflicting with external plugins:
+**Obsidian Prism (`v1.1.0-beta.6`)** provides Smoked Obsidian dark/daylight themes, the unified right-hand Prism Dock, host workbench & inline diff enhancements, a built-in side-pane browser and streaming multi-format file viewer, live quota telemetry, chain-of-thought translation, static/video/scene wallpapers, and Official DLC extensions for the Antigravity desktop client through a modular on-demand local plugin architecture — without altering host business logic or conflicting with external plugins:
 
 - **Four Dark/Daylight Themes & Fine-Grained Controls**: Includes two dark palettes (**Obsidian Dark** & **Warm Charcoal**) and two refined porcelain daylight presets (**Daylight Crystal** & **Warm Alabaster**) with automatic host light/dark tracking and `external` host palette passthrough, unified Smoked Obsidian faceted surfaces (message bubbles, file-change strips, Artifact cards, graphite keycaps, and single-frame inline file chips), plus 5 accent tones (Follow Model, Cobalt, Iris, Amber, and Graphite Monochrome `mono`), optional `Ch22` `prism`/`aura` user bubbles & `duotone` permission icons, 3 corner radius scales, 4 code monospace font stacks with ligature toggle, and ambient glow intensity controls.
 - **300Hz Zero-Degradation Pipeline, 5-Step Ink Streaming & `0fps` Semantic Afterglow**: Achieves full `300.0 fps` mouse-sweep responsiveness without stripping frosted glass (`backdrop-filter`) or visual polish: eliminates interactive layout thrashing via scoped `WeakMap` visibility caching and `ResizeObserver`, expands top-level `:is()` selectors at load time (`230 → 0` `universal-via-:is` rules, `-85.93%` total universal rules), isolates `overview-panel` backdrop blur onto a static `::before` layer, uses linear-light `lmix()` + 3-channel TPDF shader dithering to eliminate 8-bit banding, renders streaming responses with `CSS.highlights` **5-step ink fade-in** (zero wrapper nodes, zero forced layout reflow across `34k+`-node sessions), caps steady-state background aurora to `~30fps` while allowing gentle low-frequency dual-harmonic `conv-aura` idle motion in foreground `balanced`/`quality`, and enters `0fps` deep sleep on blur or `performance` mode.
@@ -201,7 +201,7 @@ npm run build:agy-dock         # Build managed AGY Dock plugin archive (.zip)
 #### Core Repository Layout
 ```text
 obsidian-prism/
-├── plugin.json                         # Antigravity native plugin manifest (obsidian-prism@1.1.0-beta.5)
+├── plugin.json                         # Antigravity native plugin manifest (obsidian-prism@1.1.0-beta.6)
 ├── LICENSE / NOTICE / CITATION.cff     # GPL-3.0 license, attribution terms & citation metadata
 ├── THIRD_PARTY_NOTICES.md              # Preserved copyright & license notices for MIT upstreams
 ├── assets/                             # Vector plugin icon & documentation screenshots
@@ -255,7 +255,7 @@ Any fork, modification, port, or redistribution must comply with all three requi
   author       = {RMvdesi},
   title        = {{Obsidian Prism: Modular Optical UI, Workbench Enhancements, Omni File Viewer, Quota Telemetry & Thought Translator for Antigravity}},
   year         = {2026},
-  version      = {1.1.0-beta.5},
+  version      = {1.1.0-beta.6},
   license      = {GPL-3.0-only},
   url          = {https://github.com/RMvdesi/obsidian-prism}
 }
@@ -300,6 +300,6 @@ Heartfelt thanks to every community contributor whose Pull Requests, security ha
 
 1. **Non-Affiliation & Trademark Boundary**: **Obsidian Prism** is an unofficial, independent community open-source project (`GPL-3.0-only`). It has **zero affiliation with, sponsorship by, or endorsement from Google LLC** or the official Antigravity team. References to `"Google"` and `"Antigravity"` are used strictly for compatibility and descriptive purposes.
 2. **GPL-3.0 `"AS IS"` No Warranty & Host Upgrade Compatibility**: This software is provided **`"AS IS"` without warranty of any kind** (express or implied) pursuant to [`GPL-3.0-only`](./LICENSE) Sections 15–16. Upstream Antigravity host updates (UI, DOM, CSS, or host transport changes) may temporarily break or alter visual bridge behavior until adapted; users install and run it at their own discretion.
-3. **Account Safety & Strict Separation from High-Risk Tools**: Upstream account risk-control policies and Terms of Service evolve independently, and users remain solely responsible for evaluating compliance with their own organization and upstream terms. **Crucially**, Obsidian Prism is **strictly a pure UI/workbench enhancement**: **zero `app.asar` binary patching**, **zero credential/token harvesting**, **zero API proxy/relay**, and **zero multi-account switcher**. `Ch13` telemetry defaults to read-only local/in-memory monitoring (`auto`) and can be switched to strict passive quota mode (`telemetryPassiveQuotaOnly`) or turned off anytime, while `Ch5` Thought Translator and `Ch11` Prompt Suggester remain toggleable/opt-in.
+3. **Account Safety & Strict Separation from High-Risk Tools**: Upstream account risk-control policies and Terms of Service evolve independently, and users remain solely responsible for evaluating compliance with their own organization and upstream terms. **Crucially**, Obsidian Prism is **strictly a pure UI/workbench enhancement**: **zero `app.asar` binary patching**, **zero credential/token harvesting**, **zero API proxy/relay**, and **zero multi-account switcher**. `Ch13` telemetry in `auto` mode reads host state and may request a quota refresh through the foreground host when cached data is missing or stale. Enable `telemetryPassiveQuotaOnly` to suppress that extra refresh, or turn telemetry off, while `Ch5` Thought Translator and `Ch11` Prompt Suggester remain toggleable/opt-in.
 4. **Data Backup & Supply-Chain / Tampered Fork Integrity**: Always back up local settings and workspaces before installing or upgrading (using the built-in sanitized `export` and conversation `archive` tools). Download release binaries **ONLY** from official [**`RMvdesi/obsidian-prism` Releases**](https://github.com/RMvdesi/obsidian-prism/releases) and verify CI-generated `SHA256SUMS.txt` digests (plus Authenticode signatures when enabled per [`docs/CODE_SIGNING_POLICY.md`](./docs/CODE_SIGNING_POLICY.md)) to guard against unofficial tampered forks or repacks.
 5. **User-Supplied API Keys, Costs & Custom Media Copyright**: Users bear sole responsibility for API key security, billing, quota limits, and data-privacy compliance when configuring external LLM endpoints or keys (e.g., BYOK in Thought Translator `Ch5` or Prompt Suggester `Ch11`), as well as copyright, licensing, and usage compliance for any user-imported custom CSS (`custom.css`), fonts, images, videos, or Steam Workshop wallpaper assets.

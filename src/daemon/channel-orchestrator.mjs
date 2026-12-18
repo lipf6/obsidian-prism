@@ -371,18 +371,25 @@ export class ChannelOrchestrator {
         : { cachePath: bundleCachePath }
       : null;
 
-    this.injectExpr = cacheOpts ? cdp.buildInjectExpression(cfg || undefined, cacheOpts) : cdp.buildInjectExpression(cfg || undefined);
-    const m = typeof this.injectExpr === 'string' ? this.injectExpr.match(/"codeHash":"([^"]+)"/) : null;
-    this.codeHash = m ? m[1] : '';
+    // One synchronous source snapshot per rebuild. Never carry it across a flush or a failed build.
+    const batchStats = cacheOpts && typeof cdp.beginStatEpoch === 'function' && typeof cdp.endStatEpoch === 'function';
+    if (batchStats) cdp.beginStatEpoch();
+    try {
+      this.injectExpr = cacheOpts ? cdp.buildInjectExpression(cfg || undefined, cacheOpts) : cdp.buildInjectExpression(cfg || undefined);
+      const m = typeof this.injectExpr === 'string' ? this.injectExpr.match(/"codeHash":"([^"]+)"/) : null;
+      this.codeHash = m ? m[1] : '';
 
-    // 表驱动统一预编译全部 precompileOnBoot 通道；ch1Only 首屏快启模式延后至 Tier 1 Ch1 上屏后再按需编译
-    for (const spec of CHANNEL_STATIC_SPECS) {
-      if (ch1Only || !spec.precompileOnBoot) {
-        if (spec.id === 'swarmI18n') this.swarmManager.resetCompiledCache();
-        else this.setChannelExpr(spec.id, '');
-        continue;
+      // 表驱动统一预编译全部 precompileOnBoot 通道；ch1Only 首屏快启模式延后至 Tier 1 Ch1 上屏后再按需编译
+      for (const spec of CHANNEL_STATIC_SPECS) {
+        if (ch1Only || !spec.precompileOnBoot) {
+          if (spec.id === 'swarmI18n') this.swarmManager.resetCompiledCache();
+          else this.setChannelExpr(spec.id, '');
+          continue;
+        }
+        this.buildChannelExpr(spec, cfg, cacheOpts, { allowSidebarWithoutReadConfig: true });
       }
-      this.buildChannelExpr(spec, cfg, cacheOpts, { allowSidebarWithoutReadConfig: true });
+    } finally {
+      if (batchStats) cdp.endStatEpoch();
     }
 
     if (bundleCachePath) {

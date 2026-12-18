@@ -197,6 +197,7 @@ const CONFIG_SCHEMA = {
   telemetryMetrics: Object.freeze({ type: 'string', default: '', maxLength: 160, dockOnly: true }),
   telemetrySpeedCard: Object.freeze({ type: 'boolean', default: false, stringBoolMode: 'strictOn', dockOnly: true }),
   telemetryCardOrder: Object.freeze({ type: 'string', default: '', maxLength: 160, dockOnly: true }),
+  telemetryVialMode: Object.freeze({ type: 'enum', values: Object.freeze(['vial', 'bar']), default: 'vial', dockOnly: true }),
   storageGuard: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', coerceBoolToOnOff: true, dockOnly: true }),
   hostPerf: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', coerceBoolToOnOff: true, dockOnly: true }),
   composerDrafts: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'off', coerceBoolToOnOff: true, dockOnly: true }),

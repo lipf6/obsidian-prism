@@ -2724,6 +2724,58 @@ test('syncAutoScrollFloorGuard batches multi-viewport read-before-write (0 FSL) 
   }
 });
 
+test('live profiler distinguishes visible frames, long stalls, interrupted sampling and hidden windows', async () => {
+  const { buildPerfSampleExpression, evaluateHealthWarnings } = await import('../scripts/profile-live-perf.mjs');
+  const { runInNewContext } = await import('node:vm');
+  const sample = async (times, hide = false, PerformanceObserver) => {
+    const document = new EventTarget();
+    let deadline;
+    let index = 0;
+    return runInNewContext(buildPerfSampleExpression(500), {
+      document,
+      PerformanceObserver,
+      performance: { now: () => 750 },
+      setTimeout(callback) { deadline = callback; return 1; },
+      clearTimeout() { deadline = null; },
+      requestAnimationFrame(callback) {
+        queueMicrotask(() => {
+          if (hide && index === 1) {
+            document.hidden = true;
+            document.dispatchEvent(new Event('visibilitychange'));
+            document.hidden = false;
+          }
+          if (index < times.length) callback(times[index++]);
+          else deadline();
+        });
+        return index + 1;
+      },
+    });
+  };
+  const smooth = Array.from({ length: 33 }, (_, i) => i * 16);
+  assert.equal(evaluateHealthWarnings(await sample(smooth)).length, 0);
+  // One severe stall can leave the 95th percentile entirely unaffected.
+  const isolated = await sample([...smooth.slice(0, -1), 1294.4]);
+  assert.equal(isolated.fps.p95FrameMs, 16);
+  assert.equal(isolated.fps.maxFrameMs, 798.4);
+  assert.ok(evaluateHealthWarnings(isolated).length);
+  const pending = await sample(smooth, false, class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback({ getEntries: () => [{ duration: 60 }] }); }
+    takeRecords() { return [{ duration: 759 }]; }
+    disconnect() {}
+  });
+  assert.equal(pending.longTasks.count, 2);
+  assert.equal(pending.longTasks.totalBlockingMs, 719);
+  assert.equal(pending.longTasks.maxDurationMs, 759);
+  assert.ok(evaluateHealthWarnings(pending).length);
+  const stalled = await sample([0, 16, 32, 2532]);
+  assert.equal(stalled.fps.maxFrameMs, 2500);
+  assert.equal(stalled.fps.frames, 3);
+  for (const report of [stalled, await sample([]), await sample([0, 16]), await sample(smooth, true)]) {
+    assert.ok(evaluateHealthWarnings(report).length > 0, 'incomplete or interrupted evidence must not certify health');
+  }
+});
+
 test('profile-live-perf.mjs 600ms 1+1 liveness probe skips hung target 0, selects live target 1, and closes all sessions on total V8 hang', async () => {
   const profMod = await import('../scripts/profile-live-perf.mjs');
   const closed = [];

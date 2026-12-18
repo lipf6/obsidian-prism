@@ -112,7 +112,8 @@ html:not([data-ag-cs-style]) body.theme-light {
   padding: 6px 20px 14px;
   flex-shrink: 0;
   position: relative;
-  z-index: 20;
+  /* The replica mounts menus inside this stacking context, above the scroll button (25). */
+  z-index: 26;
   box-sizing: border-box;
 }
 html[data-ag-cs-has-crab="1"] .ag-composer-shell {

@@ -410,3 +410,46 @@ test('Antigravity 2.38.0 compat: custom-window-controls DOM fallback, 2.38.0 int
   const probeSrc = fs.readFileSync(path.join(ROOT_DIR, 'scripts', 'probe-host-compat.mjs'), 'utf8');
   assert.ok(probeSrc.includes('if (!args.snapshot && !args.live) {\n    args.live = true;\n  }'), 'compat:probe with no args must default to --live instead of exiting 1');
 });
+
+test('Antigravity v2.41.1: sideQuestionButton fallback excludes model-selector-trigger mentioning /btw in aria-label', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-compat-v241-'));
+  try {
+    const modelOnlyPath = path.join(tmpDir, 'v241-model-only.html');
+    fs.writeFileSync(
+      modelOnlyPath,
+      [
+        '<!doctype html><html><body>',
+        '<div data-testid="agent-input-box">',
+        '<button data-testid="model-selector-trigger" aria-label="Select model, current: Example Model Medium. Applies to /btw and messages sent after this turn">Example</button>',
+        '</div>',
+        '</body></html>',
+      ].join(''),
+      'utf8'
+    );
+    const modelOnlyRep = runSnapshotProbe(modelOnlyPath);
+    const sqMissing = modelOnlyRep.results.find((r) => r.id === 'sideQuestionButton');
+    assert.ok(sqMissing, 'sideQuestionButton contract result must exist');
+    assert.equal(sqMissing.matchedLayer, 'none', 'model-selector-trigger must not falsely match sideQuestionButton fallback');
+    assert.equal(sqMissing.status, 'MISSING');
+
+    const withBtwPath = path.join(tmpDir, 'v241-with-btw.html');
+    fs.writeFileSync(
+      withBtwPath,
+      [
+        '<!doctype html><html><body>',
+        '<div data-testid="agent-input-box">',
+        '<button data-testid="model-selector-trigger" aria-label="Select model, current: Example Model Medium. Applies to /btw and messages sent after this turn">Example</button>',
+        '<button aria-label="Ask a /btw side question">BTW</button>',
+        '</div>',
+        '</body></html>',
+      ].join(''),
+      'utf8'
+    );
+    const withBtwRep = runSnapshotProbe(withBtwPath);
+    const sqMatched = withBtwRep.results.find((r) => r.id === 'sideQuestionButton');
+    assert.equal(sqMatched.matchedLayer, 'fallback', 'real /btw button must still match sideQuestionButton fallback');
+    assert.equal(sqMatched.count, 1, 'only the real /btw button should match');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

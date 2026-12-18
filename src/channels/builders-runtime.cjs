@@ -7,7 +7,6 @@ const path = require('path');
 const vm = require('vm');
 const {
   getFileSig,
-  sha256Text,
   computeHash,
   serializeJsonForEval,
 } = require('../utils/fs-safe.cjs');
@@ -191,17 +190,6 @@ function createRuntimeChannelBuilders({ rootDir, readConfig, bundleCache }) {
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 
@@ -302,17 +290,6 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
         const codeHash = computeHash(wrapExpr);
         return { minRuntime: wrapExpr, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 
@@ -375,17 +352,6 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 
@@ -493,17 +459,6 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 

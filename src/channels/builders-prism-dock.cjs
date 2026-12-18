@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { getFileSig, sha256Text, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
+const { getFileSig, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
 const { DEFAULT_CONFIG, reconcileConfigAliases } = require('../config/schema.cjs');
 const DEFAULT_BOOT_CFG = reconcileConfigAliases(DEFAULT_CONFIG);
 const ALWAYS_BOOT_CFG_KEYS = new Set([
@@ -615,13 +615,6 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
       extraTag: localeTag,
       opts,
       compileFn,
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
       fromCacheEntry: (entry) => ({ minCss: '', minRuntime: entry.minRuntime, codeHash: entry.codeHash }),
     });
   }

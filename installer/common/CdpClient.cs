@@ -179,7 +179,7 @@ namespace AgyClaudeStyle
             string manifestPath = Path.Combine(baseDir, "manifest.json");
             Dictionary<string, object> raw = MiniJson.ParseObject(File.ReadAllText(manifestPath, Encoding.UTF8));
             PluginManifest m = new PluginManifest();
-            m.Version = GetString(raw, "version", "1.1.0-beta.5");
+            m.Version = GetString(raw, "version", "1.1.0-beta.6");
             m.StyleId = GetString(raw, "styleId", "ag-prism-css");
             m.SettingBinding = GetString(raw, "settingBinding", "__agPrismSetting");
             m.RemoveExpression = GetString(raw, "removeExpression", "");
@@ -845,7 +845,7 @@ namespace AgyClaudeStyle
         private static readonly string[,] EnumSchemaSpecs = new string[,]
         {
             {"language","auto","L"},{"lang","auto","L"},{"palette","obsidian","host,obsidian,warm,claude"},{"preAstraPalette","",",obsidian,warm,claude"},{"themeOverride","auto","auto,dark,light"},{"lightPreset","crystal","crystal,alabaster"},{"darkAuraStyle","prism","prism,neon"},
-            {"motionLevel","ultra","off,subtle,standard,ultra"},{"performanceMode","balanced","balanced,performance,quality,auto,eco"},{"targetFps","180","60,120,180,native"},{"telemetryModule","auto","A"},{"telemetryQuotaMode","compact","compact,both"},
+            {"motionLevel","ultra","off,subtle,standard,ultra"},{"performanceMode","balanced","balanced,performance,quality,auto,eco"},{"targetFps","180","60,120,180,native"},{"telemetryModule","auto","A"},{"telemetryQuotaMode","compact","compact,both"},{"telemetryVialMode","vial","vial,bar"},
             {"effortSliderModule","auto","A"},{"effortMemory","on","O"},{"periodicModelPicker","standard","standard,keyboard3d,off"},{"thoughtTranslate","off","off,machine,ai"},{"thoughtTrigger","preload","preload,expand"},
             {"homeLayout","studio","studio,classic,off"},{"homeMode","studio","studio,classic,off"},{"convRipple","off","off,subtle,medium,full"},{"ripple","on","O"},{"composer","on","O"},{"placeholderStyle","studio","studio,host"},{"promptStyle","studio","studio,host"},
             {"mascot","crab","crab,minis,quad,quad-minis,dual,off"},{"logoInk","accent","accent,foreground"},{"sidebar","on","O"},{"sidebarNavFold","off","off,on"},{"projectPartitions","off","O"},{"scrollBottomMotion","smooth","smooth,instant"},

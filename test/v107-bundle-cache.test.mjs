@@ -662,3 +662,34 @@ test('v107 A2-8: single-pass PrismDaemon.rebuildBundle cold hit parses .bundle-c
     snap.cleanup();
   }
 });
+
+test('Ch1 contiguous string pool keeps module bindings, standalone output and refresh hash aligned', t => {
+  const { createCh1Compiler } = require('../src/compiler/ch1-bundle.cjs');
+  const { RUNTIME_PARTS } = require('../src/compiler/part-preprocess.cjs');
+  const { computeHash } = require('../src/utils/fs-safe.cjs');
+  const rootDir = mkTempDir('prism-pool-');
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const compiler = createCh1Compiler({ rootDir });
+  const expected = [];
+  for (const [index, name] of RUNTIME_PARTS.entries()) {
+    const file = path.join(rootDir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const row = index % 3 === 1 ? [index] : [
+      'z-long-shared-constant', 'a-long-shared-constant', 'z-long-shared-constant',
+      'part-' + index + '-長い名前 🧊', 'internal\x7fseparator',
+    ];
+    expected.push(row);
+    fs.writeFileSync(file, 'globalThis.rows.push(' + JSON.stringify(row) + ');');
+  }
+  const bundle = compiler.compileUnifiedBundle();
+  assert.equal(bundle.codeHash, computeHash(compiler.readRuntimeBundle()));
+  assert.equal([...bundle.partCodeByName.values()].join('\n'), bundle.bundleCode);
+  for (const source of [bundle.bundleCode, bundle.bundleBodyTemplate]) {
+    const sandbox = { rows: [], _U: () => ['', bundle.sharedPoolRaw] };
+    vm.runInNewContext(source, sandbox);
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.rows)), expected);
+    assert.equal('__agSP' in sandbox, false);
+  }
+  fs.appendFileSync(path.join(rootDir, RUNTIME_PARTS.at(-1)), 'globalThis.changed = true;');
+  assert.notEqual(compiler.compileUnifiedBundle().codeHash, bundle.codeHash);
+});

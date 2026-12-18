@@ -252,9 +252,14 @@ test('2. Unified Ch16 binds capture contextmenu on window, silent Shift passthro
   assert.equal(menu.querySelectorAll('footer, hr').length, 0, '0 <footer> Shift hint and 0 <hr>');
   assert.equal(/Shift\s*\+/i.test(menu.textContent || ''), false, 'Must have 0 Shift+Right-Click footer copy');
 
+  const rail = menu.querySelector('.ag-cs-ctx-rail');
   const railBtns = menu.querySelectorAll('.ag-cs-ctx-rail-btn');
+  const railLbls = menu.querySelectorAll('.ag-cs-ctx-rail-lbl');
   const mainItems = menu.querySelectorAll('.ag-cs-ctx-item');
   assert.ok(railBtns.length >= 1 && railBtns.length <= 4, `rail buttons=${railBtns.length}`);
+  assert.equal(rail?.getAttribute('data-count'), String(railBtns.length), 'rail must expose data-count matching action count');
+  assert.equal(railLbls.length, railBtns.length, 'Every quick-action rail button must render a visible .ag-cs-ctx-rail-lbl');
+  assert.ok(railLbls[0].textContent.trim().length > 0, 'Rail button label text must be non-empty');
   assert.ok(mainItems.length >= 1 && mainItems.length <= 5, `main items=${mainItems.length}`);
   assert.ok((railBtns.length ? 1 : 0) + mainItems.length <= 7, 'Total rows must stay <= 7');
 

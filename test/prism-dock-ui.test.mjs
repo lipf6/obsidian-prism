@@ -126,6 +126,9 @@ test('2. dock-layout.css overlay/pinned geometry and dock-components.css stacked
   assert.ok(compCss.includes('.prism-row.is-stacked') && compCss.includes('.dock-row.is-stacked'), 'dock-components.css must style .prism-row.is-stacked and .dock-row.is-stacked');
   assert.match(compCss, /\.seg-btn,\s*\.prism-seg-btn,\s*\.dock-seg-btn[\s\S]*?white-space:\s*nowrap/, 'segment buttons must enforce white-space: nowrap');
   assert.ok(compCss.includes('.dock-reset-btn'), 'dock-components.css must style .dock-reset-btn');
+  assert.match(compCss, /\.ctrl-label-line,\.prism-row-title-line\{[^}]*min-height:calc\(var\(--ag-dock-font-size,var\(--ag-ui-font-size,13px\)\) \* 1\.42\)/, 'label lines must reserve heading line-height to prevent vertical shift when reset button toggles');
+  assert.match(compCss, /\.dock-reset-btn,\.reset-dot-btn,\.dock-reset-dot\{[^}]*width:1\.42em;\s*height:1\.42em;[^}]*font-size:calc\(var\(--ag-dock-font-size,var\(--ag-ui-font-size,13px\)\) \* 0\.92\)/, '.dock-reset-btn must scale proportionally with heading font size');
+  assert.match(compCss, /\.dock-inline-group>\.dock-reset-btn\[hidden\]\{[^}]*visibility:hidden;pointer-events:none/, 'inline reset buttons must reserve horizontal space when hidden to avoid shifting sibling inputs');
   assert.match(compCss, /\.wp-path-fold-body>\.prism-input\{[^}]*flex:1 1 0;width:auto;min-width:0/, '.wp-path-fold-body input must shrink in flex row instead of overflowing at 100% width');
   assert.match(compCss, /\.wp-path-fold-body>button\{[^}]*flex:0 0 auto;white-space:nowrap/, '.wp-path-fold-body apply button must stay unclipped inside the fold card');
   assert.match(compCss, /\.is-stacked>\.dock-badge[^}]*max-width:100%;height:auto;min-height:20px;[^}]*white-space:normal;overflow-wrap:anywhere/, 'stacked badges (e.g. storage health summary) must wrap inside the card instead of overflowing horizontally');
@@ -265,7 +268,7 @@ test('4. dock-ui-kit.js zero innerHTML, no .dot-core, resetButton visibility, an
   assert.equal(seg.classList.contains('is-stacked'), true, 'segmentRow must apply .is-stacked by default');
 });
 
-test('5. All 16 segmented rows across workspace(7), wallpaper-optics(3), ai(4), system(2) render with .is-stacked & appearance themeMode syncs', () => {
+test('5. All 17 segmented rows across workspace(8), wallpaper-optics(3), ai(4), system(2) render with .is-stacked & appearance themeMode syncs', () => {
   const toggleCalls = [];
   const { doc, sandbox } = loadDockScripts([
     'dock-i18n-cjk.js',
@@ -326,11 +329,11 @@ test('5. All 16 segmented rows across workspace(7), wallpaper-optics(3), ai(4), 
     };
   };
 
-  // 1) Workspace: 7 segmented rows
+  // 1) Workspace: 8 segmented rows
   const wsHost = doc.createElement('div');
   sandbox.__agPrismDockModules.workspace.render(wsHost, makeCtx());
   const wsSegs = wsHost.querySelectorAll('.prism-seg');
-  assert.equal(wsSegs.length, 7, 'workspace tab must render 7 segmented controls');
+  assert.equal(wsSegs.length, 8, 'workspace tab must render 8 segmented controls');
   for (const seg of wsSegs) {
     const row = seg.closest('.prism-row');
     assert.ok(row && row.classList.contains('is-stacked'), 'every workspace segmented row must carry .is-stacked');
@@ -373,7 +376,7 @@ test('5. All 16 segmented rows across workspace(7), wallpaper-optics(3), ai(4), 
     assert.ok(row && row.classList.contains('is-stacked'), 'every system segmented row must carry .is-stacked');
   }
 
-  assert.equal(wsSegs.length + wpSegs.length + aiSegs.length + sysSegs.length, 16, 'total stacked segmented rows must equal 16');
+  assert.equal(wsSegs.length + wpSegs.length + aiSegs.length + sysSegs.length, 17, 'total stacked segmented rows must equal 17');
 
   // 5) Appearance: themeOverride clicks & reset prefer __agPrismToggleTheme and preserve 'auto'
   const appHost = doc.createElement('div');
@@ -5732,5 +5735,36 @@ test('Issue #429: Dock System tab enables hostLocalization control for zh-TW (ex
     const hlSeg = host.querySelector('[data-dock-setting="hostLocalization"]');
     assert.ok(hlSeg, 'hostLocalization segment must render');
     assert.notEqual(hlSeg.getAttribute('aria-disabled'), 'true', `hostLocalization must be enabled for ${JSON.stringify(caseSpec)}`);
+  }
+});
+
+test('dock-shell ignores outside clicks during and spanning ag-th-sw theme ViewTransition', () => {
+  const { doc, sandbox } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-host-trigger.js', 'dock-shell.js',
+  ]);
+  const docLs = { pointerdown: new Set(), click: new Set() };
+  doc.addEventListener = (t, fn) => { docLs[t]?.add(fn); };
+  doc.removeEventListener = (t, fn) => { docLs[t]?.delete(fn); };
+  const fireDoc = (t) => { for (const fn of docLs[t]) fn({ type: t, target: doc.documentElement, composedPath: () => [doc.documentElement, doc] }); };
+  const shell = sandbox.__agPrismDock;
+  try {
+    shell.open({ tab: 'appearance' });
+    assert.equal(shell.getState().open, true);
+    // Click fully inside ag-th-sw transition
+    doc.documentElement.classList.add('ag-th-sw');
+    fireDoc('click');
+    assert.equal(shell.getState().open, true, 'overlay dock must stay open during ag-th-sw theme transition');
+    // pointerdown during ag-th-sw followed by click after ag-th-sw ends (cross-boundary rapid toggle)
+    fireDoc('pointerdown');
+    doc.documentElement.classList.remove('ag-th-sw');
+    fireDoc('click');
+    assert.equal(shell.getState().open, true, 'overlay dock must stay open when pointerdown started during ag-th-sw');
+    // Normal outside pointerdown + click once ag-th-sw has ended
+    fireDoc('pointerdown');
+    fireDoc('click');
+    assert.equal(shell.getState().open, false, 'overlay dock must still close on outside click once ag-th-sw ends');
+  } finally {
+    shell.destroy();
   }
 });

@@ -321,7 +321,7 @@
         const matched = new Set(), tm = s.trajectoryMetadata, ann = s.annotations;
         const directPid = s.projectId || s.workspaceId || tm?.projectId || tm?.workspaceId || '';
         if (directPid && map.has(directPid)) matched.add(directPid);
-        for (const ws of isArr(s.workspaces) ? s.workspaces : []) {
+        else for (const ws of isArr(s.workspaces) ? s.workspaces : []) {
           const uris = isStr(ws) ? [ws] : [ws?.workspaceFolderAbsoluteUri, ws?.gitRootAbsoluteUri, ws?.uri, ws?.path].filter(Boolean);
           for (const rawUri of uris) {
             const pids = pathToProjectIds.get(normalizeUriKey(rawUri));

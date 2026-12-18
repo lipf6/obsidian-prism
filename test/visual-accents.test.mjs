@@ -1037,3 +1037,76 @@ test('Ch22 dynamic mono+prism preserves base prism-sh & dynamic cobalt/iris/ambe
     assert.ok(dynCss.includes(expectedSel), `Dynamic ${accent} spinner selector must keep full (0,6,1) specificity: ${expectedSel}`);
   }
 });
+
+test('#465 regression: duotone permissions icon auto-heals after React icon unmount, orig-svg attr strip, aria-label update & popstate with 0 characterData', async () => {
+  const vaSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'visual-accents.js'), 'utf8');
+  assert.equal(/characterData\s*:/.test(vaSrc), false, 'Ch22 must NEVER subscribe to global characterData mutations');
+
+  const { doc, body, makeNode } = createMiniDom();
+  const bus = domBus.createInstance(doc, {});
+  const listeners = new Map();
+  const win = {
+    document: doc,
+    __agPrismDomBus: bus,
+    addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
+    removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
+    dispatchPopstate() { for (const fn of [...(listeners.get('popstate') || [])]) fn(); },
+  };
+
+  const trigger = makeNode('button');
+  trigger.setAttribute('data-testid', 'permissions-selector-trigger');
+  trigger.setAttribute('aria-label', 'Permissions, current: Auto');
+  const origSvg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const lbl = makeNode('span');
+  lbl.textContent = 'Auto';
+  trigger.appendChild(origSvg);
+  trigger.appendChild(lbl);
+  body.appendChild(trigger);
+
+  const handle = visualAccents.mountVisualAccents({
+    root: win,
+    doc,
+    config: { userBubbleStyle: 'classic', permissionIconTone: 'duotone' },
+  });
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'auto');
+  assert.equal(origSvg.getAttribute('data-ag-prism-va-orig-svg'), '1');
+
+  // 1) React removes injected duotone icon during history session switch -> auto-restores
+  const injected = trigger.querySelector('svg[data-ag-prism-va-icon="1"]');
+  injected.remove();
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]'), null);
+  bus.replayRecords([{ type: 'childList', target: trigger, addedNodes: [], removedNodes: [injected] }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'auto', 'Must auto-restore injected icon after React removes it');
+
+  // 2) React resets host <svg> attributes (stripping data-ag-prism-va-orig-svg) -> auto-reapplies
+  origSvg.removeAttribute('data-ag-prism-va-orig-svg');
+  bus.replayRecords([{ type: 'attributes', target: origSvg, attributeName: 'data-ag-prism-va-orig-svg' }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(origSvg.getAttribute('data-ag-prism-va-orig-svg'), '1', 'Must restore orig-svg marker when host SVG is reset');
+
+  // 3) Host updates aria-label only -> updates duotone icon preset cleanly
+  lbl.textContent = '';
+  trigger.setAttribute('aria-label', 'Permissions, current: Turbo');
+  bus.replayRecords([{ type: 'attributes', target: trigger, attributeName: 'aria-label' }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'turbo', 'Must update preset icon on aria-label mutation');
+
+  // 4) No self-triggering loop when A_OG === '1'
+  let qsaCalls = 0;
+  const origQsa = doc.querySelectorAll.bind(doc);
+  doc.querySelectorAll = (sel) => { qsaCalls += 1; return origQsa(sel); };
+  bus.replayRecords([{ type: 'attributes', target: origSvg, attributeName: 'data-ag-prism-va-orig-svg' }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(qsaCalls, 0, 'Intact A_OG="1" must not self-trigger rescan');
+
+  // 5) popstate triggers fallback scan & destroy() unbinds popstate
+  trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.remove();
+  win.dispatchPopstate();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'turbo', 'popstate must trigger fallback rescan');
+
+  handle.destroy();
+  assert.equal((listeners.get('popstate')?.size || 0), 0, 'destroy() must unbind popstate listener');
+  bus.dispose();
+});

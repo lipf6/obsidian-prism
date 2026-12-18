@@ -235,6 +235,35 @@ test('M1 Turn Discovery & Legacy Fold Retirement: ignores 6px nav dots, unwraps 
   assert.equal(doc.documentElement.getAttribute('data-ag-cs-codex-flow'), null);
 });
 
+test('Turn fallback scans a single wrapped column once and still discovers late host content', t => {
+  const { win, doc, makeEl } = createTestEnv();
+  const viewport = makeEl('div');
+  viewport.setAttribute('data-testid', 'autoscroll-viewport');
+  const column = makeEl('div');
+  const rows = [makeEl('div'), makeEl('div')];
+  for (const row of rows) {
+    row.appendChild(makeEl('p'));
+    column.appendChild(row);
+  }
+  viewport.appendChild(column);
+  doc.body.appendChild(viewport);
+  const client = clientMod.createCodexFlowClient({ win, doc });
+  t.after(() => client.destroy());
+  let scans = 0;
+  for (const node of [column, ...rows]) {
+    const query = node.querySelector.bind(node);
+    node.querySelector = selector => {
+      if (selector.includes('planner-response-text')) scans++;
+      return query(selector);
+    };
+  }
+  assert.deepEqual(client.findTurnElements(), rows);
+  assert.equal(scans, 1);
+  rows[0].children[0].setAttribute('data-testid', 'agent-response');
+  assert.deepEqual(client.findTurnElements(), [column]);
+  assert.equal(scans, 2);
+});
+
 test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, dedupes %3A/Windows/URI, prefers meta cascadeId, basename pill & lightbox actions', async () => {
   const { doc, win, makeEl, rpcCalls } = createTestEnv();
   doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');

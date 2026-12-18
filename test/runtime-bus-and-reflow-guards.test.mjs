@@ -498,6 +498,60 @@ test('1) ui-runtime: forwards skipSyncVis=true to convAuraMod.isConvRunning on h
   env.win.__agPrism.destroy();
 });
 
+test('ui-runtime: de-duplicates repeated streaming childList nodes within one mutation batch', () => {
+  const env = createRichMockDom();
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevPerf = globalThis.performance;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  globalThis.document = env.doc;
+  globalThis.window = env.win;
+  globalThis.performance = env.win.performance;
+  globalThis.requestAnimationFrame = env.win.requestAnimationFrame;
+  globalThis.cancelAnimationFrame = env.win.cancelAnimationFrame;
+  try {
+    const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+    vm.runInNewContext(uiSrc, env.win);
+    env.win.__agCsUiMain({ ...cdp.DEFAULT_CONFIG, mascot: 'off', smoothCaret: false });
+    env.flushRafs(16);
+
+    const rootMo = env.mos.find((m) => m.active && m.target === env.html);
+    assert.ok(rootMo, 'ui-runtime root MutationObserver must be active');
+    const repeated = env.makeEl('div', { className: 'turn-block' });
+    repeated.appendChild(env.makeEl('span', { text: 'streaming chunk' }));
+    env.body.appendChild(repeated);
+    let probes = 0;
+    const originalQuerySelector = repeated.querySelector.bind(repeated);
+    repeated.querySelector = (selector) => {
+      probes += 1;
+      return originalQuerySelector(selector);
+    };
+
+    rootMo.emit([{ type: 'childList', target: env.body, addedNodes: [repeated], removedNodes: [] }]);
+    const singleRecordProbes = probes;
+    assert.ok(singleRecordProbes > 0, 'control mutation must exercise subtree query probes');
+
+    probes = 0;
+    rootMo.emit([
+      { type: 'childList', target: env.body, addedNodes: [repeated], removedNodes: [] },
+      { type: 'childList', target: env.body, addedNodes: [repeated], removedNodes: [] },
+    ]);
+    assert.equal(
+      probes,
+      singleRecordProbes,
+      'repeated added node in one streaming batch must be classified once',
+    );
+  } finally {
+    try { env.win.__agPrism?.destroy?.(); } catch {}
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.performance = prevPerf;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+  }
+});
+
 // ── 2) stream-choreography: veil & sidebar glide pill 迁入 #ag-prism-overlay-portal + isConvRunning(true) ──
 test('2) stream-choreography: mounts liftoff veil & sidebar glide pill inside #ag-prism-overlay-portal (0 body direct append) and calls isConvRunning(true)', () => {
   const env = createRichMockDom();

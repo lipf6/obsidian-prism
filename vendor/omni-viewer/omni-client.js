@@ -26,7 +26,7 @@
   const G = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : {});
   const _urlPathMod = G.__agPrismOmniUrlPath || (typeof module === 'object' && typeof require === 'function' ? require('./omni-url-path.js') : null);
   const _auxOverlayMod = G.__agPrismOmniAuxOverlay || (typeof module === 'object' && typeof require === 'function' ? require('./omni-aux-overlay.js') : null);
-  const VERSION = '1.1.0-beta.5';
+  const VERSION = '1.1.0-beta.6';
   const STYLE_EL_ID = 'ag-prism-omni-css';
   const HL_URL_NAME = 'ag-omni-url';
   const HL_PATH_NAME = 'ag-omni-path';

@@ -1235,7 +1235,7 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
 
   // 2) Live model mutations update keycap via scoped MO
   for (const [liveName, expected] of [
-    ['Gemini 4 Neon (High)', '0·Ne'],
+    ['Gemini 4 Neon (High)', '0·10Ne'],
     ['Gemini 4 Carbon (High)', '0·6C'],
     ['Claude Opus 4.6 (Thinking)', '0·Op'],
   ]) {
@@ -1245,10 +1245,10 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
     badge = getBadge();
     assert.equal(badge.textContent, expected, `Expected ${expected} for live ${liveName}`);
     assert.equal(badge.getAttribute('data-live-model'), liveName);
-    if (expected === '0·Ne') assert.notEqual(badge.style['--mk-bg'], hydroBg, 'Hydrogen tint must differ from Orchestrator tint');
+    if (expected === '0·10Ne') assert.notEqual(badge.style['--mk-bg'], hydroBg, 'Hydrogen tint must differ from Orchestrator tint');
   }
 
-  // 3) Same-shortLabel fallback ('0·Ne' live -> '0·Ne' placeholder) MUST still clear data-live-model
+  // 3) Same-shortLabel fallback ('0·10Ne' live -> '0·10Ne' placeholder) MUST still clear data-live-model
   ctxModel.textContent = 'Gemini 4 Neon (High)';
   sb.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   sb.advance(50);
@@ -1259,7 +1259,7 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
     sb.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
     sb.advance(50);
     badge = getBadge();
-    assert.equal(badge.textContent, '0·Ne');
+    assert.equal(badge.textContent, '0·10Ne');
     assert.equal(badge.getAttribute('data-live-model'), null, `Placeholder "${placeholder}" with same shortLabel must clear data-live-model`);
   }
 
@@ -1270,7 +1270,7 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
     getSnapshotForBar: () => ({ connection: 'local-estimate', speed: { context: { model: 'Gemini 4 Hydrogen (High)' } } }),
   };
   ctrl.syncBadges();
-  assert.equal(getBadge().textContent, '0·Ne');
+  assert.equal(getBadge().textContent, '0·10Ne');
   assert.equal(getBadge().getAttribute('data-live-model'), null);
 
   // 5) Leaving Orchestrator immediately disconnects #context-model MO; setMode('off') & destroy() leave 0 observers/timers
@@ -1420,7 +1420,7 @@ test('effortMemory="off" via data-ag-cs-effort-memory blocks ag.prism.effortMemo
   }
 });
 
-test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges and preserves single-core badges (#316)', () => {
+test('periodic-picker-stub renders orchestrator 0·10Ne/0·1H/aux compact badges and preserves single-core badges (#316, #464)', () => {
   const stubPath = path.join(PP_DIR, 'periodic-picker-stub.js');
   const stubSrc = fs.readFileSync(stubPath, 'utf8');
   assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096, `Stub must stay < 4096 B (got ${Buffer.byteLength(stubSrc, 'utf8')} B)`);
@@ -1433,11 +1433,11 @@ test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges a
   vm.runInNewContext(stubSrc, sb.win, { filename: 'periodic-picker-stub.js' });
 
   const cases = [
-    { text: 'Orchestrator Gemini 4 Neon (High)', aria: '', sym: '0\u00b7Ne', z: null, aux: 'orchestrator' },
-    { text: '', aria: 'Orchestrator Gemini 4 Neon (High)', sym: '0\u00b7Ne', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Gemini 4 Neon (High)', aria: '', sym: '0\u00b710Ne', z: null, aux: 'orchestrator' },
+    { text: '', aria: 'Orchestrator Gemini 4 Neon (High)', sym: '0\u00b710Ne', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator Gemini 4 Hydrogen', aria: '', sym: '0\u00b71H', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator Gemini 4 Carbon', aria: '', sym: '0\u00b76C', z: null, aux: 'orchestrator' },
-    { text: 'Orchestrator Gemini 4 Argon', aria: '', sym: '0\u00b7Ar', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Gemini 4 Argon', aria: '', sym: '0\u00b718Ar', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator \u00b7 Claude Opus 4.6', aria: '', sym: '0\u00b7Op', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator (Sonnet)', aria: '', sym: '0\u00b7Sn', z: null, aux: 'orchestrator' },
     { text: '\u7f16\u6392\u5668 Flash', aria: '', sym: '0\u00b7Fl', z: null, aux: 'orchestrator' },
@@ -1515,7 +1515,7 @@ test('#431 regression: periodic-picker-stub handles nested icon, telemetry 0·1H
     stub.onHostTriggerChanged();
     sb.advance(110);
     badge = btn.querySelector('.ag-pp-mini-keycap');
-    assert.equal(badge.getAttribute('data-symbol'), '0\u00b7Ne');
+    assert.equal(badge.getAttribute('data-symbol'), '0\u00b710Ne');
 
     // 2) Short tap during stub saves relEv; mismatched pointerId is ignored; pointercancel NEVER sets releasedEarly
     btn.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 7 }));

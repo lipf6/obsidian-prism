@@ -18,6 +18,7 @@
   const PERM_LIST_MAX = 3;
   const PERM_CARD_SEL = '[data-testid="inline-permission-card"],[data-testid="computer-confirmation-card"],[data-testid="computer-permissions-card"]';
   const SIDE_PANE_SEL = '[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"]';
+  const OVERLAY_BAR_SEL = '[data-testid="overlay-scrollbar"]', OVERLAY_THUMB_SEL = '[data-testid="overlay-scrollbar-thumb"]';
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
   const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 
@@ -203,7 +204,7 @@
     let curVp = null, curCid = '', locked = false, lockedTop = 0, lastTop = 0, lastScrollH = 0, lastDist = 0;
     let pendingTopShiftH = 0, pendingTopShiftTs = 0;
     let userScrollDownTs = 0, userScrollUpTs = -1e12, userPtrDownTs = 0, lastSwitchAt = -1e12, hasScrollSample = false;
-    let restoringScroll = false, hasNewOutput = false, restoreRaf = 0;
+    let restoringScroll = false, hasNewOutput = false, restoreRaf = 0, ptrHeld = false;
     const vpUnsubs = [];
     // #270 state
     let lastChimeAt = -1e12, lastNotifyAt = -1e12, suppressedChimes = 0, suppressedNotifies = 0;
@@ -291,6 +292,7 @@
 
     function unbindViewport() {
       while (vpUnsubs.length) try { vpUnsubs.pop()(); } catch {}
+      ptrHeld = false;
       curVp = null;
     }
 
@@ -329,7 +331,7 @@
         lastTop = top; lastScrollH = sh; lastDist = dist;
         return;
       }
-      const userDriving = (tNow - userScrollDownTs < 400) || (tNow - userPtrDownTs < 1500);
+      const userDriving = ptrHeld || (tNow - userScrollDownTs < 400) || (tNow - userPtrDownTs < 1500);
       if (locked) {
         if (!userDriving && top > lockedTop + 24) {
           if (consumeTopPrependShift(sh, top, dist)) return;
@@ -393,15 +395,15 @@
         if (isFn(vp.addEventListener)) {
           vp.addEventListener('scroll', onViewportScroll, { passive: true });
           vp.addEventListener('wheel', onViewportWheel, { passive: true });
-          vp.addEventListener('pointerdown', onViewportPointerDown, { passive: true });
           vpUnsubs.push(
             () => vp.removeEventListener('scroll', onViewportScroll),
-            () => vp.removeEventListener('wheel', onViewportWheel),
-            () => vp.removeEventListener('pointerdown', onViewportPointerDown)
+            () => vp.removeEventListener('wheel', onViewportWheel)
           );
         }
       }
       if (switchedCid) {
+        ptrHeld = false;
+        userPtrDownTs = userScrollDownTs = -1e12;
         curCid = cid;
         lastSwitchAt = nowFn();
         userScrollUpTs = -1e12;
@@ -643,8 +645,28 @@
       if (curCid) lru.delete(curCid);
       updateNewOutputDot();
     }
+    // Host overlay scrollbar lives outside curVp (sibling under conversation-view or <body>): pressing it or curVp and
+    // holding the primary button is user-driven scroll for the whole hold, not just 1500ms.
+    function onPtrCapture(ev) {
+      if (dead || ev?.isPrimary === false) return;
+      if (ev?.type !== 'pointerdown') { if (ptrHeld) userScrollDownTs = nowFn(); ptrHeld = false; return; }
+      if (!curVp || (ev.button !== undefined && ev.button !== 0)) return;
+      const tg = ev.target?.nodeType === 3 ? ev.target.parentElement : ev.target;
+      const bar = tg?.closest?.(OVERLAY_BAR_SEL) || tg?.closest?.(OVERLAY_THUMB_SEL); // measure the track: the thumb can sit below curVp
+      if (bar) {
+        const b = bar.getBoundingClientRect?.(), v = curVp.getBoundingClientRect?.();
+        if (b && v && (b.left > v.right + 24 || b.right < v.left - 24 || b.top > v.bottom || b.bottom < v.top)) return;
+      } else if (!curVp.contains?.(tg)) return;
+      ptrHeld = true;
+      onViewportPointerDown();
+    }
+    const PTR_EVS = ['pointerdown', 'pointerup', 'pointercancel'];
     const clickTarget = isFn(win?.addEventListener) ? win : isFn(doc?.addEventListener) ? doc : null;
-    if (clickTarget) clickTarget.addEventListener('click', onDocClickCapture, true);
+    if (clickTarget) {
+      clickTarget.addEventListener('click', onDocClickCapture, true);
+      for (const e of PTR_EVS) clickTarget.addEventListener(e, onPtrCapture, true);
+      clickTarget.addEventListener('blur', onPtrCapture);
+    }
 
     function sync(snap) {
       if (dead) return;
@@ -654,7 +676,11 @@
     function destroy() {
       if (dead) return;
       dead = true;
-      if (clickTarget && isFn(clickTarget.removeEventListener)) try { clickTarget.removeEventListener('click', onDocClickCapture, true); } catch {}
+      if (clickTarget && isFn(clickTarget.removeEventListener)) try {
+        clickTarget.removeEventListener('click', onDocClickCapture, true);
+        for (const e of PTR_EVS) clickTarget.removeEventListener(e, onPtrCapture, true);
+        clickTarget.removeEventListener('blur', onPtrCapture);
+      } catch {}
       if (restoreRaf) { try { win?.cancelAnimationFrame?.(restoreRaf); } catch {} restoreRaf = 0; }
       unbindViewport(); restoreAlertCooldown();
       while (activePopCloses.length) try { activePopCloses.pop()(); } catch {}
@@ -675,7 +701,7 @@
     installAlertCooldown(); sync();
     return {
       sync, readScrollSnapshot, destroy,
-      getDebugState: () => ({ destroyed: dead, locked, hasNewOutput, userScrollUpTs, curCid, lruSize: lru.size, foldedCount: foldedNodes.size, suppressedChimes, suppressedNotifies, styleMounted: Boolean(doc?.getElementById?.(STYLE_ID)) }),
+      getDebugState: () => ({ destroyed: dead, locked, hasNewOutput, ptrHeld, userScrollUpTs, curCid, lruSize: lru.size, foldedCount: foldedNodes.size, suppressedChimes, suppressedNotifies, styleMounted: Boolean(doc?.getElementById?.(STYLE_ID)) }),
     };
   }
 

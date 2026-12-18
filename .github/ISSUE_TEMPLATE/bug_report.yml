@@ -40,7 +40,7 @@ body:
     attributes:
       label: Obsidian Prism Version / Obsidian Prism 版本
       description: Version shown in Obsidian Prism Settings or `package.json` / 设置面板底栏或 `package.json` 中显示的版本号
-      placeholder: "v1.1.0-beta.5"
+      placeholder: "v1.1.0-beta.6"
     validations:
       required: true
 

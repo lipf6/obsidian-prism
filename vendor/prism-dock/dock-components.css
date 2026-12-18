@@ -12,7 +12,7 @@
 .ctrl-row.is-stacked,.prism-row.is-stacked,.dock-row.is-stacked,.prism-slider-row{flex-direction:column;align-items:stretch;gap:7px}
 .is-stacked > :is(.prism-row-ctrl,.ctrl-action,.seg-group,.prism-seg,.dock-segment){width:100%}
 .ctrl-label-wrap,.prism-row-title-wrap,.prism-row-meta,.dock-row-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 0}
-.ctrl-label-line,.prism-row-title-line{display:flex;align-items:center;gap:6px;min-width:0}
+.ctrl-label-line,.prism-row-title-line{display:flex;align-items:center;gap:6px;min-width:0;min-height:calc(var(--ag-dock-font-size,var(--ag-ui-font-size,13px)) * 1.42)}
 .ctrl-label,.prism-row-label,.prism-row-title,.dock-row-label,.dock-row-title{font-size:var(--ag-dock-font-size,var(--ag-ui-font-size,13px));line-height:1.54;color:var(--ink-primary);font-weight:500}
 .ctrl-desc,.prism-row-desc,.dock-muted{margin:0;font-size:11.5px;line-height:1.6;color:var(--ink-muted)}
 .ctrl-override-hint{font-size:11px;line-height:1.45;color:var(--warn);margin-top:2px}
@@ -50,9 +50,11 @@
 .dock-inline-status.is-err{color:var(--danger)}
 
 /* Per-item modified subtle reset glyph */
-.dock-reset-btn,.reset-dot-btn,.dock-reset-dot{position:relative; width:20px; height:20px; border-radius:50%;display:inline-flex; align-items:center; justify-content:center;font-size:12px; font-weight:600; line-height:1;color:var(--ink-muted); opacity:0.52; flex-shrink:0;transition:opacity 140ms ease,color 140ms ease,background 140ms ease,transform 140ms ease}
+.dock-reset-btn,.reset-dot-btn,.dock-reset-dot{position:relative; width:1.42em; height:1.42em; border-radius:50%;display:inline-flex; align-items:center; justify-content:center;font-size:calc(var(--ag-dock-font-size,var(--ag-ui-font-size,13px)) * 0.92); font-weight:600; line-height:1;color:var(--ink-muted); opacity:0.52; flex-shrink:0;transition:opacity 140ms ease,color 140ms ease,background 140ms ease,transform 140ms ease}
+.group-head .dock-reset-btn,.dock-card-head .dock-reset-btn{font-size:11.5px;width:1.4em;height:1.4em}
 .dock-reset-btn[hidden],.reset-dot-btn[hidden],.dock-reset-dot[hidden]{display:none}
-.dock-reset-btn .dot-icon,.reset-dot-btn .dot-icon,.dock-reset-dot .dot-icon{display:inline-flex; align-items:center; justify-content:center;font-size:12px; font-weight:600; line-height:1; opacity:1; pointer-events:none}
+.dock-inline-group>.dock-reset-btn[hidden]{display:inline-flex;visibility:hidden;pointer-events:none}
+.dock-reset-btn .dot-icon,.reset-dot-btn .dot-icon,.dock-reset-dot .dot-icon{display:inline-flex; align-items:center; justify-content:center;font-size:1em; font-weight:600; line-height:1; opacity:1; pointer-events:none}
 .dock-reset-btn:hover, .dock-reset-btn:focus-visible,
 .reset-dot-btn:hover, .reset-dot-btn:focus-visible,
 .dock-reset-dot:hover,.dock-reset-dot:focus-visible{opacity:1; color:var(--ink-primary); background:var(--rail-active-bg); transform:rotate(-20deg)}

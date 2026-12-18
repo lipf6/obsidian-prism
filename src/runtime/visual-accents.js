@@ -63,8 +63,7 @@ const ACCENT_TONES = [
 ];
 const ROOT_ATTR_FILTER = ['theme', 'accent', 'palette', 'light-preset'].map((k) => 'data-ag-cs-' + k);
 const PRESET_MAP = { request_review: 'request_review', requestreview: 'request_review', review: 'request_review', ask: 'request_review', manual: 'request_review', default: 'default', balanced: 'default', standard: 'default', auto: 'auto', autonomous: 'auto', agent_decides: 'auto', turbo: 'turbo', fast: 'turbo', full_auto: 'turbo', globe: 'globe', global: 'globe', global_settings: 'globe' };
-const FIBER_KEYS_TRIGGER = ['preset', 'selectedPreset', 'currentPreset', 'permissionPreset', 'value', 'mode', 'id'];
-const FIBER_KEYS_OPTION = ['preset', 'permissionPreset', 'value', 'mode', 'id'];
+const FK_O=['preset','permissionPreset','value','mode','id'],FK_T=['selectedPreset','currentPreset',...FK_O];
 let svgUidSeq = 0, cachedFiberKey = '';
 const isFn = (x) => typeof x === 'function', isStr = (x) => typeof x === 'string';
 const ga = (n, k) => (n && isFn(n.getAttribute) ? n.getAttribute(k) : null);
@@ -102,38 +101,33 @@ return null;
 }
 function detectPresetFromFiber(el, isTrig) {
 try {
-const ks = isTrig ? FIBER_KEYS_TRIGGER : FIBER_KEYS_OPTION, maxD = isTrig ? 8 : 6;
-for (let d = 0, f = readReactFiber(el); d < maxD && f; d++, f = f.return) {
-const p = f.memoizedProps;
-if (!isTrig && d > 0 && ((p && p[TI] === 'permissions-menu') || ga(f.stateNode, TI) === 'permissions-menu')) break;
-if (!p || typeof p !== 'object') continue;
-for (const k of ks) { const h = isStr(p[k]) ? normalizePresetId(p[k]) : ''; if (h) return h; }
+const ks=isTrig?FK_T:FK_O,maxD=isTrig?8:6;
+for(let d=0,f=readReactFiber(el);d<maxD&&f;d++,f=f.return){
+const p=f.memoizedProps;
+if(!isTrig&&d>0&&((p&&p[TI]==='permissions-menu')||ga(f.stateNode,TI)==='permissions-menu'))break;
+if(!p||typeof p!=='object')continue;
+for(const k of ks){const h=isStr(p[k])?normalizePresetId(p[k]):'';if(h)return h;}
 }
-} catch {}
+}catch{}
 return '';
 }
-function isPermOptionSelected(el) {
-if (!el) return !1;
-if (ga(el, 'data-ag-perm-selected') === '1' || ['aria-checked', 'aria-selected', 'data-selected'].some((k) => ga(el, k) === 'true')) return !0;
-try { for (let d = 0, f = readReactFiber(el); d < 8 && f; d++, f = f.return) if (f.memoizedProps && typeof f.memoizedProps.selected === 'boolean') return f.memoizedProps.selected; } catch {}
-return !1;
+function isPermOptSel(el){
+if(!el)return!1;
+if(ga(el,'data-ag-perm-selected')==='1'||['aria-checked','aria-selected','data-selected'].some(k=>ga(el,k)==='true'))return!0;
+try{for(let d=0,f=readReactFiber(el);d<8&&f;d++,f=f.return)if(f.memoizedProps&&typeof f.memoizedProps.selected==='boolean')return f.memoizedProps.selected;}catch{}
+return!1;
 }
-const trimText = (n) => (isStr(n?.textContent) ? n.textContent.trim() : '');
-function extractPrimaryLabelText(el, isTrig) {
-if (!el) return '';
-try {
-if (isTrig) {
-const t = trimText(qs(el, 'span'));
-if (t) return t;
-} else {
-const t = trimText(qs(el, `[${TI}$="-title"], [${TI}$="-label"], strong, span`));
-if (t && detectPresetFromText(t)) return t;
-}
-const aria = ga(el, 'aria-label') || ga(el, 'title') || '';
-if (aria && detectPresetFromText(aria)) return aria;
-const raw = trimText(el);
-return raw ? raw.split(/[\r\n]+/)[0].trim() || raw : '';
-} catch { return ''; }
+const trimText=n=>isStr(n?.textContent)?n.textContent.trim():'';
+function extractPrimaryLabelText(el,isTrig){
+if(!el)return'';
+try{
+if(isTrig){const t=trimText(qs(el,'span'));if(t)return t;}
+else{const t=trimText(qs(el,`[${TI}$="-title"],[${TI}$="-label"],strong,span`));if(t&&detectPresetFromText(t))return t;}
+const aria=ga(el,'aria-label')||ga(el,'title')||'';
+if(aria&&detectPresetFromText(aria))return aria;
+const raw=trimText(el);
+return raw?raw.split(/[\r\n]+/)[0].trim()||raw:'';
+}catch{return'';}
 }
 function detectPresetFromElement(el, isTrig) {
 if (!el) return '';
@@ -346,144 +340,121 @@ const rmNode = (n) => { try { n?.remove?.(); } catch {} };
 function mountVisualAccents(opts) {
 const o = opts && typeof opts === 'object' ? opts : {}, doc = o.doc || (typeof document !== 'undefined' ? document : null), win = o.root || (typeof window !== 'undefined' ? window : globalThis);
 const st = { status: 'active', bubbleStyle: CL, permTone: 'off', mountedIcons: 0 }, A_IC = ATTR_OWNED_ICON, A_OG = ATTR_ORIG_SVG, A_PR = ATTR_PRESET, A_VS = ATTR_VA_SELECTED;
-let unsub = null, rootObs = null, scanT = 0, selfMut = !1, lastCssSig = '', lastCfg = o.config && typeof o.config === 'object' ? o.config : {};
-function readActiveOpticalOpts() {
-const h = doc?.documentElement || null, g = (a, k, f) => lowStr(ga(h, `data-ag-cs-${a}`) || lastCfg?.[k] || f), tA = lowStr(ga(h, ROOT_ATTR_FILTER[0]));
-const theme = tA === 'light' || tA === 'dark' ? tA : (/(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test(isStr(doc?.body?.className) ? doc.body.className : '') || lowStr(lastCfg?.themeOverride) === 'light' ? 'light' : 'dark');
-return { theme, palette: g('palette', 'palette', 'obsidian'), lightPreset: g('light-preset', 'lightPreset', 'crystal'), accent: g('accent', 'accentTone', 'follow'), bubbleStyle: st.bubbleStyle, permTone: st.permTone };
+let unsub = null, rootObs = null, scanT = 0, selfMut = !1, popBound = !1, lastCssSig = '', lastCfg = o.config && typeof o.config === 'object' ? o.config : {};
+function rOpt(){
+const h=doc?.documentElement||null,g=(a,k,f)=>lowStr(ga(h,`data-ag-cs-${a}`)||lastCfg?.[k]||f),tA=lowStr(ga(h,ROOT_ATTR_FILTER[0]));
+const theme=tA==='light'||tA==='dark'?tA:(/(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test(isStr(doc?.body?.className)?doc.body.className:'')||lowStr(lastCfg?.themeOverride)==='light'?'light':'dark');
+return{theme,palette:g('palette','palette','obsidian'),lightPreset:g('light-preset','lightPreset','crystal'),accent:g('accent','accentTone','follow'),bubbleStyle:st.bubbleStyle,permTone:st.permTone};
 }
-function ensureStyleTag() {
-if (!doc || !isFn(doc.getElementById)) return null;
-const opt = readActiveOpticalOpts(), sig = Object.values(opt).join('|');
-let el = doc.getElementById(STYLE_ID);
-if (!el && isFn(doc.createElement)) { el = doc.createElement('style'); el.id = STYLE_ID; sa(el, 'data-ag-prism-owned', '1'); (doc.head || doc.documentElement)?.appendChild?.(el); }
-if (el && (sig !== lastCssSig || !el.textContent)) { el.textContent = buildVisualAccentsCss(opt); lastCssSig = sig; }
+function eSty(){
+if(!doc||!isFn(doc.getElementById))return null;
+const opt=rOpt(),sig=Object.values(opt).join('|');
+let el=doc.getElementById(STYLE_ID);
+if(!el&&isFn(doc.createElement)){el=doc.createElement('style');el.id=STYLE_ID;sa(el,'data-ag-prism-owned','1');(doc.head||doc.documentElement)?.appendChild?.(el);}
+if(el&&(sig!==lastCssSig||!el.textContent)){el.textContent=buildVisualAccentsCss(opt);lastCssSig=sig;}
 return el;
 }
-const isGone = () => st.status === 'destroyed', duoOn = () => st.permTone === DU;
-function attachRootObs() {
-if (rootObs || st.status !== 'active' || !doc?.documentElement) return;
-const MO = win?.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
-if (!isFn(MO)) return;
-try {
-rootObs = new MO(() => { if (st.status === 'active') { ensureStyleTag(); if (duoOn()) scheduleScan(); } });
-rootObs.observe(doc.documentElement, { attributes: !0, attributeFilter: ROOT_ATTR_FILTER });
-} catch { rootObs = null; }
+const isGone=()=>st.status==='destroyed',duoOn=()=>st.permTone===DU;
+function aRO(){
+if(rootObs||st.status!=='active'||!doc?.documentElement)return;
+const MO=win?.MutationObserver||(typeof MutationObserver!=='undefined'?MutationObserver:null);
+if(!isFn(MO))return;
+try{rootObs=new MO(()=>{if(st.status==='active'){eSty();if(duoOn())sScan();}});rootObs.observe(doc.documentElement,{attributes:!0,attributeFilter:ROOT_ATTR_FILTER});}catch{rootObs=null;}
 }
-const detachRootObs = () => { if (rootObs) { try { rootObs.disconnect?.(); } catch {} rootObs = null; } };
-const saDiff = (n, k, val) => { if (ga(n, k) !== val) sa(n, k, val); };
-const stripIcons = (rt) => { for (const ic of qsa(rt, `[${A_IC}]`)) rmNode(ic); for (const og of qsa(rt, `[${A_OG}]`)) ra(og, A_OG); };
-function clearIcons() {
-if (!doc) return;
-selfMut = !0;
-try {
-stripIcons(doc);
-for (const mk of qsa(doc, `[${A_PR}],[${A_VS}]`)) { ra(mk, A_PR); ra(mk, A_VS); }
-st.mountedIcons = 0;
-} finally { selfMut = !1; }
+const dRO=()=>{if(rootObs){try{rootObs.disconnect?.();}catch{}rootObs=null;}};
+const saDiff=(n,k,val)=>{if(ga(n,k)!==val)sa(n,k,val);};
+const stripIcons=rt=>{for(const ic of qsa(rt,`[${A_IC}]`))rmNode(ic);for(const og of qsa(rt,`[${A_OG}]`))ra(og,A_OG);};
+function clearIcons(){
+if(!doc)return;selfMut=!0;
+try{stripIcons(doc);for(const mk of qsa(doc,`[${A_PR}],[${A_VS}]`)){ra(mk,A_PR);ra(mk,A_VS);}st.mountedIcons=0;}finally{selfMut=!1;}
 }
-function clearOne(ct) { if (ct) { stripIcons(ct); ra(ct, A_PR); } }
-function applyIcon(ct, kind, size, isTrig) {
-if (!ct || !kind || !doc || !isFn(doc.createElementNS)) return !1;
-const hostSvg = findHostIconSvg(ct, isTrig), tp = (hostSvg && hostSvg.parentNode) || (!isTrig && qs(ct, '[data-icon]')) || null;
-if (!tp) return !1;
-for (const og of qsa(ct, `[${A_OG}]`)) if (og !== hostSvg) ra(og, A_OG);
-saDiff(ct, A_PR, kind);
-if (hostSvg) saDiff(hostSvg, A_OG, '1');
-const own = qsa(ct, `svg[${A_IC}="1"]`);
-if (own.length === 1 && ga(own[0], 'data-kind') === kind && own[0].parentNode === tp) return !0;
-for (const sl of own) rmNode(sl);
-const next = createDuotonePermSvg(doc, kind, size);
-if (hostSvg && hostSvg.parentNode === tp && isFn(tp.insertBefore)) tp.insertBefore(next, hostSvg);
-else if (isFn(tp.appendChild)) tp.appendChild(next);
-else return !1;
-return !0;
+function clearOne(ct){if(ct){stripIcons(ct);ra(ct,A_PR);}}
+function apIc(ct,kind,size,isTrig){
+if(!ct||!kind||!doc||!isFn(doc.createElementNS))return!1;
+const hostSvg=findHostIconSvg(ct,isTrig),tp=(hostSvg&&hostSvg.parentNode)||(!isTrig&&qs(ct,'[data-icon]'))||null;
+if(!tp)return!1;
+for(const og of qsa(ct,`[${A_OG}]`))if(og!==hostSvg)ra(og,A_OG);
+saDiff(ct,A_PR,kind);if(hostSvg)saDiff(hostSvg,A_OG,'1');
+const own=qsa(ct,`svg[${A_IC}="1"]`);
+if(own.length===1&&ga(own[0],'data-kind')===kind&&own[0].parentNode===tp)return!0;
+for(const sl of own)rmNode(sl);
+const next=createDuotonePermSvg(doc,kind,size);
+if(hostSvg&&hostSvg.parentNode===tp&&isFn(tp.insertBefore))tp.insertBefore(next,hostSvg);else if(isFn(tp.appendChild))tp.appendChild(next);else return!1;
+return!0;
 }
-function scanNow() {
-if (isGone() || !duoOn() || !doc) return 0;
-selfMut = !0; let count = 0;
-try {
-for (const tr of qsa(doc, SEL_TRIGGER)) { const kind = detectPresetFromElement(tr, !0); if (kind && applyIcon(tr, kind, 15, !0)) count += 1; else clearOne(tr); }
-for (const menu of qsa(doc, SEL_MENU)) {
-for (const opt of qsa(menu, SEL_PRESET_OPT)) {
-const kind = detectPresetFromElement(opt, !1);
-if (kind && applyIcon(opt, kind, 19, !1)) count += 1; else clearOne(opt);
-if (isPermOptionSelected(opt)) saDiff(opt, A_VS, '1'); else if (opt.hasAttribute?.(A_VS)) ra(opt, A_VS);
+function scanNow(){
+if(isGone()||!duoOn()||!doc)return 0;
+selfMut=!0;let count=0;
+try{
+for(const tr of qsa(doc,SEL_TRIGGER)){const kind=detectPresetFromElement(tr,!0);if(kind&&apIc(tr,kind,15,!0))count+=1;else clearOne(tr);}
+for(const menu of qsa(doc,SEL_MENU)){
+for(const opt of qsa(menu,SEL_PRESET_OPT)){const kind=detectPresetFromElement(opt,!1);if(kind&&apIc(opt,kind,19,!1))count+=1;else clearOne(opt);if(isPermOptSel(opt))saDiff(opt,A_VS,'1');else if(opt.hasAttribute?.(A_VS))ra(opt,A_VS);}
+for(const gOpt of qsa(menu,SEL_GLOBAL_OPT)){if(apIc(gOpt,'globe',18,!1))count+=1;else clearOne(gOpt);}
 }
-for (const gOpt of qsa(menu, SEL_GLOBAL_OPT)) { if (applyIcon(gOpt, 'globe', 18, !1)) count += 1; else clearOne(gOpt); }
-}
-st.mountedIcons = count;
-} finally { selfMut = !1; }
+st.mountedIcons=count;
+}finally{selfMut=!1;}
 return count;
 }
-function scheduleScan() {
-if (isGone() || !duoOn() || scanT) return;
-scanT = setTimeout(() => { scanT = 0; scanNow(); }, 24);
-if (scanT && isFn(scanT.unref)) scanT.unref();
+function sScan(){if(isGone()||!duoOn()||scanT)return;scanT=setTimeout(()=>{scanT=0;scanNow();},24);if(scanT&&isFn(scanT.unref))scanT.unref();}
+function dBus(){if(unsub){try{unsub();}catch{}unsub=null;}if(popBound){try{win?.removeEventListener?.('popstate',sScan);}catch{}popBound=!1;}if(scanT){clearTimeout(scanT);scanT=0;}}
+const permAnc=nd=>{for(let c=nd,n=0;c&&n<6;c=c.parentElement||c.parentNode,n++)if(c.nodeType===1&&isPermTid(ga(c,TI)))return c;return null;};
+const expK=anc=>ga(anc,TI)==='permissions-global-settings-option'?'globe':detectPresetFromElement(anc,ga(anc,TI)==='permissions-selector-trigger');
+function isTextZone(nd){
+for(let c=nd,n=0;c&&n<10;c=c.parentElement||c.parentNode,n++){
+if(c.nodeType!==1)continue;
+const tid=ga(c,TI)||'';
+if(isPermTid(tid))return!1;
+const tag=String(c.tagName||'').toUpperCase();
+if(SKIP_TAG.test(tag)||c.isContentEditable===!0||ga(c,'contenteditable')==='true'||SKIP_TID.test(tid)||['data-markdown-root','data-ag-owned','data-prism-i18n'].some(a=>ga(c,a)!=null))return!0;
+if(isStr(c.className)&&c.className&&SKIP_CLS.test(c.className))return!0;
 }
-function detachBus() {
-if (unsub) { try { unsub(); } catch {} unsub = null; }
-if (scanT) { clearTimeout(scanT); scanT = 0; }
+return!1;
 }
-const isPermAnc = (nd) => { for (let c = nd, n = 0; c && n < 6; c = c.parentElement || c.parentNode, n++) if (c.nodeType === 1 && isPermTid(ga(c, TI))) return !0; return !1; };
-function isTextZone(nd) {
-for (let c = nd, n = 0; c && n < 10; c = c.parentElement || c.parentNode, n++) {
-if (c.nodeType !== 1) continue;
-const tid = ga(c, TI) || '';
-if (isPermTid(tid)) return !1;
-const tag = String(c.tagName || '').toUpperCase();
-if (SKIP_TAG.test(tag) || c.isContentEditable === !0 || ga(c, 'contenteditable') === 'true' || SKIP_TID.test(tid) || ['data-markdown-root', 'data-ag-owned', 'data-prism-i18n'].some((a) => ga(c, a) != null)) return !0;
-if (isStr(c.className) && c.className && SKIP_CLS.test(c.className)) return !0;
+function aBus(){
+if(unsub||isGone()||!duoOn())return;
+const bus=win?.__agPrismDomBus||globalThis?.__agPrismDomBus||null;
+if(!bus||!isFn(bus.subscribe))return;
+const selfA=new Set([A_IC,A_OG,A_PR,A_VS]),hasIc=(ls,eq)=>{if(!ls||!ls.length)return!1;for(let i=0;i<ls.length;i++)if(ls[i]&&(ga(ls[i],A_IC)==='1')===eq)return!0;return!1;};
+const isRel=r=>{
+if(!r||selfMut)return!1;
+if(r.type==='attributes'){
+const a=r.attributeName;
+if(a===A_OG){const anc=permAnc(r.target);return Boolean(anc&&ga(r.target,A_OG)!=='1'&&expK(anc));}
+return!selfA.has(a)&&(Boolean(permAnc(r.target))||(a===TI&&isPermTid(ga(r.target,TI))));
 }
-return !1;
+if(r.type!=='childList')return!1;
+const add=r.addedNodes,rem=r.removedNodes,anc=permAnc(r.target);
+if(anc)return((!add||!add.length)&&(!rem||!rem.length))||hasIc(add,!1)||hasIc(rem,!1)||(hasIc(rem,!0)&&!qs(anc,`svg[${A_IC}="1"]`)&&Boolean(expK(anc)));
+if(isTextZone(r.target)||!add||!add.length)return!1;
+for(let i=0;i<add.length;i++){
+const n=add[i];
+if(!n||n.nodeType!==1||ga(n,A_IC)==='1')continue;
+if(isPermTid(ga(n,TI)))return!0;
+const tag=String(n.tagName||'').toUpperCase();
+if(tag==='SVG'||(LEAF_TAG.test(tag)&&!(n.children&&n.children.length)))continue;
+if(qs(n,SEL_ANY))return!0;
 }
-function attachBus() {
-if (unsub || isGone() || !duoOn()) return;
-const bus = win?.__agPrismDomBus || globalThis?.__agPrismDomBus || null;
-if (!bus || !isFn(bus.subscribe)) return;
-const selfA = new Set([A_IC, A_OG, A_PR, A_VS]);
-const hasExt = (ls) => { if (!ls || !ls.length) return !1; for (let i = 0; i < ls.length; i++) if (ls[i] && ga(ls[i], A_IC) !== '1') return !0; return !1; };
-const isRel = (r) => {
-if (!r || selfMut) return !1;
-if (r.type === 'attributes') return !selfA.has(r.attributeName) && (isPermAnc(r.target) || (r.attributeName === TI && isPermTid(ga(r.target, TI))));
-if (r.type !== 'childList') return !1;
-const add = r.addedNodes, rem = r.removedNodes;
-if (isPermAnc(r.target)) return ((!add || !add.length) && (!rem || !rem.length)) || hasExt(add) || hasExt(rem);
-if (isTextZone(r.target) || !add || !add.length) return !1;
-for (let i = 0; i < add.length; i++) {
-const n = add[i];
-if (!n || n.nodeType !== 1 || ga(n, A_IC) === '1') continue;
-if (isPermTid(ga(n, TI))) return !0;
-const tag = String(n.tagName || '').toUpperCase();
-if (tag === 'SVG' || (LEAF_TAG.test(tag) && !(n.children && n.children.length))) continue;
-if (qs(n, SEL_ANY)) return !0;
-}
-return !1;
+return!1;
 };
-unsub = bus.subscribe('visual-accents', (recs) => {
-if (selfMut || isGone() || !duoOn()) return;
-if (Array.isArray(recs) && recs.length && !recs.some(isRel)) return;
-scheduleScan();
-}, { doc, win, priority: 'low', throttleMs: 80, filter: isRel, observeOptions: { childList: !0, subtree: !0, attributes: !0, attributeFilter: ['data-ag-perm-selected', 'aria-checked', 'aria-selected', 'data-selected', 'aria-expanded', TI] } });
+unsub=bus.subscribe('visual-accents',recs=>{if(selfMut||isGone()||!duoOn())return;if(Array.isArray(recs)&&recs.length&&!recs.some(isRel))return;sScan();},{doc,win,priority:'low',throttleMs:80,filter:isRel,observeOptions:{childList:!0,subtree:!0,attributes:!0,attributeFilter:['data-ag-perm-selected','aria-checked','aria-selected','data-selected','aria-expanded','aria-label',A_OG,TI]}});
+if(!popBound&&isFn(win?.addEventListener)){try{win.addEventListener('popstate',sScan);popBound=!0;}catch{}}
 }
-function destroy() {
-if (isGone()) return;
-st.status = 'destroyed'; st.bubbleStyle = CL; st.permTone = 'off'; lastCssSig = '';
-detachRootObs(); detachBus(); clearIcons();
-rmNode(doc?.getElementById?.(STYLE_ID));
-for (const a of [ATTR_BUBBLE, ATTR_PERM_TONE]) ra(doc?.documentElement, a);
+function destroy(){
+if(isGone())return;
+st.status='destroyed';st.bubbleStyle=CL;st.permTone='off';lastCssSig='';
+dRO();dBus();clearIcons();rmNode(doc?.getElementById?.(STYLE_ID));
+for(const a of[ATTR_BUBBLE,ATTR_PERM_TONE])ra(doc?.documentElement,a);
 }
-function sync(nextCfg) {
-const cfg = nextCfg && typeof nextCfg === 'object' ? nextCfg : {};
-lastCfg = cfg;
-const nb = normalizeBubbleStyle(cfg.userBubbleStyle), np = normalizePermTone(cfg.permissionIconTone);
-if (nb === CL && np === 'off') { destroy(); return getStatus(); }
-st.status = 'active'; st.bubbleStyle = nb; st.permTone = np;
-ensureStyleTag(); attachRootObs();
-const html = doc?.documentElement;
-if (nb === CL) ra(html, ATTR_BUBBLE); else saDiff(html, ATTR_BUBBLE, nb);
-if (np === 'off') ra(html, ATTR_PERM_TONE); else saDiff(html, ATTR_PERM_TONE, np);
-if (np === DU) { attachBus(); scanNow(); } else { detachBus(); clearIcons(); }
+function sync(nextCfg){
+const cfg=nextCfg&&typeof nextCfg==='object'?nextCfg:{};
+lastCfg=cfg;
+const nb=normalizeBubbleStyle(cfg.userBubbleStyle),np=normalizePermTone(cfg.permissionIconTone);
+if(nb===CL&&np==='off'){destroy();return getStatus();}
+st.status='active';st.bubbleStyle=nb;st.permTone=np;eSty();aRO();
+const html=doc?.documentElement;
+if(nb===CL)ra(html,ATTR_BUBBLE);else saDiff(html,ATTR_BUBBLE,nb);
+if(np==='off')ra(html,ATTR_PERM_TONE);else saDiff(html,ATTR_PERM_TONE,np);
+if(np===DU){aBus();scanNow();}else{dBus();clearIcons();}
 return getStatus();
 }
 const getStatus = () => ({ status: st.status, bubbleStyle: st.bubbleStyle, permTone: st.permTone, mountedIcons: st.mountedIcons });

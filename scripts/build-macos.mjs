@@ -13,8 +13,7 @@ import {
   resolveActiveConfigPayload,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
-  createInstallManifestPayload,
-  INSTALL_MANIFEST_FILENAME,
+  assembleInstallerPayload,
   renderPrismIconPng,
   buildIcns,
 } from './build-common.mjs';
@@ -33,7 +32,7 @@ function escapeXml(str) {
 function generateInfoPlist(version = cdp.PLUGIN_VERSION) {
   const safeShortVersion = escapeXml(version);
   const numericMatch = String(version).match(/^\d+(?:\.\d+){0,2}/);
-  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.1.0.5');
+  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.1.0.6');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -246,17 +245,7 @@ function buildMacosApp({
       ...collectOptionalOmniTopEntries(),
     ];
     const nativeEntries = collectNativePluginEntries(activeConfigPayload);
-    const installManifestPayload = createInstallManifestPayload({
-      version,
-      installEntries: topEntries,
-      pluginEntries: nativeEntries,
-    });
-    const payloadEntries = [
-      ...topEntries,
-      { name: INSTALL_MANIFEST_FILENAME, data: installManifestPayload.buffer },
-      ...nativeEntries,
-      { name: `native-plugin/${INSTALL_MANIFEST_FILENAME}`, data: installManifestPayload.buffer },
-    ];
+    const payloadEntries = assembleInstallerPayload(version, topEntries, nativeEntries);
 
     for (const entry of payloadEntries) {
       const dest = path.join(payloadDir, entry.name);

@@ -107,7 +107,7 @@
       if (!doc || !isFn(doc.querySelectorAll)) return [];
       const conv = doc.querySelector?.('[data-testid="conversation-view"]') || doc.body;
       if (!conv) return [];
-      const explicit = Array.from(conv.querySelectorAll('[data-testid="conversation-turn"],[data-ag-cf-turn="1"],[data-turn-index]'))
+      const explicit = Array.from(conv.querySelectorAll(TURN_SCOPE))
         .filter((el) => !isNavDotOrJunk(el));
       if (explicit.length) return explicit.map(unwrapFlexRowTurn);
 
@@ -121,13 +121,15 @@
       let cur = vp;
       for (let d = 0; cur && d < 5; d++) {
         const kids = Array.from(cur.children || []).filter((c) => !isNavDotOrJunk(c) && (c.children?.length || 0) > 0);
-        if (kids.length === 1 && !kids[0].querySelector?.(TURN_CONTENT_SEL)) { cur = kids[0]; continue; }
-        if (kids.length > 0) {
+        if (!kids.length) break;
+        // We only descend after ruling out turn content in the entire subtree.
+        // A second query at the same or a deeper level would repeat that scan.
+        if (d === 0) {
           const contentRows = kids.filter((c) => c.querySelector?.(TURN_CONTENT_SEL));
           if (contentRows.length) return contentRows.map(unwrapFlexRowTurn);
-          return kids.map(unwrapFlexRowTurn);
         }
-        break;
+        if (kids.length > 1) return kids.map(unwrapFlexRowTurn);
+        cur = kids[0];
       }
       return [conv];
     }

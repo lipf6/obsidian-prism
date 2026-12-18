@@ -1393,8 +1393,7 @@
     function formatOrchElementCompactBadge(slotZ, optSlot) {
       var zNum = Number(slotZ) || 6;
       var sym = optSlot && optSlot.symbol ? String(optSlot.symbol) : zNum === 1 ? 'H' : zNum === 10 ? 'Ne' : zNum === 18 ? 'Ar' : 'C';
-      if (sym.length === 1) return '0·' + zNum + sym;
-      return '0·' + sym;
+      return '0·' + zNum + sym;
     }
 
     function resolveAuxTwoLetterBadgeCode(groupIdOrText, fallbackTitle) {

@@ -13,7 +13,7 @@ const tx=`${e.textContent} ${ga(e,'aria-label')}`.toLowerCase(),orch=/\borch(?:e
 let m=mt(tx,null);
 if(orch&&!m){const g=R.__agPrismTelemetry,sn=g?.getSnapshotForBar?.(g.getBarForView?.(e)||e);m=mt(sn?.speed?.context?.model||sn?.speed?.model||D.getElementById?.('context-model')?.textContent,m)}
 let b=qs(e,'.'+C);if(!m&&!orch){b?.remove();continue}
-let[,z='',sym='OR']=m||[];if(orch&&m)sym='0\u00b7'+(z?(sym[1]?sym:z+sym):sym[0]+sym[1].toLowerCase());if(orch)z='';
+let[,z='',sym='OR']=m||[];if(orch&&m)sym='0\u00b7'+(z?z+sym:sym[0]+sym[1].toLowerCase());if(orch)z='';
 const ic=qs(e,'[data-testid="model-selector-icon"]'),rf=ic&&ic.parentNode===e?ic.nextSibling:e.firstChild;
 if(!b){b=add(e,C,'',rf);add(b,'ag-pp-mk-z',z);add(b,'ag-pp-mk-sym',sym)}
 else{if(ic&&ic.parentNode===e?ic.nextSibling!==b:e.firstChild!==b)(rf?e.insertBefore(b,rf):e.appendChild(b));const zn=qs(b,'.ag-pp-mk-z'),sn=qs(b,'.ag-pp-mk-sym');if(zn&&zn.textContent!==z)zn.textContent=z;if(sn&&sn.textContent!==sym)sn.textContent=sym}

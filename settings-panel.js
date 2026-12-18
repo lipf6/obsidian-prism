@@ -23,7 +23,7 @@ const openSettings = (t, tg) => {
   return { ok: !1, tab: k };
 };
 const cleanCfg = v => { try { return v && typeof v === 'object' ? JSON.parse(JSON.stringify(v, (k, x) => k && (k[0] === '_' || /proto|constr|token|secret|pass|key|auth|cookie/i.test(k)) ? void 0 : x)) : {}; } catch { return {}; } };
-const buildSanitizedConfigExport = (currentSettings = {}, rawThoughtCfg = null, version = '1.1.0-beta.5') => ({ schema: 'obsidian-prism-config-v1', version: String(version || '1.1.0-beta.5'), settings: cleanCfg(currentSettings), thought: rawThoughtCfg ? cleanCfg(rawThoughtCfg) : null });
+const buildSanitizedConfigExport = (currentSettings = {}, rawThoughtCfg = null, version = '1.1.0-beta.6') => ({ schema: 'obsidian-prism-config-v1', version: String(version || '1.1.0-beta.6'), settings: cleanCfg(currentSettings), thought: rawThoughtCfg ? cleanCfg(rawThoughtCfg) : null });
 const clearStorage = (s = getWin().localStorage || g.localStorage) => { let n = 0; if (s?.removeItem) { for (const k of PRISM_STORAGE_KEYS) try { s.getItem?.(k) !== null && (s.removeItem(k), n++); } catch {} for (let i = s.length || 0; i--;) try { const k = s.key?.(i); k?.startsWith(PRISM_STORAGE_PREFIXES[0]) && (s.removeItem(k), n++); } catch {} } return n; };
 const findHost = d => {
   const q = (r, s) => r?.querySelector?.(s), sc = q(d, '[data-testid="settings-main-scroller"]'), sb = !sc && q(d, '[data-testid="settings-sidebar"]');

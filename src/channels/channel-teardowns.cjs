@@ -561,7 +561,7 @@ const TELEMETRY_REMOVE_EXPRESSION = `(() => {
   try { (window.__agPrismTelemetry || globalThis.__agPrismTelemetry)?.destroy?.(); } catch {}
   ${buildExternalPulseShadowCleanupSnippet({ includePrismHostAttrs: true, fallbackSelector: '[data-ag-prism-fallback="1"],style[data-pv-static="1"]', wrapTry: true })}
   ${buildHiddenExternalRestoreSnippet({ camelFallback: true, wrapTry: true })}
-  for (const k of ['__agPrismTelemetry','__agVialCore','__agPrismCapsuleSkin','__agCsSideQuestionCid','__agPrismSqStoreRef','__agCsPulseVialBridge','__agCsPulseBridgeInst','__agPrismMetricsBridge','__agCsPulseCardLayout','__agCsTelemetrySpeedCard']) {
+  for (const k of ['__agPrismTelemetry','__agVialCore','__agPrismCapsuleSkin','__agCsSideQuestionCid','__agPrismSqStoreRef','__agCsPulseVialBridge','__agCsPulseBridgeInst','__agPrismMetricsBridge','__agCsPulseCardLayout','__agCsTelemetrySpeedCard', '__agPrismRendererRpc', '__agPrismLazyQuota', '__agPrismMetricsLast', '__agPrismMetricsInflight']) {
     try { delete window[k]; } catch {}
     try { delete globalThis[k]; } catch {}
   }

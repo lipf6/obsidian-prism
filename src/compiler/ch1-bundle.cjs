@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { getFileSig, sha256Text, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
-const { flattenNestedCss, minifyCss, serializeJsValue, packCssJsExpr } = require('./css-pack.cjs');
+const { flattenNestedCss, minifyCss, packCssJsExpr } = require('./css-pack.cjs');
 const { PACK_DEFLATE_B91_DEC, packDeflateBase91Expr } = require('./pack-deflate-b91.cjs');
 const { tokenizeJs } = require('./js-tokenizer.cjs');
 const { mangleSafeLocals } = require('./js-mangler.cjs');
@@ -132,14 +132,10 @@ function createCh1Compiler({
     if (stats) stats.compileUnifiedRuns += 1;
 
     const SEP = '\x7f';
-    const POOL_IDX_BASE = 0x00a1;
-    const DIRECT_SINGLE_LIMIT = 7775; // 0x00A1..0x1EFF: 1,887 2-byte + 5,888 3-byte UTF-8 chars (all < 0x2028)
-    const HI_CHAR_BASE = 0x1f00; // 0x1F00..0x1FFF + 0x00A1..0x00E0 = 16,384 overflow 2-char slots
-    const MAX_SHARED_POOL = 12000;
-
-    const compiledParts = [];
-    const globalStats = new Map();
-
+    // Lay out bindings in module order. DEFLATE shares repeated text across
+    // modules without a second character-index decoder in every renderer.
+    const pool = [];
+    const partCodeByName = new Map();
     for (const pm of partMeta) {
       let raw = fs.readFileSync(pm.fullPath, 'utf8').replace(/(?:^|[;\n])\s*(['"])use strict\1\s*;?/g, '\n');
       if (pm.partName === 'src/runtime/ripple-worker.js') {
@@ -152,132 +148,52 @@ function createCh1Compiler({
         });
       }
       const allowMemberProps = !CH1_NO_MEMBER_PROP_POOL_PARTS.has(pm.partName);
-      const units = preprocessPartToUnits(pm.partName, raw, rootDir, { stripBrowserCjs: true }).map((u) => {
+      const unitCodes = preprocessPartToUnits(pm.partName, raw, rootDir, { stripBrowserCjs: true }).map((u) => {
         const uSig = `${pm.sig}:${u.key}:${allowMemberProps ? 1 : 0}`;
-        const mangled = getMangledUnit(u.key, uSig, u.src, allowMemberProps);
-        for (const [strVal, list] of mangled.occs.entries()) {
-          let g = globalStats.get(strVal);
-          if (!g) {
-            g = {
-              strVal,
-              valBytes: Buffer.byteLength(strVal, 'utf8'),
-              totalOrig: 0,
-              totalReplEst: 0,
-              moduleHits: 0,
-              totalOccs: 0,
-              hasStr: false,
-            };
-            globalStats.set(strVal, g);
-          }
-          let unitOrig = 0;
-          let unitRepl = 0;
-          let unitHasStr = false;
-          for (const occ of list) {
-            unitOrig += occ.origBytes;
-            unitRepl += occ.kind === 'str' ? 2 : 4;
-            if (occ.kind === 'str') unitHasStr = true;
-          }
-          if (unitOrig > unitRepl + 2) {
-            g.totalOrig += unitOrig;
-            g.totalReplEst += unitRepl + 4;
-            g.moduleHits += 1;
-            g.totalOccs += list.length;
-            if (unitHasStr) g.hasStr = true;
-          }
-        }
-        return { ...u, tokens: mangled.tokens, occs: mangled.occs };
-      });
-      compiledParts.push({ partName: pm.partName, raw, units });
-    }
-
-    const poolCandidates = [];
-    for (const g of globalStats.values()) {
-      const lzPoolCost = g.valBytes >= 8 ? Math.ceil(g.valBytes * 0.36) + 2 : g.valBytes + 2;
-      const netSave = g.totalOrig - (lzPoolCost + g.totalReplEst);
-      if ((g.totalOccs >= 2 && netSave >= 1) || (g.hasStr && g.valBytes >= 12 && !g.strVal.startsWith('^]t'))) {
-        const sortScore = g.totalOccs >= 2 ? netSave + Math.floor(g.valBytes * 0.25) : Math.floor(g.valBytes * 0.35) - 5;
-        poolCandidates.push({ ...g, netSave, sortScore });
-      }
-    }
-    poolCandidates.sort((a, b) => b.sortScore - a.sortScore || b.totalOccs - a.totalOccs);
-    const chosenPool = poolCandidates.slice(0, MAX_SHARED_POOL);
-    chosenPool.sort((a, b) => b.totalOccs - a.totalOccs || b.moduleHits - a.moduleHits || b.sortScore - a.sortScore);
-
-    const sharedPoolList = chosenPool.map((x) => x.strVal);
-    const poolIndexMap = new Map();
-    for (let idx = 0; idx < sharedPoolList.length; idx++) {
-      poolIndexMap.set(sharedPoolList[idx], idx);
-    }
-
-    const ASCII_SLOT_COUNT = 88; // 0x23..0x3B (25) + 0x3F..0x5B (29) + 0x5D..0x7E (34): 1-byte unescaped ASCII
-    const SINGLE_TOTAL_LIMIT = ASCII_SLOT_COUNT + DIRECT_SINGLE_LIMIT;
-    const encodePoolIndex = (idx) => {
-      if (idx < 25) return String.fromCharCode(35 + idx);
-      if (idx < 54) return String.fromCharCode(38 + idx);
-      if (idx < ASCII_SLOT_COUNT) return String.fromCharCode(39 + idx);
-      if (idx < SINGLE_TOTAL_LIMIT) return String.fromCharCode(POOL_IDX_BASE + idx - ASCII_SLOT_COUNT);
-      const rem = idx - SINGLE_TOTAL_LIMIT;
-      return String.fromCharCode(HI_CHAR_BASE + (rem >> 6), POOL_IDX_BASE + (rem & 63));
-    };
-
-    const sharedPoolRaw = sharedPoolList.join(SEP);
-    const packedPoolExpr = packTextJsExpr(sharedPoolRaw, 5600);
-    const agMExpr = `globalThis.__agM=s=>{let p=globalThis.__agSP,r=[],i=0;for(;i<s.length;i++){let c=s.charCodeAt(i);r.push(p[c<${POOL_IDX_BASE}?(c<60?c-35:c<92?c-38:c-39):c<${HI_CHAR_BASE}?c-${POOL_IDX_BASE - ASCII_SLOT_COUNT}:${SINGLE_TOTAL_LIMIT}+((c-${HI_CHAR_BASE})<<6)+s.charCodeAt(++i)-${POOL_IDX_BASE}])}return r};`;
-    const bootstrapHeader = `globalThis.__agSP=${packedPoolExpr}.split(${serializeJsonForEval(SEP)});${agMExpr}`;
-    const deferredPoolHeader = `globalThis.__agSP=(()=>{const p=_U(),s=p[1];p[1]='';return s})().split(${serializeJsonForEval(SEP)});${agMExpr}`;
-
-    const partCodeByName = new Map();
-    const orderedCodes = [];
-    const deferredCodes = [];
-
-    for (let pIdx = 0; pIdx < compiledParts.length; pIdx++) {
-      const cp = compiledParts[pIdx];
-      const unitCodes = cp.units.map((u) => {
+        const { tokens, occs } = getMangledUnit(u.key, uSig, u.src, allowMemberProps);
         const selected = [];
-        for (const [strVal, list] of u.occs.entries()) {
-          const poolIdx = poolIndexMap.get(strVal);
-          if (poolIdx === undefined) continue;
+        for (const [strVal, list] of occs) {
           const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
-          selected.push({ strVal, poolIdx, list, totalOrig });
+          const length = Buffer.byteLength(strVal);
+          const cost = list.reduce((s, x) => s + (x.kind === 'str' ? 2 : 4), 4);
+          if ((list.length > 1 && totalOrig > cost + Math.ceil(length * 0.36) + 2) ||
+              (length >= 10 && list.some(x => x.kind === 'str') && !strVal.startsWith('^]t'))) {
+            selected.push({ strVal, list, totalOrig });
+          }
         }
         selected.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
-
-        const plainMin = serializeTokens(u.tokens);
-        const pooledCode = applyModulePoolReplacements(u.tokens, selected, (activeItems, bodyCode) => {
+        let bindings;
+        const plainMin = serializeTokens(tokens);
+        const pooledCode = applyModulePoolReplacements(tokens, selected, (activeItems, bodyCode) => {
+          // Group common prefixes for compression without changing variable assignments.
+          activeItems.sort((a, b) => a.strVal < b.strVal ? -1 : a.strVal > b.strVal ? 1 : 0);
           const varNames = activeItems.map((x) => x.varName);
-          const idxChars = activeItems.map((x) => encodePoolIndex(x.poolIdx)).join('');
+          bindings = activeItems;
           const bodySep = bodyCode.endsWith(';') || bodyCode.endsWith('}') ? bodyCode : bodyCode + ';';
-          return `{let[${varNames.join(',')}]=__agM(${serializeJsValue(idxChars)});${bodySep}}`;
+          return `{let[${varNames.join(',')}]=__agSP.slice(${pool.length},${pool.length + activeItems.length});${bodySep}}`;
         });
-
-        const bestBody =
-          Buffer.byteLength(pooledCode, 'utf8') < Buffer.byteLength(plainMin, 'utf8')
-            ? pooledCode
-            : plainMin;
+        const usePool = bindings && Buffer.byteLength(pooledCode) < Buffer.byteLength(plainMin);
+        if (usePool) for (const item of bindings) pool.push(item.strVal);
+        const bestBody = usePool ? pooledCode : plainMin;
         const withSemi = bestBody.endsWith(';') || bestBody.endsWith('}') ? bestBody : bestBody + ';';
         return u.prefix + withSemi;
       });
 
-      const bodyChunk = unitCodes.join('\n');
-      let finalPartCode = bodyChunk;
-      let deferredPartCode = bodyChunk;
-      if (pIdx === 0) {
-        finalPartCode = bootstrapHeader + finalPartCode;
-        deferredPartCode = deferredPoolHeader + deferredPartCode;
-      }
-      if (pIdx === compiledParts.length - 1) {
-        finalPartCode += '\ndelete globalThis.__agSP;delete globalThis.__agM;';
-        deferredPartCode += '\ndelete globalThis.__agSP;delete globalThis.__agM;';
-      }
-      partCodeByName.set(cp.partName, finalPartCode);
-      orderedCodes.push(finalPartCode);
-      deferredCodes.push(deferredPartCode);
+      partCodeByName.set(pm.partName, unitCodes.join('\n'));
     }
 
-    const bundleCode = orderedCodes.join('\n');
-    const bundleBodyTemplate = deferredCodes.join('\n');
+    const sharedPoolRaw = pool.join(SEP);
+    const split = `.split(${serializeJsonForEval(SEP)});`;
+    const header = `globalThis.__agSP=${packTextJsExpr(sharedPoolRaw, 5600)}${split}`;
+    const deferred = `globalThis.__agSP=(()=>{const p=_U(),s=p[1];p[1]='';return s})()${split}`;
+    const first = partNames[0], last = partNames[partNames.length - 1];
+    partCodeByName.set(last, partCodeByName.get(last) + '\ndelete globalThis.__agSP;');
+    const body = [...partCodeByName.values()].join('\n');
+    const bundleBodyTemplate = deferred + body;
+    const bundleCode = header + body;
+    partCodeByName.set(first, header + partCodeByName.get(first));
     if (process.env.AG_PRISM_DEV_WATCH !== '1') _mangledUnitCache.clear();
-    _unifiedBundleCache = { sig: totalSig, bundleCode, bundleBodyTemplate, sharedPoolRaw, partCodeByName };
+    _unifiedBundleCache = { sig: totalSig, codeHash: computeHash(bundleCode), bundleCode, bundleBodyTemplate, sharedPoolRaw, partCodeByName };
     return _unifiedBundleCache;
   }
 
@@ -330,7 +246,7 @@ function createCh1Compiler({
       ? `((W.__agB91=G.__agB91=${PACK_DEFLATE_B91_DEC}),${b91Call})`
       : readPackedCssExpr();
     const bundle = useCombinedB91 ? unified.bundleBodyTemplate : unified.bundleCode;
-    const codeHash = computeHash(unified.bundleCode);
+    const codeHash = unified.codeHash;
     const cssHashJson = JSON.stringify(computeHash(useCombinedB91 ? flatMinCss : packedCss));
     const codeHashJson = JSON.stringify(codeHash);
     const tpl = getInjectWrapperTemplate();

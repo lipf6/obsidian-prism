@@ -44,6 +44,20 @@ export function isPrivateOrLoopbackIpv4(a, b, c, d) {
   return false;
 }
 
+// #437: profile-only HTTP exception. Never infer LAN permission from DNS,
+// the proxy setting or a service-wide default. Permit HTTP port 80 or an allowed application port.
+export function isLanModelEndpoint(url, allowInsecureHttp) {
+  if (allowInsecureHttp !== true) return false;
+  const target = url instanceof URL ? url : new URL(url);
+  const port = Number(target.port || 80);
+  if (target.protocol !== 'http:' || target.username || target.password || (port !== 80 && port < 1024) || BLOCKED_AI_PORTS.has(port)) return false;
+  const ip = parseIpv4Octets(target.hostname);
+  if (!ip || isBlockedCloudOrUnspecifiedIpv4(...ip)) return false;
+  const [a, b] = ip;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
 export function isClashFakeIp(rawIp) {
   let ip = String(rawIp || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!ip) return false;

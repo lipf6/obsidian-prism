@@ -10,28 +10,17 @@
  const OWN_EXCL = '[data-ag-owned="1"],.ag-cf-gallery,.agy-ema-sticker';
  const MCF_EXCL = '[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"],' + OWN_EXCL;
  const PILL_SEL = '.inline-pill[data-uri],.inline-pill[title],button.inline-pill,[data-testid="entity-pill"],a[href]';
- const STEP_PILL_SEL = '[data-testid="view-file-step"],[data-testid="tool-call-row"],[data-ag-tool-row="1"],[data-testid="entity-pill"],button.inline-pill,.inline-pill[data-uri],.inline-pill[title],a[href]';
- const COLLAPSIBLE_PROSE_SEL = '[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"],[data-testid="planner-response-text"],[data-testid="agent-response"]';
+ const TURN_MEDIA_SEL = '[data-testid],[data-ag-tool-row="1"],[data-step-index],[data-markdown-root],.inline-pill,a[href],img';
  const MD_ROOT_SEL = '[data-markdown-root]';
  const PROSE_FALLBACK_SEL = '[data-testid="planner-response-text"],[data-testid="agent-response"]';
  const BLOCK_TAGS = new Set(['P', 'LI', 'BLOCKQUOTE']);
- const IMG_ICON = ['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', 'M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z', 'M21 15l-5-5L5 21'];
- const CHEV_ICON = ['M6 9l6 6 6-6'];
- const SVG_NS = 'http://www.w3.org/2000/svg';
+ const makeIcon = G.__agPrismCodexFlowIcon || (typeof require === 'function' && require('./codex-flow-styles.js').makeIcon);
  const AUTO_EXPAND_TURNS = 2;
 
  const isFn = (v) => typeof v === 'function';
  const isStr = (v) => typeof v === 'string';
  const stopEv = (e) => { e?.preventDefault?.(); e?.stopPropagation?.(); };
  const markOwned = (el) => { if (isFn(el?.setAttribute)) for (let i = 0; i < NO_TR.length; i++) el.setAttribute(NO_TR[i][0], NO_TR[i][1]); return el; };
-
- function mkSvg(doc, paths, sz = 13) {
-  if (!isFn(doc?.createElementNS)) return doc.createElement('span');
-  const svg = doc.createElementNS(SVG_NS, 'svg');
-  for (const [k, v] of [['width', sz], ['height', sz], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.65'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, String(v));
-  for (let i = 0; i < paths.length; i++) { const p = doc.createElementNS(SVG_NS, 'path'); p.setAttribute('d', paths[i]); svg.appendChild(p); }
-  return svg;
- }
 
  function createCodexFlowInline(opts = {}) {
   const win = opts.win || opts.window || (typeof window !== 'undefined' ? window : G);
@@ -328,14 +317,27 @@
    }
   }
 
-  function collectMarkdownBlocks(turnEl) {
-   const roots = [];
-   const mdRoots = turnEl.querySelectorAll?.(MD_ROOT_SEL) || [];
-   if (mdRoots.length) for (let i = 0; i < mdRoots.length; i++) roots.push(mdRoots[i]);
-   else {
-    const fb = turnEl.querySelectorAll?.(PROSE_FALLBACK_SEL) || [];
-    for (let i = 0; i < fb.length; i++) roots.push(fb[i]);
+  // Use one document-order snapshot per dirty turn. A tool step can also be
+  // a markdown root, so the buckets deliberately overlap.
+  function collectMediaNodes(turnEl) {
+   const pills = [], steps = [], frames = [], images = [], markdown = [], prose = [], extra = [];
+   for (const node of turnEl.querySelectorAll?.(TURN_MEDIA_SEL) || []) {
+    const id = node.getAttribute('data-testid');
+    const viewFile = id === 'view-file-step';
+    if (viewFile || id === 'tool-call-row' || node.getAttribute('data-ag-tool-row') === '1' || isPillNode(node)) pills.push(node);
+    if (viewFile || node.hasAttribute('data-step-index')) steps.push(node);
+    if (id === 'media-card-frame') frames.push(node);
+    if (node.tagName === 'IMG') images.push(node);
+    if (node.hasAttribute('data-markdown-root')) markdown.push(node);
+    if (id === 'planner-response-text' || id === 'agent-response') {
+     prose.push(node);
+     extra.push(node);
+    } else if (id === 'worked-for-collapsible' || id === 'tool-group-collapsible') extra.push(node);
    }
+   return { pills, steps, frames, images, roots: markdown.length ? markdown : prose, extra };
+  }
+
+  function collectMarkdownBlocks(roots) {
    const blocks = [], seen = new Set();
    for (let r = 0; r < roots.length; r++) {
     const rootNode = roots[r];
@@ -387,10 +389,10 @@
    if (!state.expanded) {
     const colBtn = mk('button', 'ag-cf-inline-collapsed');
     colBtn.type = 'button';
-    colBtn.appendChild(mkSvg(doc, IMG_ICON, 13));
+    colBtn.appendChild(makeIcon(doc, 'img'));
     const label = alive.length === 1 ? `${alive[0].displayName} · ${tr('inlineExpand')}` : `${tr('inlineCount', { n: alive.length })} · ${tr('inlineExpand')}`;
     colBtn.appendChild(mk('span', '', label));
-    colBtn.appendChild(mkSvg(doc, CHEV_ICON, 13));
+    colBtn.appendChild(makeIcon(doc, 'chev'));
     colBtn.addEventListener('click', (ev) => { stopEv(ev); state.expanded = true; state.userTouched = true; renderInlineCard(block, state, cid); });
     card.appendChild(colBtn);
     return;
@@ -482,8 +484,7 @@
    card.appendChild(grid);
   }
 
-  function syncStepMiniThumbs(turnEl, cid, wsRoot, eager = true, nodeItemsMap = null, candPush = null) {
-   const steps = turnEl.querySelectorAll?.('[data-testid="view-file-step"],[data-step-index]') || [];
+  function syncStepMiniThumbs(steps, turnEl, cid, wsRoot, eager = true, nodeItemsMap = null, candPush = null) {
    for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     if (!step || step.closest?.('[data-ag-owned="1"]') || step.closest?.(USER_EXCL)) continue;
@@ -575,8 +576,7 @@
    return null;
   }
 
-  function collectDirectImgs(turnEl, pushCand) {
-   const imgs = turnEl.querySelectorAll?.('img') || [];
+  function collectDirectImgs(imgs, turnEl, pushCand) {
    for (let i = 0; i < imgs.length; i++) {
     const img = imgs[i];
     if (!img || img.closest?.('[data-ag-owned="1"]') || img.closest?.('.ag-cf-gallery') || img.closest?.(USER_EXCL)) continue;
@@ -618,7 +618,7 @@
     const cid = getTurnCid(turnEl), ws = getWsRoot(turnEl), tSeen = new Set(), cands = [], cSeen = new Set(), nMap = new Map();
     const pushC = (it) => { if (it && it.canonKey && !cSeen.has(it.canonKey)) { cSeen.add(it.canonKey); cands.push(it); } };
     excludeMap.set(turnEl, tSeen);
-    const spNodes = turnEl.querySelectorAll?.(STEP_PILL_SEL) || [];
+    const { pills: spNodes, frames: mcfs, roots, extra: extraProse, images, steps } = collectMediaNodes(turnEl);
     for (let i = 0; i < spNodes.length; i++) {
      const el = spNodes[i];
      if (!el || el.closest?.(OWN_EXCL) || el.closest?.(USER_EXCL)) continue;
@@ -629,7 +629,6 @@
     }
     const nShown = new Set(), nCnt = new Map(), nNoP = new Set();
     const addNat = (v, bs) => { const p = pathIdOf(v, ws); if (p) nShown.add(p); const bn = lc(safeBase(v)); if (isLocalImg(bn)) bs.add(bn); return Boolean(p); };
-    const mcfs = turnEl.querySelectorAll?.('[data-testid="media-card-frame"]') || [];
     for (let k = 0; k < mcfs.length; k++) {
      const fr = mcfs[k];
      if (!fr || fr.closest?.(MCF_EXCL) || fr.closest?.(USER_EXCL)) continue;
@@ -647,7 +646,7 @@
       for (const bn of bs) { nCnt.set(bn, (nCnt.get(bn) || 0) + 1); if (!hasP) nNoP.add(bn); }
      }
     }
-    const blocks = collectMarkdownBlocks(turnEl), bFnd = [], cov = new Set(), iCnt = new Map(), iSeen = new Set();
+    const blocks = collectMarkdownBlocks(roots), bFnd = [], cov = new Set(), iCnt = new Map(), iSeen = new Set();
     for (let b = 0; b < blocks.length; b++) {
      const blk = blocks[b], found = scanElImages(blk, turnEl, cid, ws, eager, nMap, pushC), pr = blk.closest?.(PROSE_FALLBACK_SEL);
      bFnd.push(found); if (pr) cov.add(pr);
@@ -677,7 +676,6 @@
      const next = { card: prev?.card || null, sig, items: uniq, expanded: prev?.userTouched ? prev.expanded : defExp, userTouched: Boolean(prev?.userTouched) };
      blockCards.set(blk, next); renderInlineCard(blk, next, cid);
     }
-    const extraProse = turnEl.querySelectorAll?.(COLLAPSIBLE_PROSE_SEL) || [];
     for (let i = 0; i < extraProse.length; i++) {
      const box = extraProse[i];
      if (!box || cov.has(box) || box.closest?.(OWN_EXCL) || box.closest?.(USER_EXCL)) continue;
@@ -685,7 +683,9 @@
      if (!txt || txt.length > 32000 || !/\.(?:png|jpe?g|webp|gif|bmp|avif|svg)\b/i.test(txt)) continue;
      bareRe.lastIndex = 0; let m; while ((m = bareRe.exec(txt)) !== null) pushC(makeItem(m[0], ws, box, cid));
     }
-    collectDirectImgs(turnEl, pushC); syncStepMiniThumbs(turnEl, cid, ws, eager, nMap, pushC); preMap.set(turnEl, cands);
+    collectDirectImgs(images, turnEl, pushC);
+    syncStepMiniThumbs(steps, turnEl, cid, ws, eager, nMap, pushC);
+    preMap.set(turnEl, cands);
     if (!isS) settledTurns.set(turnEl, { key: turnCacheKey(turnEl, lK, eager), lK, ea: eager, ex: tSeen, ps: cands });
    }
    return excludeMap;

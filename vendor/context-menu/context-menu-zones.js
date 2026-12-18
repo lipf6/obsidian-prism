@@ -249,6 +249,33 @@
     return { ok: false, opened: 0 };
   }
 
+  function findLexCmd(lex, name) {
+    if (!lex || !lex._commands || typeof lex._commands.keys !== 'function') return null;
+    for (const k of lex._commands.keys()) { if (k && k.type === name) return k; }
+    return null;
+  }
+
+  function setFieldVal(win, ed, nv, pos) {
+    const pr = ed.tagName === 'TEXTAREA' ? win?.HTMLTextAreaElement?.prototype : win?.HTMLInputElement?.prototype;
+    const desc = pr ? Object.getOwnPropertyDescriptor(pr, 'value') : null;
+    if (desc && typeof desc.set === 'function') desc.set.call(ed, nv); else ed.value = nv;
+    try { if (typeof ed.setSelectionRange === 'function') ed.setSelectionRange(pos, pos); } catch {}
+    const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
+    if (Ev && typeof ed.dispatchEvent === 'function') ed.dispatchEvent(new Ev('input', { bubbles: true, data: nv }));
+  }
+
+  function dispatchLexPaste(win, ed, fillFn) {
+    const DT = win?.DataTransfer || (typeof DataTransfer === 'function' ? DataTransfer : null);
+    const CE = win?.ClipboardEvent || (typeof ClipboardEvent === 'function' ? ClipboardEvent : null);
+    if (!DT || !CE) return false;
+    const dt = new DT();
+    fillFn(dt);
+    const ev = new CE('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+    if (!ev.clipboardData) { try { Object.defineProperty(ev, 'clipboardData', { value: dt, configurable: true }); } catch {} }
+    ed.dispatchEvent?.(ev);
+    return Boolean(ev.defaultPrevented || ed.getAttribute?.('data-lexical-editor') === 'true');
+  }
+
   function pastePlainIntoComposer(editor, text, env = {}, savedRange = null) {
     const doc = getDoc(editor, env);
     const win = getWin(doc, env);
@@ -267,11 +294,34 @@
       const next = cur && text ? cur + text : String(text || '');
       return Boolean(draftDom.writeEditorPlainText(win, doc, editor, next));
     }
+    const s = String(text || '');
     if ('value' in editor && (editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT')) {
-      editor.value = String(editor.value || '') + String(text || '');
+      const a = typeof editor.selectionStart === 'number' ? editor.selectionStart : String(editor.value || '').length;
+      const b = typeof editor.selectionEnd === 'number' ? editor.selectionEnd : a;
+      if (typeof editor.setRangeText === 'function') {
+        editor.setRangeText(s, a, b, 'end');
+        const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
+        if (Ev && typeof editor.dispatchEvent === 'function') editor.dispatchEvent(new Ev('input', { bubbles: true }));
+      } else {
+        const cur = String(editor.value || '');
+        setFieldVal(win, editor, cur.slice(0, a) + s + cur.slice(b), a + s.length);
+      }
       return true;
     }
-    editor.textContent = String(editor.textContent || '') + String(text || '');
+    const sel = doc?.getSelection?.() || win?.getSelection?.();
+    if (savedRange && sel && typeof sel.removeAllRanges === 'function' && typeof sel.addRange === 'function') {
+      try { if (typeof editor.contains !== 'function' || editor.contains(savedRange.startContainer)) { sel.removeAllRanges(); sel.addRange(savedRange); } } catch {}
+    } else if (sel && typeof doc?.createRange === 'function' && typeof sel.removeAllRanges === 'function' && (!sel.anchorNode || (typeof editor.contains === 'function' && !editor.contains(sel.anchorNode)))) {
+      try { const r = doc.createRange(); r.selectNodeContents?.(editor); r.collapse?.(false); sel.removeAllRanges(); sel.addRange(r); } catch {}
+    }
+    const lex = editor.__lexicalEditor;
+    const insCmd = findLexCmd(lex, 'CONTROLLED_TEXT_INSERTION_COMMAND');
+    if (lex && typeof lex.dispatchCommand === 'function' && insCmd && lex.dispatchCommand(insCmd, s)) return true;
+    if (dispatchLexPaste(win, editor, (dt) => dt.setData?.('text/plain', s))) return true;
+    try { if (typeof doc?.execCommand === 'function' && doc.execCommand('insertText', false, s)) return true; } catch {}
+    editor.textContent = String(editor.textContent || '') + s;
+    const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
+    if (Ev && typeof editor.dispatchEvent === 'function') editor.dispatchEvent(new Ev('input', { bubbles: true, data: s }));
     return true;
   }
 
@@ -402,8 +452,39 @@
     } else if (ctx.zone === 'composer') {
       const ed = ctx.editor;
       const pasteFromClip = async () => {
-        const s = await win?.navigator?.clipboard?.readText?.().catch(() => '');
-        if (s) pastePlainIntoComposer(ed, s, env, ctx.savedRange);
+        const cb = win?.navigator?.clipboard;
+        const dd = getDraftDom(win, env);
+        let handled = false;
+        if (typeof cb?.read === 'function') {
+          try {
+            const cItems = await cb.read();
+            for (const item of cItems || []) {
+              const imgTp = (item?.types || []).find((tp) => String(tp).startsWith('image/'));
+              if (imgTp && typeof item.getType === 'function') {
+                const blob = await item.getType(imgTp);
+                if (blob) {
+                  const ext = (imgTp.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '') || 'png';
+                  const FileCtor = win?.File || (typeof File === 'function' ? File : null);
+                  const file = FileCtor ? new FileCtor([blob], 'paste.' + ext, { type: imgTp }) : blob;
+                  if (typeof dd?.attachImageFileToEditor === 'function') handled = Boolean(dd.attachImageFileToEditor(win, doc, ed, file));
+                  if (!handled && ed) handled = dispatchLexPaste(win, ed, (dt) => { dt.items?.add?.(file); });
+                  if (handled) return true;
+                }
+              }
+            }
+            for (const item of cItems || []) {
+              if (item?.types?.includes?.('text/plain') && typeof item.getType === 'function') {
+                const tb = await item.getType('text/plain');
+                const s = typeof tb?.text === 'function' ? await tb.text() : '';
+                if (s) return pastePlainIntoComposer(ed, s, env, ctx.savedRange);
+              }
+            }
+          } catch {}
+        }
+        const s = await cb?.readText?.().catch(() => '');
+        if (s) return pastePlainIntoComposer(ed, s, env, ctx.savedRange);
+        env?.onToast?.(t('diffEmptyClipboard'), 'warn');
+        return false;
       };
       qa.push({ id: 'pastePlain', icon: 'clipboard', label: t('railPaste'), run: pasteFromClip });
       if (ctx.hasSelection) {
@@ -417,7 +498,24 @@
           run: () => {
             const dd = getDraftDom(win, env);
             if (typeof dd?.writeEditorPlainText === 'function') return Boolean(dd.writeEditorPlainText(win, doc, ed, ''));
-            if (ed) { if (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') ed.value = ''; else ed.textContent = ''; }
+            if (ed) {
+              if (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') { setFieldVal(win, ed, '', 0); return true; }
+              const lex = ed.__lexicalEditor;
+              const selCmd = findLexCmd(lex, 'SELECT_ALL_COMMAND'), insCmd = findLexCmd(lex, 'CONTROLLED_TEXT_INSERTION_COMMAND');
+              if (lex && typeof lex.dispatchCommand === 'function' && selCmd && insCmd && lex.dispatchCommand(selCmd, null) && lex.dispatchCommand(insCmd, '')) return true;
+              try {
+                if (typeof doc?.execCommand === 'function') {
+                  if (typeof doc?.createRange === 'function' && typeof win?.getSelection === 'function') {
+                    const r = doc.createRange(); r.selectNodeContents?.(ed);
+                    const sel = win.getSelection(); sel?.removeAllRanges?.(); sel?.addRange?.(r);
+                  }
+                  if (doc.execCommand('delete')) return true;
+                }
+              } catch {}
+              ed.textContent = '';
+              const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
+              if (Ev && typeof ed.dispatchEvent === 'function') ed.dispatchEvent(new Ev('input', { bubbles: true, data: '' }));
+            }
             return true;
           },
         }

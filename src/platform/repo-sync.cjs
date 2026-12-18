@@ -393,6 +393,27 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
     });
   }
 
+  // A successful Git pull can precede a failed deployment. A manual retry at
+  // the same SHA must compare the managed files, not the repository HEAD.
+  if (opts?.verifyRuntime) {
+    for (const rel of ['cdp.js', 'ui-runtime.js', 'style.css', 'package.json', 'plugin.json']) {
+      if (!stagedMap.get(rel)?.length) throw new Error('Incomplete runtime: ' + rel);
+    }
+    if (opts.onlyIfChanged) {
+      let identical = true;
+      for (const [rel, data] of stagedMap) {
+        try {
+          if (data.equals(fs.readFileSync(path.join(pluginRoot, rel)))) continue;
+        } catch (err) {
+          if (err.code !== 'ENOENT') throw err;
+        }
+        identical = false;
+        break;
+      }
+      if (identical) return 0;
+    }
+  }
+
   const obsoleteList = [
     ...DEFAULT_OBSOLETE_PATHS,
     ...(Array.isArray(repoManifest?.obsoletePaths) ? repoManifest.obsoletePaths : []),

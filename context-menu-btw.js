@@ -256,8 +256,8 @@ const el = mkBox('ag-cs-ctx-menu', { tabindex: '-1', 'data-ag-cs-ctx-mode': sel 
 const qaList = Array.isArray(spec.quickActions) ? spec.quickActions.slice(0, 4) : [], qaIds = new Set(qaList.map((q) => q.id)), rows = (Array.isArray(spec.items) ? spec.items : []).filter((r) => r && (r.separator || !qaIds.has(r.id))).slice(0, 9);
 items = [];
 if (qaList.length) {
-  const rail = sa(mk('div'), { class: 'ag-cs-ctx-rail', role: 'group' });
-  for (const q of qaList) { const qb = sa(mk('button'), { class: 'ag-cs-ctx-rail-btn', role: 'menuitem', 'data-ctx-action': q.id, type: 'button', title: q.label || q.id, 'aria-label': q.label || q.id }); qb.appendChild(mkSvg(infI(q.id, q.icon, iMap()), 14)); qb.addEventListener('click', runAct(q.run)); rail.appendChild(qb); }
+  const rail=sa(mk('div'),{class:'ag-cs-ctx-rail',role:'group','data-count':String(qaList.length)});
+  for(const q of qaList){const lb=q.label||q.id,qb=sa(mk('button'),{class:'ag-cs-ctx-rail-btn',role:'menuitem','data-ctx-action':q.id,type:'button',title:lb,'aria-label':lb});qb.appendChild(mkSvg(infI(q.id,q.icon,iMap()),14));qb.appendChild(sa(mk('span',lb),{class:'ag-cs-ctx-rail-lbl'}));qb.addEventListener('click',runAct(q.run));rail.appendChild(qb);}
   el.appendChild(rail); if (rows.length) el.appendChild(sa(mk('div'), { role: 'separator' }));
 }
 for (const row of rows) {
@@ -283,42 +283,37 @@ if (zm?.detectContextZone ? !ctx : (!el.closest?.(CONV) || el.isContentEditable)
 ev.preventDefault?.(); ev.stopImmediatePropagation?.(); ev.stopPropagation?.();
 openAt(ev.clientX, ev.clientY, { target: el, savedRange: sr, ...(ctx ? { ctx, selectedText: ctx.selectedText } : null) });
 });
-const onOut = (ev) => safe(() => { const t = ev?.target; if (menuEl && !(t && (menuEl.contains?.(t) || subEl?.contains?.(t)))) close(); });
-const onScr = (ev) => safe(() => { if (menuEl && ev?.target !== menuEl && ev?.target !== subEl) close(); });
-const onKey = (ev) => safe(() => {
-  if (!isOpen() || !ev) return;
-  const k = ev.key, nm = { Home: 0, End: items.length - 1, ArrowDown: actI < 0 ? 0 : actI + 1, ArrowUp: actI < 0 ? items.length - 1 : actI - 1 };
-  if (k === 'Escape') { stop(ev); close(); } else if (k === 'ArrowLeft' && subEl) { stop(ev); closeSub(); }
-  else if (k === 'ArrowRight' && items[actI]?.row?.submenu) { stop(ev); clrSubT(); openSub(items[actI].el, items[actI].row.submenu); }
-  else if (k in nm) { ev.preventDefault?.(); setActive(nm[k]); } else if ((k === 'Enter' || k === ' ') && items[actI]) { stop(ev); items[actI].el.click(); }
+const onOut=ev=>safe(()=>{const t=ev?.target;if(menuEl&&!(t&&(menuEl.contains?.(t)||subEl?.contains?.(t))))close();});
+const onScr=ev=>safe(()=>{if(menuEl&&ev?.target!==menuEl&&ev?.target!==subEl)close();});
+const onKey=ev=>safe(()=>{
+  if(!isOpen()||!ev)return;
+  const k=ev.key,nm={Home:0,End:items.length-1,ArrowDown:actI<0?0:actI+1,ArrowUp:actI<0?items.length-1:actI-1};
+  if(k==='Escape'){stop(ev);close();}else if(k==='ArrowLeft'&&subEl){stop(ev);closeSub();}
+  else if(k==='ArrowRight'&&items[actI]?.row?.submenu){stop(ev);clrSubT();openSub(items[actI].el,items[actI].row.submenu);}
+  else if(k in nm){ev.preventDefault?.();setActive(nm[k]);}else if((k==='Enter'||k===' ')&&items[actI]){stop(ev);items[actI].el.click();}
 });
-const ctxTarget = () => (win && typeof win.addEventListener === 'function' ? win : doc);
-const toggleCtx = (on) => { if (bound === on || (on && (dead || !ctxTarget()))) return; bound = on; ctxTarget()?.[on ? 'addEventListener' : 'removeEventListener']?.('contextmenu', onCtx, { capture: true }); };
-const syncTurnBar = () => {
-  const cf = safe(() => (win?.__agPrism || G.__agPrism)?.getState?.()?.cfg?.codexFlow);
-  if (dead || !enabled || !turnBarOn || cf === 'off' || cf === false) { safe(() => tbCtl?.destroy?.()); tbCtl = null; return; }
-  const tbm = mod('__agPrismContextMenuTurnBar', 'turnBar'); if (!tbm?.createTurnBarController || !doc?.body) return;
-  if (!tbCtl) tbCtl = tbm.createTurnBarController({ win, doc, getLang: () => lang, onToast: toast, triggerBtw: runBtw, triggerSlash: runCmd }); else tbCtl.sync();
+const ctxTarget=()=>(win&&typeof win.addEventListener==='function'?win:doc);
+const toggleCtx=on=>{if(bound===on||(on&&(dead||!ctxTarget())))return;bound=on;ctxTarget()?.[on?'addEventListener':'removeEventListener']?.('contextmenu',onCtx,{capture:true});};
+const syncTurnBar=()=>{
+  const cf=safe(()=>(win?.__agPrism||G.__agPrism)?.getState?.()?.cfg?.codexFlow);
+  if(dead||!enabled||!turnBarOn||cf==='off'||cf===false){safe(()=>tbCtl?.destroy?.());tbCtl=null;return;}
+  const tbm=mod('__agPrismContextMenuTurnBar','turnBar');if(!tbm?.createTurnBarController||!doc?.body)return;
+  if(!tbCtl)tbCtl=tbm.createTurnBarController({win,doc,getLang:()=>lang,onToast:toast,triggerBtw:runBtw,triggerSlash:runCmd});else tbCtl.sync();
 };
-const isOpen = () => !!(menuEl && menuEl.isConnected !== false), isActive = () => !dead && enabled;
-const getState = () => ({ enabled, destroyed: dead, open: isOpen(), active: isActive(), zone: aZone, lang, motionLevel: mLvl, selectedText: curSel, position: lPos ? { ...lPos } : null, actions: items.map((it) => it.id), activeIndex: actI, listenerBound: bound });
-const sync = (opts = {}) => {
-  if (dead) return getState();
-  const prev = lang;
-  if (opts) {
-    if ('enabled' in opts) enabled = opts.enabled !== false && opts.enabled !== 'off';
-    if ('turnBarEnabled' in opts) turnBarOn = opts.turnBarEnabled !== false && opts.turnBarEnabled !== 'off';
-    if (opts.lang) lang = rLg(opts.lang);
-    if (opts.motionLevel) mLvl = String(opts.motionLevel);
-  }
-  if (enabled) { mkSty(); toggleCtx(true); syncTurnBar(); if (menuEl && rawPos && lang !== prev) openAt(rawPos[0], rawPos[1], { selectedText: curSel }); } else { close(); toggleCtx(false); syncTurnBar(); }
+const isOpen=()=>!!(menuEl&&menuEl.isConnected!==false),isActive=()=>!dead&&enabled;
+const getState=()=>({enabled,destroyed:dead,open:isOpen(),active:isActive(),zone:aZone,lang,motionLevel:mLvl,selectedText:curSel,position:lPos?{...lPos}:null,actions:items.map(it=>it.id),activeIndex:actI,listenerBound:bound});
+const sync=(opts={})=>{
+  if(dead)return getState();
+  const prev=lang,bOn=(k,d)=>k in opts?opts[k]!==false&&opts[k]!=='off':d;
+  if(opts){enabled=bOn('enabled',enabled);turnBarOn=bOn('turnBarEnabled',turnBarOn);if(opts.lang)lang=rLg(opts.lang);if(opts.motionLevel)mLvl=String(opts.motionLevel);}
+  if(enabled){mkSty();toggleCtx(true);syncTurnBar();if(menuEl&&rawPos&&lang!==prev)openAt(rawPos[0],rawPos[1],{selectedText:curSel});}else{close();toggleCtx(false);syncTurnBar();}
   return getState();
 };
-const destroy = () => {
-  if (dead) return;
-  dead = true; enabled = false; sBusy = false; close(true); clrToast(); toggleCtx(false); safe(() => tbCtl?.destroy?.()); tbCtl = null;
-  clean.forEach((f) => safe(f)); clean.clear(); qa('.ag-cs-ctx-menu,.ag-cs-ctx-submenu,.ag-cs-ctx-toast').forEach((n) => safe(() => n.remove())); safe(() => styleEl?.remove?.()); styleEl = null;
-  const pr = doc?.getElementById?.(PO_ID) || qs('#' + PO_ID); if (pr && !pr.children?.length) safe(() => pr.remove());
+const destroy=()=>{
+  if(dead)return;
+  dead=true;enabled=false;sBusy=false;close(true);clrToast();toggleCtx(false);safe(()=>tbCtl?.destroy?.());tbCtl=null;
+  clean.forEach(f=>safe(f));clean.clear();qa('.ag-cs-ctx-menu,.ag-cs-ctx-submenu,.ag-cs-ctx-toast').forEach(n=>safe(()=>n.remove()));safe(()=>styleEl?.remove?.());styleEl=null;
+  const pr=doc?.getElementById?.(PO_ID)||qs('#'+PO_ID);if(pr&&!pr.children?.length)safe(()=>pr.remove());
 };
 if (doc && enabled) { mkSty(); toggleCtx(true); syncTurnBar(); }
 return { sync, destroy, isOpen, isActive, getState, openAt, close, triggerBtw: runBtw, triggerSlashCommand: runCmd };

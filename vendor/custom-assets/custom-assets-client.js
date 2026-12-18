@@ -132,42 +132,22 @@
     // 1) Global UI font layer (also activates variable hooks when custom.css defines --ag-prism-*-font)
     if (uiStack || hasActiveUserCss) {
       const uiExpr = uiStack ? `var(--ag-prism-ui-font, ${uiStack})` : 'var(--ag-prism-ui-font)';
-      if (uiStack) {
+      const uiTargets = `html[data-ag-cs-style] body,html[data-ag-cs-style] .agy-shell,html[data-ag-cs-style] [data-testid="sidebar-split"],html[data-ag-cs-style] [data-testid="main-content-body"],html[data-ag-cs-style] [data-testid="overview-panel-host"],html[data-ag-cs-style] [role="dialog"],html[data-ag-cs-style] [role="menu"],html[data-ag-cs-style] [role="listbox"],html[data-ag-cs-style] [data-radix-popper-content-wrapper],html[data-ag-cs-style] [data-base-ui-portal],html[data-ag-cs-style] .ag-cs-ctx-menu,html[data-ag-cs-style] .ag-cs-ctx-toast`;
+      const resolvedFont = 'var(--ag-prism-ui-font-resolved) !important';
+      const defaultFont = 'var(--ag-prism-ui-font,var(--font-sans))';
+      rules.push(uiStack ? `html:root[data-ag-cs-style]{--ag-prism-ui-font-resolved:${uiExpr};--font-sans:var(--ag-prism-ui-font-resolved) !important;--ag-sb-font-display:var(--ag-prism-ui-font-resolved) !important;}` : `html:root[data-ag-cs-style]{--ag-prism-ui-font-resolved:var(--ag-prism-ui-font,${DEFAULT_UI_FALLBACK});--font-sans:var(--ag-prism-ui-font,${DEFAULT_UI_FALLBACK}) !important;--ag-sb-font-display:var(--ag-prism-ui-font,${DEFAULT_UI_FALLBACK}) !important;font-family:var(--ag-prism-ui-font,var(--font-sans));}`);
+      rules.push(
+        `${uiStack ? 'html[data-ag-cs-style],' : ''}${uiTargets}{font-family:${uiStack ? resolvedFont : defaultFont};}`,
+        `html[data-ag-cs-style] :where(button,input,select,textarea):where(:not(.codicon):not([class*="codicon-"]):not(.octicon):not([data-icon-font])){font-family:${uiStack ? resolvedFont : 'var(--ag-prism-ui-font,inherit)'};}`
+      );
+      if (!chatStack) {
+        const chatFont = uiStack
+          ? 'var(--ag-prism-chat-font,var(--ag-prism-ui-font-resolved)) !important'
+          : `var(--ag-prism-chat-font,${defaultFont})`;
         rules.push(
-          `html:root[data-ag-cs-style]{--ag-prism-ui-font-resolved:${uiExpr};--font-sans:var(--ag-prism-ui-font-resolved) !important;--ag-sb-font-display:var(--ag-prism-ui-font-resolved) !important;}`
+          `html[data-ag-cs-style] :is([data-testid="conversation-view"],[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="message-content"],[data-testid="artifact-view"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],.ag-prism-thought-body,.ag-prism-thought-overlay,[data-testid="agent-input-box"] :is([data-lexical-editor="true"],[contenteditable="true"],textarea,input)){--font-sans:var(--ag-prism-chat-font,var(--ag-prism-ui-font-resolved));font-family:${chatFont};}`,
+          `html[data-ag-cs-style] :is([data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="message-content"],[data-testid="artifact-view"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],.ag-prism-thought-body) :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,td,th,dt,dd,a,strong,em){font-family:${chatFont};}`
         );
-        rules.push(
-          `html[data-ag-cs-style],html[data-ag-cs-style] body,html[data-ag-cs-style] .agy-shell,html[data-ag-cs-style] [data-testid="sidebar-split"],html[data-ag-cs-style] [data-testid="main-content-body"],html[data-ag-cs-style] [data-testid="overview-panel-host"],html[data-ag-cs-style] [role="dialog"],html[data-ag-cs-style] [role="menu"],html[data-ag-cs-style] [role="listbox"],html[data-ag-cs-style] [data-radix-popper-content-wrapper],html[data-ag-cs-style] [data-base-ui-portal],html[data-ag-cs-style] .ag-cs-ctx-menu,html[data-ag-cs-style] .ag-cs-ctx-toast{font-family:var(--ag-prism-ui-font-resolved) !important;}`
-        );
-        rules.push(
-          `html[data-ag-cs-style] :where(button,input,select,textarea):where(:not(.codicon):not([class*="codicon-"]):not(.octicon):not([data-icon-font])){font-family:var(--ag-prism-ui-font-resolved) !important;}`
-        );
-        if (!chatStack) {
-          rules.push(
-            `html[data-ag-cs-style] :is([data-testid="conversation-view"],[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="message-content"],[data-testid="artifact-view"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],.ag-prism-thought-body,.ag-prism-thought-overlay,[data-testid="agent-input-box"] :is([data-lexical-editor="true"],[contenteditable="true"],textarea,input)){--font-sans:var(--ag-prism-chat-font,var(--ag-prism-ui-font-resolved));font-family:var(--ag-prism-chat-font,var(--ag-prism-ui-font-resolved)) !important;}`
-          );
-          rules.push(
-            `html[data-ag-cs-style] :is([data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="message-content"],[data-testid="artifact-view"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],.ag-prism-thought-body) :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,td,th,dt,dd,a,strong,em){font-family:var(--ag-prism-chat-font,var(--ag-prism-ui-font-resolved)) !important;}`
-          );
-        }
-      } else if (hasActiveUserCss) {
-        rules.push(
-          `html:root[data-ag-cs-style]{--ag-prism-ui-font-resolved:var(--ag-prism-ui-font,${DEFAULT_UI_FALLBACK});--font-sans:var(--ag-prism-ui-font,${DEFAULT_UI_FALLBACK}) !important;--ag-sb-font-display:var(--ag-prism-ui-font,${DEFAULT_UI_FALLBACK}) !important;font-family:var(--ag-prism-ui-font,var(--font-sans));}`
-        );
-        rules.push(
-          `html[data-ag-cs-style] body,html[data-ag-cs-style] .agy-shell,html[data-ag-cs-style] [data-testid="sidebar-split"],html[data-ag-cs-style] [data-testid="main-content-body"],html[data-ag-cs-style] [data-testid="overview-panel-host"],html[data-ag-cs-style] [role="dialog"],html[data-ag-cs-style] [role="menu"],html[data-ag-cs-style] [role="listbox"],html[data-ag-cs-style] [data-radix-popper-content-wrapper],html[data-ag-cs-style] [data-base-ui-portal],html[data-ag-cs-style] .ag-cs-ctx-menu,html[data-ag-cs-style] .ag-cs-ctx-toast{font-family:var(--ag-prism-ui-font,var(--font-sans));}`
-        );
-        rules.push(
-          `html[data-ag-cs-style] :where(button,input,select,textarea):where(:not(.codicon):not([class*="codicon-"]):not(.octicon):not([data-icon-font])){font-family:var(--ag-prism-ui-font,inherit);}`
-        );
-        if (!chatStack) {
-          rules.push(
-            `html[data-ag-cs-style] :is([data-testid="conversation-view"],[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="message-content"],[data-testid="artifact-view"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],.ag-prism-thought-body,.ag-prism-thought-overlay,[data-testid="agent-input-box"] :is([data-lexical-editor="true"],[contenteditable="true"],textarea,input)){--font-sans:var(--ag-prism-chat-font,var(--ag-prism-ui-font-resolved));font-family:var(--ag-prism-chat-font,var(--ag-prism-ui-font,var(--font-sans)));}`
-          );
-          rules.push(
-            `html[data-ag-cs-style] :is([data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="message-content"],[data-testid="artifact-view"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],.ag-prism-thought-body) :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,td,th,dt,dd,a,strong,em){font-family:var(--ag-prism-chat-font,var(--ag-prism-ui-font,var(--font-sans)));}`
-          );
-        }
       }
 
       // 2) Explicit icon-font immunity (codicon / octicon never turned into tofu boxes)

@@ -628,10 +628,10 @@ test('Phase 4D: schema.cjs, settings-panel bridge, cdp.js zombie pruning, instal
   assert.equal(rootAttrs.get('data-theme'), 'dark', 'REMOVE_EXPRESSION must NEVER delete host documentElement[data-theme]');
 });
 
-test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 90 keys in src/config/schema.cjs', () => {
+test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 91 keys in src/config/schema.cjs', () => {
   const schema = cdp.CONFIG_SCHEMA;
   const allSchemaKeys = Object.keys(schema).sort();
-  assert.equal(allSchemaKeys.length, 90, 'CONFIG_SCHEMA expected 90 keys');
+  assert.equal(allSchemaKeys.length, 91, 'CONFIG_SCHEMA expected 91 keys');
 
   const canonicalLangs = [...schema.language.values];
   const autoOnOff = ['auto', 'on', 'off'];
@@ -803,7 +803,7 @@ test('CONFIG_SCHEMA exclusion metadata stays 100% consistent and Ch9 + Prism Doc
     'userBubbleStyle', 'permissionIconTone', 'uiFontSize',
     'sidePanelVerticalTabs', 'customCss', 'uiFont', 'uiFontCustom',
     'terminalFont', 'terminalFontCustom', 'promptEnhancer', 'contextGuard',
-    'compactThreshold', 'telemetryMetrics', 'telemetryPassiveQuotaOnly', 'telemetrySpeedCard', 'telemetryCardOrder', 'storageGuard', 'hostPerf', 'composerDrafts', 'inlineDiff', 'strictInputFocus', 'batterySaver', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin',
+    'compactThreshold', 'telemetryMetrics', 'telemetryPassiveQuotaOnly', 'telemetrySpeedCard', 'telemetryCardOrder', 'telemetryVialMode', 'storageGuard', 'hostPerf', 'composerDrafts', 'inlineDiff', 'strictInputFocus', 'batterySaver', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin',
   ]);
 
   // Verify visualAccents channel tracks themeOverride for hot theme switching
@@ -1041,4 +1041,19 @@ test('Teardown expressions clean all Track 6C DOM nodes/globals and Ch2/Ch3 buil
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-store.js'), 'utf8'), vm.createContext(storeSb));
   assert.equal(storeSb.__agPrismDockStore.DEFAULT_CONFIG.preAstraPalette, '');
   assert.equal(storeSb.__agPrismDockStore.normCfgVal('preAstraPalette', 'claude'), 'warm');
+});
+
+test('#449: telemetry display preference survives a fresh config store and rejects invalid setting values', (t) => {
+  const { createConfigStore } = require('../src/config/store.cjs');
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-vial-mode-'));
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const store = createConfigStore({ rootDir });
+  assert.equal(store.readConfig().telemetryVialMode, 'vial');
+  assert.equal(cdp.validateConfigEntry('telemetryVialMode', 'unknown'), false);
+  for (const telemetryVialMode of ['bar', 'vial']) {
+    store.writeConfig({ telemetryVialMode, telemetryCardOrder: 'rate,ctx' });
+    const cfg = createConfigStore({ rootDir }).readConfig();
+    assert.equal(cfg.telemetryVialMode, telemetryVialMode);
+    assert.equal(cfg.telemetryCardOrder, 'rate,ctx');
+  }
 });

@@ -845,8 +845,8 @@
             else if (mo && /\bopus\b/i.test(String(mo.label || '') + ' ' + String(mo.modelId || ''))) hasOpusOpt = true;
           }
           if (foundZs.has(6)) return '0·6C';
-          if (foundZs.has(10)) return '0·Ne';
-          if (foundZs.has(18)) return '0·Ar';
+          if (foundZs.has(10)) return '0·10Ne';
+          if (foundZs.has(18)) return '0·18Ar';
           if (hasOpusOpt) return '0·Op';
         }
         return '0·6C';

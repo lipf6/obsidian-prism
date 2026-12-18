@@ -34,6 +34,7 @@ export const TIMING_SENSITIVE_TESTS = new Set([
   'host-i18n.test.mjs',
   'model-selector-resilience.test.mjs',
   'motion-icons.test.mjs',
+  'r2-coldstart-and-v8-pool.test.mjs',
   'telemetry-compact-refresh.test.mjs',
   'thought-and-settings.test.mjs',
   'v107-bundle-cache.test.mjs',

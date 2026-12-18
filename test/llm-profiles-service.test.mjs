@@ -1509,7 +1509,7 @@ test('Clearing baseUrl or binding a new baseUrl onto an empty-URL legacy profile
   assert.equal(svc.getProfileSecret('legacyEmpty').apiKey, legacySecret);
 });
 
-test('Remote plain HTTP requires explicit allowInsecureHttp opt-in while SSRF, private IP and DNS rebinding remain strictly blocked', async (t) => {
+test('Remote plain HTTP requires explicit allowInsecureHttp opt-in while restricted ports, metadata and DNS rebinding stay blocked', async (t) => {
   const dir = mkTmp('prism-llm-insecure-http-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const fetched = [];
@@ -1568,11 +1568,16 @@ test('Remote plain HTTP requires explicit allowInsecureHttp opt-in while SSRF, p
   assert.equal(saveEditOk.ok, true);
   assert.equal(saveEditOk.profile.allowInsecureHttp, true);
 
-  // 3) Even with allowInsecureHttp: true, SSRF / private IPs / cloud metadata / DNS rebinding MUST remain blocked
+  // 3) The explicit LAN opt-in covers HTTP port 80, not restricted services.
+  const local = { ...optInDraft, id: 'local-http', baseUrl: 'http://10.0.0.5/v1', apiKey: '' };
+  assert.equal(svc.saveProfile({ ...local, allowInsecureHttp: false }).ok, false);
+  assert.equal(svc.saveProfile(local).ok, true);
+  assert.equal((await svc.testProfile(local)).ok, true);
+  assert.ok(fetched.some(url => url.startsWith('http://10.0.0.5/')));
   let fetchCalledOnSsrf = false;
   for (const badUrl of [
     'http://169.254.169.254/latest/meta-data',
-    'http://10.0.0.5/v1',
+    'http://10.0.0.5:135/v1',
     'http://metadata.google.internal/v1',
   ]) {
     const saveSsrf = svc.saveProfile({ id: 'bad-ssrf', baseUrl: badUrl, allowInsecureHttp: true });
@@ -1898,7 +1903,7 @@ test('Proxied remote http endpoint tolerates Clash fake-ip / ENOTFOUND while sti
     username: '',
     password: '',
   });
-  for (const badTarget of ['http://127.0.0.1:11434/v1', 'http://localhost:11434/v1', 'http://10.0.0.1/v1']) {
+  for (const badTarget of ['http://127.0.0.1:11434/v1', 'http://localhost:11434/v1', 'http://10.0.0.1:445/v1']) {
     const beforeCount = seenRequests.length;
     const blockedLoopback = await svc.testProfile(
       { protocol: 'openai-compat', baseUrl: badTarget, useProxy: true, allowInsecureHttp: true },

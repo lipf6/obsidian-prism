@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { queryWindowsGateCsvAsync } from './archive-win-tasklist.mjs';
 
 const DEFAULT_RECENT_WRITE_MS = 12_000;
 const DEFAULT_HUB_RECENT_NO_PORT_MS = 86_400_000;
@@ -668,16 +669,16 @@ export async function checkDesktopHostAbsentAfterFailure({
   }
   if (hostPid > 0 && hostPid !== process.pid && isPidAliveSync(hostPid, killFn)) return false;
   if (!isLockfileReleased()) return false;
-  const tlOpts = { encoding: 'buffer', windowsHide: true, timeout: 7000, maxBuffer: 8 * 1024 * 1024 };
   try {
+    const execAsyncFn = typeof hooks.execAsync === 'function'
+      ? hooks.execAsync
+      : (file, args, opts) => new Promise((resolve, reject) => {
+          execFile(file, args, opts, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+        });
     const raw =
       typeof hooks.tasklistCsv === 'string' || Buffer.isBuffer(hooks.tasklistCsv)
         ? hooks.tasklistCsv
-        : await (typeof hooks.execAsync === 'function'
-            ? hooks.execAsync('tasklist.exe', ['/NH', '/FO', 'CSV', '/V'], tlOpts)
-            : new Promise((resolve, reject) => {
-                execFile('tasklist.exe', ['/NH', '/FO', 'CSV', '/V'], tlOpts, (err, stdout) => (err ? reject(err) : resolve(stdout)));
-              }));
+        : await queryWindowsGateCsvAsync(execAsyncFn, process.pid);
     const text = decodeWindowsConsoleOutput(raw).trim();
     if (!text) return false;
     let parsedRows = 0;

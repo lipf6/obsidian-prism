@@ -2091,6 +2091,7 @@
     };
 
     const spawnChromaBurst = (cx, cy, count = 12, gentle = false) => {
+      if (isWindowBlurred()) return;
       for (let i = 0; i < count; i++) {
         if (chromaSparks.length >= 48) chromaSparks.shift();
         const ang = gentle
@@ -3218,11 +3219,12 @@
         renderAllFrames(); return;
       }
       const settleId = (subRoot.flying += 1);
+      subRoot.flightOwner = settleId;
       subRoot.ballisticActive = true;
       syncDirectMotionDomAttr(subRoot, isMiniEnt(subRoot) ? subRoot.canvas : subRoot.el);
       let vy = 0.65, prev = nowMs();
       const step = (now) => {
-        if (disposed || settleId !== subRoot.flying || subRoot.dragging) { if (disposed || subRoot.dragging) subRoot.ballisticActive = false; return; }
+        if (disposed || settleId !== subRoot.flying || subRoot.dragging) { if (disposed || subRoot.dragging || subRoot.flightOwner === settleId) subRoot.ballisticActive = false; return; }
         const k = max(0.5, min(2.5, (now - prev) / 16.6667)); prev = now;
         let holder = targetHolderId ? getEnt(targetHolderId) : null;
         if (holder && (holder.dragging || getTowerMembers(holder.id).includes(subRoot.id) || getTowerMembers(holder.id).length + subLen > maxTowerDepthAllowed())) holder = null;
@@ -3307,6 +3309,8 @@
     // 统一主宠 + 迷你蟹弹道物理循环
     const launchEntity = (ent, vx0, vy0, bopts = {}) => {
       const mini = isMiniEnt(ent), flightId = (ent.flying += 1);
+      // 仅由当前持有弹道的循环在被作废时清除 ballisticActive，防止残留标记让落地兜底永久跳过
+      ent.flightOwner = flightId;
       const hasReboundTarget = !mini && typeof bopts.reboundTargetX === 'number' && isFin(bopts.reboundTargetX);
       const vLim = mini ? 14 : 18, maxVx = hasReboundTarget ? 64 : vLim;
       let vx = clamp(vx0, -maxVx, maxVx), vy = clamp(vy0, -vLim, vLim), bounces = 0, scattered = false;
@@ -3316,7 +3320,7 @@
       syncDirectMotionDomAttr(ent, mini ? ent.canvas : ent.el);
       let prev = nowMs();
       const step = (now) => {
-        if (disposed || flightId !== ent.flying || ent.dragging) { if (disposed || ent.dragging) ent.ballisticActive = false; return; }
+        if (disposed || flightId !== ent.flying || ent.dragging) { if (disposed || ent.dragging || ent.flightOwner === flightId) ent.ballisticActive = false; return; }
         if (isDocHidden() || isHostSleeping() || parked) {
           if (hasReboundTarget) ent.x = clampActorX(bopts.reboundTargetX);
           if (!mini) ent.reboundNoBump = false;
@@ -3678,7 +3682,7 @@
     const canDrawNow = () => !isVramSleepState() && !isWindowBlurred() && !isPpOpen();
     const syncPwr = () => {
       if (disposed) return;
-      if (isHostDetached() || parked || isDocHidden() || isHostSleeping()) { syncHeartbeat(); reclaimStageVram(); return; }
+      if (isVramSleepState()) return syncHeartbeat();
       if (!isAttrB()) { wb = false; if (dozing) { wakeUp(); return; } }
       syncHeartbeat();
       if (!theaterTimer && currentTickMs > 0 && !dozing && !reducedMotion) scheduleTheater();
@@ -3732,11 +3736,12 @@
     const faceToward = (from, to) => (!from || !to || to.x >= from.x ? 'right' : 'left');
 
     const isQS = (now = nowMs()) => dozing && !stageBusy() && !hasDozeTransition(now) && dAt > 0 && now - dAt >= qMs;
-    const isHbPaused = (now = nowMs()) => isHostDetached() || parked || isDocHidden() || isHostSleeping() || isPpOpen() || (isWindowBlurred() && !inTrans()) || (reducedMotion && !inTrans()) || (isQS(now) && !inTrans());
+    const isHbPaused = (now = nowMs()) => isVramSleepState() || isPpOpen() ||
+      ((isWindowBlurred() || reducedMotion || isQS(now)) && !inTrans());
     const onHeartbeat = () => {
       if (disposed) return;
       const now = nowMs();
-      if (isHbPaused(now)) { syncHeartbeat(now); if (isVramSleepState()) reclaimStageVram(); return; }
+      if (isHbPaused(now)) return syncHeartbeat(now);
       tickIdx += 1; updateBalance(); ecoTick(now); renderAllFrames(now); syncHeartbeat(now);
     };
     function syncHeartbeat(now = nowMs()) {
@@ -3745,6 +3750,11 @@
       else if (dozing && !stageBusy() && !hasDozeTransition(now)) targetMs = DOZE_TICK;
       if (targetMs === 0 || dozing || reducedMotion) { clearTimeout(theaterTimer); theaterTimer = 0; }
       else if (!theaterTimer) scheduleTheater();
+      // Blur keeps the last visible frame but expires transient sparks.
+      if (isWindowBlurred() && (chromaSparks.length || !fxCanvasCleared)) {
+        chromaSparks.length = 0;
+        releaseFxCanvas();
+      }
       if (isVramSleepState()) reclaimStageVram();
       if (targetMs === currentTickMs) return;
       if (tickTimer !== null) { clearInterval(tickTimer); tickTimer = null; }
@@ -4096,7 +4106,7 @@
         for (const a of activeMainActors()) if (!a.dragging && !a.seq) startClip(a, 'squash', 240);
       },
     };
-    const syncVis = () => { syncHeartbeat(); if (isVramSleepState()) reclaimStageVram(); else if (!isWindowBlurred()) renderAllFrames(); };
+    const syncVis = () => { syncHeartbeat(); if (!isVramSleepState() && !isWindowBlurred()) renderAllFrames(); };
     const handleNotify = (event, payload) => {
       if (disposed) return;
       const fn = hasOwn(NOTIFY, event) ? NOTIFY[event] : null;

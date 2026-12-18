@@ -675,7 +675,10 @@ test('Ch13 telemetry bundle compiles with 0 require(), mounts __agCsSideQuestion
 
   // Populate weak store ref cache then execute TELEMETRY_REMOVE_EXPRESSION
   sandbox.__agPrismSqStoreRef = { r: { getState: () => ({}) }, t: Date.now() };
+  const caches = ['__agPrismRendererRpc', '__agPrismLazyQuota', '__agPrismMetricsLast', '__agPrismMetricsInflight'];
+  for (const key of caches) sandbox[key] = {};
   const rmRes = vm.runInNewContext(TELEMETRY_REMOVE_EXPRESSION, sandbox);
+  for (const key of caches) assert.equal(sandbox[key], undefined, key);
   assert.equal(rmRes.ok, true);
   for (const key of [
     '__agPrismTelemetry',

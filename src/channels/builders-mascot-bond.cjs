@@ -5,7 +5,6 @@ const fs = require('fs');
 const path = require('path');
 const {
   getFileSig,
-  sha256Text,
   computeHash,
   serializeJsonForEval,
 } = require('../utils/fs-safe.cjs');
@@ -142,13 +141,6 @@ function createMascotBondBuilder({ rootDir = DEFAULT_ROOT_DIR, readConfig = null
       fileEntries,
       opts: o,
       compileFn,
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
       fromCacheEntry: (entry) => ({
         minRuntime: entry.minRuntime,
         codeHash: entry.codeHash,

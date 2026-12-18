@@ -3,7 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getFileSig, computeHash, sha256Text, serializeJsonForEval } = require('../utils/fs-safe.cjs');
+const { getFileSig, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
 const {
   CUSTOM_CSS_FILENAME, MAX_CUSTOM_CSS_BYTES, MEM_CACHE_MAX_ENTRIES, DEFAULT_CUSTOM_CSS_TEMPLATE,
   resolveCustomCssPath, sanitizeCustomCssContent, readCustomCssSafe, createDefaultCustomCssTemplate, readCustomCssMetadata,
@@ -59,7 +59,7 @@ const SIDE_PANEL_VTABS_ATTRS = Object.freeze([
   'data-ag-vtabs-native-icon-hidden', 'data-ag-vtabs-running', 'data-ag-vtabs-ctx-open',
 ]);
 const SIDE_PANEL_VTABS_OWNED_SEL = '.ag-cs-vtabs-head, .ag-cs-vtabs-toggle, .ag-cs-vtabs-sash, .ag-cs-vtabs-glide-bar, .ag-cs-vtabs-ord, .ag-cs-vtabs-sem-icon, .ag-cs-vtabs-dup-badge, .ag-cs-vtabs-ctx-menu';
-const VTABS_SWEEP_SEL = SIDE_PANEL_VTABS_ATTRS.map((a) => `[${a}]`).join(', ');
+
 
 const SIDE_PANEL_VTABS_CLEANUP_BODY = `
   try { (window.__agPrismSidePanelVtabsPending || globalThis.__agPrismSidePanelVtabsPending)?.(); } catch {}
@@ -67,7 +67,9 @@ const SIDE_PANEL_VTABS_CLEANUP_BODY = `
   try { document.getElementById?.('ag-prism-side-panel-vtabs-css')?.remove?.(); } catch {}
   try { document.querySelectorAll?.(${serializeJsonForEval(`${SIDE_PANEL_VTABS_OWNED_SEL}, [data-ag-vtabs-owned="1"]`)})?.forEach?.((n) => n.remove?.()); } catch {}
   try { document.querySelectorAll?.('[data-ag-vtabs-title="1"]')?.forEach?.((el) => { el.removeAttribute?.('title'); el.removeAttribute?.('data-ag-vtabs-title'); }); } catch {}
-  try { document.querySelectorAll?.(${serializeJsonForEval(VTABS_SWEEP_SEL)})?.forEach?.((el) => { const ns = el.getAttributeNames?.(); if (Array.isArray(ns)) { for (let i = 0; i < ns.length; i++) if (ns[i].startsWith('data-ag-vtabs-')) el.removeAttribute?.(ns[i]); } else { ${serializeJsonForEval(SIDE_PANEL_VTABS_ATTRS)}.forEach((a) => el.removeAttribute?.(a)); } el.style?.removeProperty?.('--ag-vtabs-w'); el.style?.removeProperty?.('--ag-vtabs-hover-w'); el.style?.removeProperty?.('--ag-vtabs-top-inset'); }); } catch {}
+  try {
+    const attrs = ${serializeJsonForEval(SIDE_PANEL_VTABS_ATTRS)};
+    document.querySelectorAll?.(attrs.map((a) => '[' + a + ']').join(', '))?.forEach?.((el) => { const ns = el.getAttributeNames?.(); if (Array.isArray(ns)) { for (let i = 0; i < ns.length; i++) if (ns[i].startsWith('data-ag-vtabs-')) el.removeAttribute?.(ns[i]); } else { attrs.forEach((a) => el.removeAttribute?.(a)); } el.style?.removeProperty?.('--ag-vtabs-w'); el.style?.removeProperty?.('--ag-vtabs-hover-w'); el.style?.removeProperty?.('--ag-vtabs-top-inset'); }); } catch {}
   try { const de = document.documentElement; de?.style?.removeProperty?.('--ag-vtabs-w'); de?.style?.removeProperty?.('--ag-vtabs-hover-w'); de?.style?.removeProperty?.('--ag-vtabs-top-inset'); de?.removeAttribute?.('data-ag-cs-side-panel-vertical-tabs'); } catch {}
   for (const k of ['__agPrismSidePanelVtabs', '__agPrismSidePanelVtabsCss', '__agPrismSidePanelVtabsPending']) { try { delete window[k]; } catch {} try { delete globalThis[k]; } catch {} }
 `.trim();
@@ -125,6 +127,8 @@ function unwrapArgs(config, opts, cfgKeys) {
 function createCh18Ch19ChannelBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig = () => ({ ...DEFAULT_CONFIG }), bundleCache = null } = {}) {
   const resolvedRootDir = path.resolve(String(rootDir || DEFAULT_ROOT_DIR));
   const vtabsMemCache = new Map();
+  // The final wrapper is config-independent. Retain only the last compiled expression.
+  let lastVtabsExpression;
   const customAssetsMemCache = new Map();
 
   function resolveCfg(config) {
@@ -148,11 +152,6 @@ function createCh18Ch19ChannelBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig 
       if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) return curMem;
       return bundleCache.resolveChannelAssetsWithDiskCache({
         channelName, sig, fileEntries, extraTag, opts, compileFn,
-        toCacheEntry: (assets, sourceHash) => ({
-          sourceHash, codeHash: assets.codeHash, minRuntime: assets.minRuntime,
-          payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`), updatedAt: Date.now(),
-        }),
-        fromCacheEntry: (entry) => ({ minRuntime: entry.minRuntime, codeHash: entry.codeHash }),
       });
     }
 
@@ -240,6 +239,7 @@ function createCh18Ch19ChannelBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig 
     if (!shouldEnableSidePanelVtabs(cfg)) return '';
     const { minRuntime, codeHash } = readCompiledSidePanelVtabsAssets(resolvedOpts);
     if (!minRuntime || !codeHash) return '';
+    if (!resolvedOpts?.noCache && lastVtabsExpression?.codeHash === codeHash) return lastVtabsExpression.expr;
     const hashJson = serializeJsonForEval(codeHash);
     // 外层包装用占位符隔离 minRuntime 后走 minifyJs（保持字面量不池化），最后再替换回 minRuntime
     const VTABS_MIN_RUNTIME_SLOT = '__VTABS_MIN_RUNTIME__';
@@ -319,7 +319,9 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       ? candidates.reduce((a, b) => (Buffer.byteLength(a, 'utf8') <= Buffer.byteLength(b, 'utf8') ? a : b))
       : inlinedOuter;
     const bestOuter = pickedOuter.replace(VTABS_ERR_SLOT, () => "status: 'error', channel: 'sidePanelVtabs'");
-    return tagChannelExpressionHash(bestOuter, codeHash);
+    const expr = tagChannelExpressionHash(bestOuter, codeHash);
+    if (!resolvedOpts?.noCache) lastVtabsExpression = { codeHash, expr };
+    return expr;
   }
 
   function readCompiledCustomAssets(opts = null) {
@@ -382,7 +384,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       cfg.language || cfg.lang || 'auto',
     ].join('\0'));
 
-    const bootCfgJson = serializeJsonForEval(cfg);
+    // Do not send unrelated plugin settings to the font and CSS controller.
+    const bootCfg = {};
+    for (const key of CH19_CFG_KEYS) if (cfg[key] !== undefined) bootCfg[key] = cfg[key];
+    const bootCfgJson = serializeJsonForEval(bootCfg);
     const payloadJson = serializeJsonForEval(customCssPayload);
     const hashJson = serializeJsonForEval(targetHash);
     const runtimeHashJson = serializeJsonForEval(runtimeCodeHash);
@@ -408,7 +413,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       }
       const liveCfg = getLiveCfg();
       const effectiveCfg = Object.assign({}, bootCfg);
-      if (liveCfg) { for (const k of Object.keys(liveCfg)) if (liveCfg[k] !== undefined) effectiveCfg[k] = liveCfg[k]; }
+      if (liveCfg) { for (const k of ${serializeJsonForEval(CH19_CFG_KEYS)}) if (liveCfg[k] !== undefined) effectiveCfg[k] = liveCfg[k]; }
       if (liveCfg && !isCustomAssetsOn(effectiveCfg)) {
         cleanupCustomAssets();
         return { ok: true, status: 'off', skippedByLiveCfg: true };

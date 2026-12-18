@@ -921,7 +921,7 @@ enum InstallerCore {
     }
 
     static func generateLauncherInfoPlist(version: String) -> String {
-        let safeShort = xmlEscape(version.isEmpty ? "1.1.0-beta.5" : version)
+        let safeShort = xmlEscape(version.isEmpty ? "1.1.0-beta.6" : version)
         let numericParts = version.split(separator: "-").first.map(String.init) ?? "1.1.0"
         let safeBundleVer = xmlEscape(numericParts.isEmpty ? "1.1.0" : numericParts)
         return """

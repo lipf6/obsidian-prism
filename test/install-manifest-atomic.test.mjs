@@ -23,7 +23,7 @@ import {
   applyManifestAtomicUpgrade,
 } from '../src/platform/install-manifest.cjs';
 import { copyUpdatedRuntimeFromRepo, syncPluginDirWithManifest } from '../src/platform/repo-sync.cjs';
-import { collectNativePluginEntries, createInstallManifestPayload } from '../scripts/build-common.mjs';
+import { assembleInstallerPayload, collectNativePluginEntries, createInstallManifestPayload } from '../scripts/build-common.mjs';
 import { buildLinuxPortable, parseTarEntries, ARCHIVE_ROOT_PREFIX } from '../scripts/build-linux.mjs';
 import { buildInstaller } from '../scripts/build-installer.mjs';
 
@@ -1071,6 +1071,29 @@ test('GAP-2: workbench/app.js, README.en.md, CHANGELOG.md are managed in sync ma
 });
 
 
+test('Prepared runtime and native source at the same relative path verify against their own manifests', t => {
+  const root = mkTmp('prism-manifest-roots-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rel = 'src/runtime/shared.js';
+  const runtime = Buffer.from('run();');
+  const source = Buffer.from('// original source\nrun();\n');
+  const items = assembleInstallerPayload('1.1.0', [{ name: rel, data: runtime }], [
+    { name: `native-plugin/${rel}`, data: source },
+  ]);
+  for (const [scope, prefix, expected, wrong] of [
+    ['install', '', runtime, source],
+    ['plugin', 'native-plugin/', source, runtime],
+  ]) {
+    const manifest = JSON.parse(items.find(e => e.name === prefix + INSTALL_MANIFEST_FILENAME).data);
+    const targetDir = path.join(root, scope);
+    const apply = data => applyManifestAtomicUpgrade({ targetDir, scope, manifest, stagedFiles: { [rel]: data } });
+    apply(expected);
+    assert.deepEqual(fs.readFileSync(path.join(targetDir, rel)), expected);
+    assert.throws(() => apply(wrong), /SHA256_MISMATCH/);
+    assert.deepEqual(fs.readFileSync(path.join(targetDir, rel)), expected);
+  }
+});
+
 test('staged files accept equivalent Map, array and object inputs', () => {
   const dir = mkTmp('prism-staged-inputs-');
   try {
@@ -1084,4 +1107,24 @@ test('staged files accept equivalent Map, array and object inputs', () => {
     }
     assert.throws(() => applyManifestAtomicUpgrade({ targetDir: path.join(dir, 'invalid'), stagedFiles: [null], manifest }), /Invalid staged file entry/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('#448 same-SHA repair restores mixed files, publishes version last and rejects incomplete sources', t => {
+  const root = mkTmp('prism-repair-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dest = path.join(root, 'dest');
+  const files = ['package.json', 'plugin.json', 'ui-runtime.js', 'style.css', 'cdp.js'];
+  for (const file of files) fs.writeFileSync(path.join(root, file), file.endsWith('.json') ? '{}' : '/* new */');
+  const order = [];
+  const sync = () => copyUpdatedRuntimeFromRepo(root, dest, files, {
+    verifyRuntime: true, onlyIfChanged: true, _testHooks: { beforeCommitFile: file => order.push(file) },
+  });
+  assert.equal(sync(), files.length);
+  assert.deepEqual(order.slice(-2), ['plugin.json', 'package.json']);
+  assert.equal(sync(), 0);
+  fs.writeFileSync(path.join(dest, 'ui-runtime.js'), 'old');
+  assert.equal(sync(), files.length);
+  assert.equal(fs.readFileSync(path.join(dest, 'ui-runtime.js'), 'utf8'), '/* new */');
+  fs.unlinkSync(path.join(root, 'style.css'));
+  assert.throws(sync, /Incomplete runtime/);
 });

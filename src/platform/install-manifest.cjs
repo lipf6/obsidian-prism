@@ -498,6 +498,9 @@ function applyManifestAtomicUpgrade({
     }
 
     // Stage 3: 原子替换到位（退避重试）+ obsoletePaths 精准清扫
+    // Publish the daemon version only after its runtime has landed.
+    const versionRank = item => item.entry.path === 'package.json' ? 2 : (item.entry.path === 'plugin.json' || item.entry.path === INSTALL_MANIFEST_FILENAME) ? 1 : 0;
+    deployPlan.sort((a, b) => versionRank(a) - versionRank(b));
     for (let idx = 0; idx < deployPlan.length; idx++) {
       const item = deployPlan[idx];
       if (typeof hooks.beforeCommitFile === 'function') hooks.beforeCommitFile(item.entry.path, idx, item);

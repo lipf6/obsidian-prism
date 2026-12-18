@@ -121,6 +121,24 @@ export async function verifyAndHealEntryUnlocked(orch, entry, force = false) {
       return { alive: true, ready: true, isHostDom: Boolean(probe.isHostDom), href: probe.href || '', awaitingDom: true };
     }
 
+    // A mixed installation may report "ok" after every injection while
+    // continuing to advertise the old version. Keep probing, stop reinjecting.
+    const mismatch = probe.hasPrism && probe.prismAttr && probe.prismAttr !== cdp.PLUGIN_VERSION;
+    if (!mismatch) entry.versionMismatch = null;
+    else {
+      const key = JSON.stringify([entry.sidebarDocument, cdp.PLUGIN_VERSION, orch.codeHash, probe.prismAttr]);
+      if (entry.versionMismatch?.key !== key) entry.versionMismatch = { key, attempts: 0 };
+      const state = entry.versionMismatch;
+      if (state.attempts >= 3) {
+        if (state.attempts === 3) {
+          state.attempts++;
+          orch.log('[!] Persistent runtime version mismatch. Retry plugin sync or reinstall the complete release.');
+        }
+        return { alive: true, ready: false, isHostDom: Boolean(probe.isHostDom), versionMismatch: true };
+      }
+      state.attempts++;
+    }
+
     const plan = planChannelsForHeal(orch, entry, cfg, probe, now);
     const omniPlan = plan.items.find((i) => i.spec.id === 'omni');
     const sidebarPlan = plan.items.find((i) => i.spec.id === 'sidebar');

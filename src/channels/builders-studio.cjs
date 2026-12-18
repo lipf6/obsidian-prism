@@ -9,7 +9,6 @@ const crypto = require('crypto');
 const {
   assertSafeRegularFileSync,
   getFileSig,
-  sha256Text,
   computeHash,
   serializeJsonForEval,
 } = require('../utils/fs-safe.cjs');
@@ -184,17 +183,6 @@ function createStudioChannelBuilders({ rootDir, readConfig, detectSystemUiLocale
         const codeHash = minRuntime ? computeHash(minRuntime) : '';
         return { minRuntime, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 
@@ -325,13 +313,6 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         const codeHash = minRuntime ? computeHash(minRuntime) : '';
         return { minRuntime, codeHash, mode: resolvedMode };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
       fromCacheEntry: (entry) => ({
         minRuntime: entry.minRuntime,
         codeHash: entry.codeHash,
@@ -647,17 +628,6 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       },
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
     });
   }
 

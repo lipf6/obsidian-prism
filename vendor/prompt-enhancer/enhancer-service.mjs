@@ -6,7 +6,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { createLlmProfilesService, validateOutboundProfileUrl } from '../../src/daemon/llm-profiles-service.mjs';
 import { cleanProfileInput, parseModels, requestModelsViaProxy, resolveConfiguredProxy, resolveConfiguredProxyMode } from '../../src/daemon/llm-profiles-ops.mjs';
-import { assertNoSymlink, atomicWriteFileExclusiveSync, BLOCKED_AI_PORTS, isBlockedSsrfHost, isClashFakeIp, isExplicitLoopbackHost, isPrivateOrReservedIp, verifyOutboundUrlSafety } from '../../src/security/net-guard.mjs';
+import { assertNoSymlink, atomicWriteFileExclusiveSync, BLOCKED_AI_PORTS, isBlockedSsrfHost, isClashFakeIp, isExplicitLoopbackHost, isLanModelEndpoint, isPrivateOrReservedIp, verifyOutboundUrlSafety } from '../../src/security/net-guard.mjs';
 import { createProxyFetch } from '../../sidecars/daemon/proxy-fetch.mjs';
 import {
   PROMPT_ENHANCER_ACTIONS,
@@ -185,7 +185,7 @@ export class PromptEnhancerService {
       host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
       if (BLOCKED_AI_PORTS.has(u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80) || isBlockedSsrfHost(host)) throw new Error('Blocked endpoint (SSRF protection)');
       await validateOutboundProfileUrl(u.toString(), { skipDnsLookup: true, allowInsecureHttp: allowHttp });
-      await verifyOutboundUrlSafety(u.toString(), { skipDnsLookup: true });
+      await verifyOutboundUrlSafety(u.toString(), { skipDnsLookup: true, allowPrivateIp: isLanModelEndpoint(u, allowHttp) });
       cleanUrl = u.toString();
     } catch (e) { return blkErr(e); }
 
@@ -208,7 +208,7 @@ export class PromptEnhancerService {
       tlsOptions: opts.tlsOptions,
       maxResponseBytes: maxBytes,
     };
-    const useProxy = profile?.useProxy !== false;
+    const useProxy = profile?.useProxy !== false && !isLanModelEndpoint(cleanUrl, allowHttp);
     const proxy = !customFetch && !customReq && !customTransport && useProxy ? await resolveConfiguredProxy(cleanUrl, pOpts) : null;
     const effectiveProxyMode = !useProxy ? 'direct' : await resolveConfiguredProxyMode(pOpts);
     const opaque = !customFetch && !customReq && !customTransport && useProxy && this._proxyFetch && typeof this._proxyFetch.resolveProxyForUrl !== 'function';

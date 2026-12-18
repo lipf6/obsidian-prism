@@ -20,8 +20,7 @@ import {
   resolveActiveConfigPayload,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
-  createInstallManifestPayload,
-  INSTALL_MANIFEST_FILENAME,
+  assembleInstallerPayload,
   buildMultiResIco,
   buildZip,
 } from './build-common.mjs';
@@ -50,7 +49,7 @@ function resolveBuildVersion(overrideVersion = null) {
       }
     } catch {}
   }
-  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.1.0-beta.5');
+  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.1.0-beta.6');
   if (!parsed) {
     throw new Error(`Invalid package version for PE metadata: "${raw}"`);
   }
@@ -221,18 +220,7 @@ function buildInstaller({
       ...optionalOmniTopEntries,
     ];
     const nativeEntries = collectNativePluginEntries(activeConfigPayload);
-    const installManifestPayload = createInstallManifestPayload({
-      version: verInfo.version,
-      installEntries: topEntries,
-      pluginEntries: nativeEntries,
-    });
-
-    const payloadFiles = [
-      ...topEntries,
-      { name: INSTALL_MANIFEST_FILENAME, data: installManifestPayload.buffer },
-      ...nativeEntries,
-      { name: `native-plugin/${INSTALL_MANIFEST_FILENAME}`, data: installManifestPayload.buffer },
-    ];
+    const payloadFiles = assembleInstallerPayload(verInfo.version, topEntries, nativeEntries);
 
     const payloadZip = path.join(stageDir, 'payload.zip');
     fs.writeFileSync(payloadZip, buildZip(payloadFiles));

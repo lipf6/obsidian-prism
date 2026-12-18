@@ -1092,3 +1092,90 @@ test('12. Bug B: right-clicking .ag-cf-inline-single / .ag-cf-step-thumb / full-
   assert.equal(openedSpecs[0].fullSrc, '/static/artifacts/c/chart.png');
   assert.equal(openedSpecs[0].src, '/static/artifacts/c/chart.png');
 });
+
+test('13. #463 regression: composer paste/clear work independently without Ch25 draftDom (Lexical text, image clipboard, empty toast)', async () => {
+  const zones = loadZones();
+  const { doc } = makeDoc();
+
+  // 1) Lexical command insertion & clear without draftDom
+  const cmdKeyIns = { type: 'CONTROLLED_TEXT_INSERTION_COMMAND' };
+  const cmdKeySelAll = { type: 'SELECT_ALL_COMMAND' };
+  const dispatched = [];
+  const lexEd = makeNode('div', { contenteditable: 'true', 'data-lexical-editor': 'true' }, '');
+  lexEd.__lexicalEditor = {
+    _commands: new Map([[cmdKeyIns, []], [cmdKeySelAll, []]]),
+    dispatchCommand(cmd, payload) {
+      dispatched.push([cmd.type, payload]);
+      if (cmd === cmdKeyIns) lexEd.textContent = payload === '' ? '' : (lexEd.textContent || '') + payload;
+      return true;
+    },
+  };
+
+  let clipText = 'hello-no-ch25';
+  const toasts = [];
+  const win1 = {
+    navigator: { clipboard: { readText: async () => clipText } },
+  };
+  const spec1 = zones.buildMenuSpec(
+    { zone: 'composer', kind: 'composer', editor: lexEd, hasSelection: false, hasText: true, target: lexEd },
+    { doc, win: win1, onToast: (msg, tone) => toasts.push([msg, tone]) }
+  );
+  const pasteBtn1 = spec1.quickActions.find((q) => q.id === 'pastePlain');
+  assert.equal(await pasteBtn1.run(), true);
+  assert.equal(lexEd.textContent, 'hello-no-ch25');
+  assert.deepEqual(dispatched, [['CONTROLLED_TEXT_INSERTION_COMMAND', 'hello-no-ch25']]);
+
+  const clearBtn1 = spec1.items.find((it) => it.id === 'clearComposer');
+  assert.equal(clearBtn1.run(), true);
+  assert.equal(lexEd.textContent, '');
+  assert.deepEqual(dispatched.slice(1), [['SELECT_ALL_COMMAND', null], ['CONTROLLED_TEXT_INSERTION_COMMAND', '']]);
+
+  // 2) ClipboardEvent paste fallback when __lexicalEditor is absent + DataTransfer/ClipboardEvent present
+  const pasteEvents = [];
+  class FakeDT { constructor() { this.data = {}; this.items = { files: [], add(f) { this.files.push(f); } }; } setData(t, v) { this.data[t] = v; } }
+  class FakeCE { constructor(type, init = {}) { this.type = type; this.bubbles = Boolean(init.bubbles); this.cancelable = Boolean(init.cancelable); this.clipboardData = init.clipboardData || null; this.defaultPrevented = false; } preventDefault() { this.defaultPrevented = true; } }
+  class FakeFile { constructor(parts, name, opts = {}) { this.parts = parts; this.name = name; this.type = opts.type || ''; } }
+  const fallbackEd = makeNode('div', { contenteditable: 'true', 'data-lexical-editor': 'true' }, '');
+  fallbackEd.dispatchEvent = (ev) => {
+    pasteEvents.push(ev);
+    if (ev.clipboardData?.data?.['text/plain']) ev.preventDefault();
+  };
+  assert.equal(zones.pastePlainIntoComposer(fallbackEd, 'via-ce', { doc, win: { DataTransfer: FakeDT, ClipboardEvent: FakeCE } }), true);
+  assert.equal(pasteEvents.length, 1);
+  assert.equal(pasteEvents[0].clipboardData.data['text/plain'], 'via-ce');
+
+  // 3) navigator.clipboard.read() image paste without draftDom dispatches File via ClipboardEvent('paste')
+  const imgEvents = [];
+  fallbackEd.dispatchEvent = (ev) => { imgEvents.push(ev); ev.preventDefault(); };
+  const winImg = {
+    DataTransfer: FakeDT,
+    ClipboardEvent: FakeCE,
+    File: FakeFile,
+    navigator: {
+      clipboard: {
+        async read() {
+          return [{ types: ['image/png'], async getType() { return { size: 4 }; } }];
+        },
+        async readText() { return ''; },
+      },
+    },
+  };
+  const specImg = zones.buildMenuSpec(
+    { zone: 'composer', kind: 'composer', editor: fallbackEd, hasSelection: false, hasText: false, target: fallbackEd },
+    { doc, win: winImg, onToast: (msg, tone) => toasts.push([msg, tone]) }
+  );
+  assert.equal(await specImg.quickActions.find((q) => q.id === 'pastePlain').run(), true);
+  assert.equal(imgEvents.length, 1);
+  assert.equal(imgEvents[0].clipboardData.items.files[0]?.name, 'paste.png');
+  assert.equal(imgEvents[0].clipboardData.items.files[0]?.type, 'image/png');
+
+  // 4) Empty clipboard emits warn toast instead of failing silently
+  clipText = '';
+  const specEmpty = zones.buildMenuSpec(
+    { zone: 'composer', kind: 'composer', editor: lexEd, hasSelection: false, hasText: false, target: lexEd },
+    { doc, win: win1, onToast: (msg, tone) => toasts.push([msg, tone]) }
+  );
+  assert.equal(await specEmpty.quickActions.find((q) => q.id === 'pastePlain').run(), false);
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0][1], 'warn');
+});

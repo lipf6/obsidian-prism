@@ -3,7 +3,7 @@ import net from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { validateOutboundProfileUrl } from '../../src/daemon/llm-profiles-service.mjs';
 import { resolveConfiguredProxy, resolveConfiguredProxyMode } from '../../src/daemon/llm-profiles-ops.mjs';
-import { BLOCKED_AI_PORTS, isBlockedSsrfHost, isClashFakeIp, isExplicitLoopbackHost, isPrivateOrReservedIp, verifyOutboundUrlSafety } from '../../src/security/net-guard.mjs';
+import { BLOCKED_AI_PORTS, isBlockedSsrfHost, isClashFakeIp, isExplicitLoopbackHost, isLanModelEndpoint, isPrivateOrReservedIp, verifyOutboundUrlSafety } from '../../src/security/net-guard.mjs';
 import { fetchPinnedDirect, fetchViaProxy } from '../../sidecars/daemon/proxy-fetch-transport.mjs';
 import { MAX_ENHANCED_CHARS, buildChatReq, clampMs, inferProto, mkErr, normUrl, redactAll } from './enhancer-helpers.mjs';
 
@@ -159,7 +159,7 @@ export async function streamEnhancementRequest(options = {}) {
       return failBlocked('insecure_http_blocked', 'Refused to send credentials over remote non-loopback HTTP', 'insecure_http_blocked', { fields: { reason: 'insecure_http_blocked' } });
     }
     await validator(u.toString(), { skipDnsLookup: true, allowInsecureHttp });
-    await verifyOutboundUrlSafety(u.toString(), { skipDnsLookup: true });
+    await verifyOutboundUrlSafety(u.toString(), { skipDnsLookup: true, allowPrivateIp: isLanModelEndpoint(u, allowInsecureHttp) });
     cleanUrl = u.toString();
   } catch (err) {
     return failBlocked(err?.reason === 'http_requires_opt_in' ? 'invalid_url' : 'ssrf_blocked', redactAll(err?.message || String(err), secrets, explicitProxy));
@@ -187,7 +187,7 @@ export async function streamEnhancementRequest(options = {}) {
     error, detail: extra.detail || error, ...(resStatus && extra.withStatus ? { status: resStatus } : {}), latencyMs: msElapsed(),
   });
   try {
-    const hasCustomTransport = typeof transport === 'function' || typeof fetchImpl === 'function', useProxy = profile?.useProxy !== false;
+    const hasCustomTransport = typeof transport === 'function' || typeof fetchImpl === 'function', useProxy = profile?.useProxy !== false && !isLanModelEndpoint(cleanUrl, allowInsecureHttp);
     const pOpts = { configDir: configDir || undefined, legacyConfigDir: legacyConfigDir || undefined, proxyResolver: proxyResolver || undefined, proxyFetch: proxyFetch || undefined, dnsLookup: dnsLookup || undefined, signal: ctl.signal, env: env ?? undefined, platform: platform ?? undefined, execFileAsyncFn: execFileAsyncFn ?? undefined, tlsOptions };
     if (!proxyInfo && !hasCustomTransport && useProxy) proxyInfo = await resolveConfiguredProxy(cleanUrl, pOpts);
     const effectiveProxyMode = !useProxy ? 'direct' : await resolveConfiguredProxyMode(pOpts);
@@ -212,7 +212,7 @@ export async function streamEnhancementRequest(options = {}) {
       : typeof fetchImpl === 'function' ? await fetchImpl(cleanUrl, reqInit)
       : proxyInfo ? await fetchViaProxy(cleanUrl, reqInit, proxyInfo, { pinnedIp, allowInsecureHttp, allowPrivateIp: false, unresolvedForProxy: true, dnsLookup: dnsLookup || undefined, tlsOptions })
       : opaqueProxy ? await proxyFetch(cleanUrl, reqInit)
-      : await fetchPinnedDirect(cleanUrl, reqInit, pinnedIp, { allowInsecureHttp, allowPrivateIp: false, allowTunFakeIp, tlsOptions });
+      : await fetchPinnedDirect(cleanUrl, reqInit, pinnedIp, { allowInsecureHttp, allowPrivateIp: pinnedIp === host && isLanModelEndpoint(cleanUrl, allowInsecureHttp), allowTunFakeIp, tlsOptions });
 
     resStatus = Number(res?.status || 0);
     if (resStatus >= 300 && resStatus < 400) {

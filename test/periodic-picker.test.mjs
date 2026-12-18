@@ -6047,7 +6047,7 @@ test('V14.1 Theme-Native Hairline Mini-Badge (.ag-pp-mini-keycap): Zero Fake 3D 
     }
   }
 
-  // 2) Verify Smart Non-Redundant Micro-Labels across Elements (1H/6C/10Ne/18Ar), Orchestrator (0·6C/0·Ne/0·Ar/0·Op), and Aux (OP/SN/FL/GP)
+  // 2) Verify Smart Non-Redundant Micro-Labels across Elements (1H/6C/10Ne/18Ar), Orchestrator (0·6C/0·10Ne/0·18Ar/0·Op), and Aux (OP/SN/FL/GP)
   env.html.setAttribute('data-ag-cs-accent', 'follow');
   for (const [opt, expText] of [
     [hHigh, '1H'],
@@ -6070,8 +6070,8 @@ test('V14.1 Theme-Native Hairline Mini-Badge (.ag-pp-mini-keycap): Zero Fake 3D 
 
   for (const [plannerOpt, expOrchCode] of [
     [cHigh, '0·6C'],
-    [neHigh, '0·Ne'],
-    [arHigh, '0·Ar'],
+    [neHigh, '0·10Ne'],
+    [arHigh, '0·18Ar'],
     [opus, '0·Op'],
   ]) {
     hostState.selectedModel = orch;
@@ -8237,7 +8237,7 @@ test('Orchestrator mini-keycap dynamically tracks live invoked telemetry model, 
 
   // 2) Mutating #context-model updates via scoped MutationObserver without body observer
   const transitions = [
-    ['Gemini 4 Neon (High)', '0·Ne'],
+    ['Gemini 4 Neon (High)', '0·10Ne'],
     ['Gemini 4 Carbon (High)', '0·6C'],
     ['Claude Opus 4.6 (Thinking)', '0·Op'],
   ];
@@ -8248,41 +8248,41 @@ test('Orchestrator mini-keycap dynamically tracks live invoked telemetry model, 
     badge = getBadge();
     assert.equal(badge.textContent, expectedBadge, `Expected ${expectedBadge} when live model is ${modelName}`);
     assert.equal(badge.getAttribute('data-live-model'), modelName);
-    if (expectedBadge === '0·Ne') {
+    if (expectedBadge === '0·10Ne') {
       assert.notEqual(badge.style.getPropertyValue('--mk-bg'), hydroBg, 'Hydrogen tint must differ from Orchestrator gold tint');
     }
   }
 
-  // 3) Same-symbol transition: live Gemini 4 Neon (0·Ne) -> placeholder '—' fallback (0·Ne) clears data-live-model & re-sets on live restore
+  // 3) Same-symbol transition: live Gemini 4 Neon (0·10Ne) -> placeholder '—' fallback (0·10Ne) clears data-live-model & re-sets on live restore
   ctxModel.textContent = 'Gemini 4 Neon (High)';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), 'Gemini 4 Neon (High)');
 
   ctxModel.textContent = '—';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null, 'Fallback with same shortLabel must still clear data-live-model');
 
   ctxModel.textContent = 'Antigravity Model';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null, 'Placeholder Antigravity Model must fall back cleanly');
 
   ctxModel.textContent = 'Orchestrator';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null, 'Bare Orchestrator label must fall back cleanly');
 
-  // 4) Fallback bar with connection: local-estimate is ignored and falls back to planner (0·Ne)
+  // 4) Fallback bar with connection: local-estimate is ignored and falls back to planner (0·10Ne)
   pulseBar.setAttribute('data-ag-prism-fallback', '1');
   ctxModel.textContent = 'Gemini 4 Hydrogen (High)';
   env.window.__agPrismTelemetry = {
@@ -8293,7 +8293,7 @@ test('Orchestrator mini-keycap dynamically tracks live invoked telemetry model, 
   };
   inst.syncBadges();
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null);
 
   // 5) Switching away from Orchestrator to a regular model immediately disconnects #context-model MO (zero idle observer overhead)

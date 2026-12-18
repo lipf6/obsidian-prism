@@ -271,7 +271,7 @@ export async function executeGitPullHotReload(upd, gitState, actionName = 'pull'
     const pullOut = await execGitWithProxy(upd, pullArgs, repoDir, 15000, proxyExec.extraConfigs, proxyExec.envOverride);
     const nextCommit = await execGit(['rev-parse', '--short', 'HEAD'], repoDir, 5000).catch(() => prevCommit);
     const nextFullSha = await execGit(['rev-parse', 'HEAD'], repoDir, 5000).catch(() => prevFullSha);
-    const updated = Boolean(nextCommit && nextCommit !== prevCommit);
+    let updated = Boolean(nextCommit && nextCommit !== prevCommit);
 
     let changedFiles = [];
     if (prevFullSha && nextFullSha && prevFullSha !== nextFullSha) {
@@ -285,10 +285,12 @@ export async function executeGitPullHotReload(upd, gitState, actionName = 'pull'
     const needsHardReload = changedFiles.some((f) => isCoreDaemonReloadPath(f));
 
     let hotReloaded = false;
-    if (updated) {
-      copyUpdatedRuntimeFromRepo(repoDir, upd.rootDir, cdp.SYNC_ROOT_FILES, {
-        syncSubdirs: cdp.SYNC_SUBDIRS,
+    const verifyRuntime = cdp.SYNC_ROOT_FILES?.includes('package.json') === true;
+    if (updated || (verifyRuntime && !dirty && nextFullSha && nextFullSha === prevFullSha)) {
+      const copied = copyUpdatedRuntimeFromRepo(repoDir, upd.rootDir, cdp.SYNC_ROOT_FILES, {
+        syncSubdirs: cdp.SYNC_SUBDIRS, verifyRuntime, onlyIfChanged: !updated,
       });
+      updated ||= copied > 0;
     }
     upd._suppressAutoDriftRestart = true;
     try {

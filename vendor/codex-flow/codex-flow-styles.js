@@ -62,11 +62,29 @@
     '@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm="1"]) :is(.ag-cf-thumb,.ag-cf-gal-more,.ag-cf-lightbox){animation:none!important;transition:none!important;}}',
   ].join('\n');
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ICONS = {
+    img: ['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z','M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z','M21 15l-5-5L5 21'],
+    chev: ['M6 9l6 6 6-6'],close: ['M18 6L6 18','M6 6l12 12'],ext: ['M15 3h6v6','M10 14L21 3','M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
+    prev: ['M15 18l-6-6 6-6'],next: ['M9 18l6-6-6-6'],plus: ['M12 5v14','M5 12h14'],minus: ['M5 12h14'],
+    quote: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],copy: ['M9 9h11v11H9z','M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
+    folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'],check: ['M20 6L9 17l-5-5'],
+  };
+  function makeIcon(doc, name, sz = 13) {
+   if (typeof doc?.createElementNS !== 'function') return doc.createElement('span');
+   const paths = ICONS[name];
+   const svg = doc.createElementNS(SVG_NS, 'svg');
+   for (const [k, v] of [['width', sz], ['height', sz], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.65'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, String(v));
+   for (let i = 0; i < paths.length; i++) { const p = doc.createElementNS(SVG_NS, 'path'); p.setAttribute('d', paths[i]); svg.appendChild(p); }
+   return svg;
+  }
+
+  G.__agPrismCodexFlowIcon = makeIcon;
   G.__agPrismCodexFlowCss = CODEX_FLOW_CSS;
   G.__agPrismCodexFlowStyleId = STYLE_ID;
   if (typeof window !== 'undefined' && window && window !== G) {
     window.__agPrismCodexFlowCss = CODEX_FLOW_CSS;
     window.__agPrismCodexFlowStyleId = STYLE_ID;
   }
-  if (typeof module === 'object' && module.exports) module.exports = { STYLE_ID, CODEX_FLOW_CSS };
+  if (typeof module === 'object' && module.exports) module.exports = { STYLE_ID, CODEX_FLOW_CSS, makeIcon };
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

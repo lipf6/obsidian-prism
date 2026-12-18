@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
@@ -3158,4 +3159,21 @@ test('Ch18 B7-15 — Real subagent_convo__ tabs keep semantic role icons despite
   assert.equal(roleNs.classifyFromReduxTab({ id: 'file-worker-ts', type: 'editor' }), 'doc');
 
   ctl.destroy();
+});
+
+test('Ch18 cached wrapper respects off mode, source edits and a clean rebuild', t => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-vtabs-'));
+  t.after(() => fs.rmSync(rootDir, { force: true, recursive: true }));
+  const dir = path.join(rootDir, 'vendor', 'side-panel-vtabs');
+  fs.cpSync(VENDOR_DIR, dir, { recursive: true });
+  const build = createCh18Ch19ChannelBuilders({ rootDir }).buildSidePanelVtabsChannel;
+  const on = { sidePanelVerticalTabs: 'on' };
+  const initial = build(on);
+  assert.ok(initial);
+  assert.equal(build({ sidePanelVerticalTabs: 'off' }), '');
+  assert.equal(build(on), initial);
+  fs.appendFileSync(path.join(dir, SIDE_PANEL_VTABS_CSS_FILES[0]), '\n.fixture{color:red}');
+  const edited = build(on);
+  assert.ok(edited && edited !== initial);
+  assert.equal(build(on, { noCache: true }), edited);
 });

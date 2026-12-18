@@ -660,10 +660,13 @@ test('PrismDaemon honors autoUpdate=off/on, exposes update-status/check-update/a
     execFileSync('git', ['-C', localGit, 'config', 'user.name', 'Test'], { stdio: 'ignore' });
     fs.writeFileSync(
       path.join(localGit, 'cdp.js'),
-      "module.exports={PLUGIN_VERSION:'1.0.3',DEFAULT_CONFIG:{autoUpdate:'off'},SYNC_ROOT_FILES:['cdp.js'],readConfig:()=>({autoUpdate:'off'}),validateConfigEntry:()=>true,buildInjectExpression:()=>'(()=>{})()'};\n",
+      "module.exports={PLUGIN_VERSION:'1.0.3',DEFAULT_CONFIG:{autoUpdate:'off'},SYNC_ROOT_FILES:['cdp.js','package.json','plugin.json','ui-runtime.js','style.css'],readConfig:()=>({autoUpdate:'off'}),validateConfigEntry:()=>true,buildInjectExpression:()=>'(()=>{})()'};\n",
       'utf8'
     );
-    execFileSync('git', ['-C', localGit, 'add', 'cdp.js'], { stdio: 'ignore' });
+    for (const rel of ['package.json', 'plugin.json', 'style.css', 'ui-runtime.js']) {
+      fs.writeFileSync(path.join(localGit, rel), rel.endsWith('.json') ? '{}' : '/* fixture */');
+    }
+    execFileSync('git', ['-C', localGit, 'add', '.'], { stdio: 'ignore' });
     execFileSync('git', ['-C', localGit, 'commit', '-m', 'init'], { stdio: 'ignore' });
     const branch = execFileSync('git', ['-C', localGit, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
     execFileSync('git', ['-C', localGit, 'push', '-u', 'origin', branch], { stdio: 'ignore' });
@@ -673,7 +676,7 @@ test('PrismDaemon honors autoUpdate=off/on, exposes update-status/check-update/a
     execFileSync('git', ['-C', pusherGit, 'config', 'user.name', 'Test'], { stdio: 'ignore' });
     fs.writeFileSync(
       path.join(pusherGit, 'cdp.js'),
-      "module.exports={PLUGIN_VERSION:'1.0.4',DEFAULT_CONFIG:{autoUpdate:'off'},SYNC_ROOT_FILES:['cdp.js'],readConfig:()=>({autoUpdate:'off'}),validateConfigEntry:()=>true,buildInjectExpression:()=>'(()=>{/*v2*/})()'};\n",
+      "module.exports={PLUGIN_VERSION:'1.0.4',DEFAULT_CONFIG:{autoUpdate:'off'},SYNC_ROOT_FILES:['cdp.js','package.json','plugin.json','ui-runtime.js','style.css'],readConfig:()=>({autoUpdate:'off'}),validateConfigEntry:()=>true,buildInjectExpression:()=>'(()=>{/*v2*/})()'};\n",
       'utf8'
     );
     execFileSync('git', ['-C', pusherGit, 'add', 'cdp.js'], { stdio: 'ignore' });
@@ -706,6 +709,14 @@ test('PrismDaemon honors autoUpdate=off/on, exposes update-status/check-update/a
     assert.equal(gitApply.ok, true);
     assert.equal(gitApply.updated, true);
     assert.equal(gitApply.needsHardReload, true, 'Changing cdp.js in git diff must set needsHardReload=true');
+
+    // #448: upstream HEAD already advanced, but a previous sync was interrupted.
+    fs.writeFileSync(path.join(pluginDir, 'ui-runtime.js'), '/* stale */');
+    const retry = await gitDaemon.executeRepoAction({ action: 'pull' });
+    assert.equal(retry.ok, true, retry.error);
+    assert.equal(retry.updated, true);
+    assert.equal(fs.readFileSync(path.join(pluginDir, 'ui-runtime.js'), 'utf8'), '/* fixture */');
+    assert.equal((await gitDaemon.executeRepoAction({ action: 'pull' })).updated, false);
 
     // Verify REPO_BINDING forwards top-level force and manual flags
     const receivedRepoActions = [];
@@ -1175,7 +1186,7 @@ test('Hot-upgrade daemon auto-restart: frontend-only pull skips restart; core/si
       `module.exports = {
   PLUGIN_VERSION: ${JSON.stringify(version)},
   CHANNEL_REGISTRY: ${channelsCode},
-  SYNC_ROOT_FILES: ['cdp.js', 'style.css', 'package.json'],
+  SYNC_ROOT_FILES: ['cdp.js', 'style.css', 'package.json', 'plugin.json', 'ui-runtime.js'],
   SYNC_SUBDIRS: ['src', 'sidecars', 'vendor'],
   DEFAULT_CONFIG: { autoUpdate: 'off', updateChannel: 'stable' },
   readConfig: () => ({ autoUpdate: 'off', updateChannel: 'stable', omniModule: 'off' }),
@@ -1199,6 +1210,8 @@ test('Hot-upgrade daemon auto-restart: frontend-only pull skips restart; core/si
     fs.mkdirSync(path.join(seedDir, 'src', 'daemon'), { recursive: true });
     fs.mkdirSync(path.join(seedDir, 'vendor', 'pulse-dashboard', 'sidecars'), { recursive: true });
     fs.writeFileSync(path.join(seedDir, 'package.json'), JSON.stringify({ name: 'prism-stub', version: '1.0.7' }) + '\n', 'utf8');
+    fs.writeFileSync(path.join(seedDir, 'plugin.json'), '{}');
+    fs.writeFileSync(path.join(seedDir, 'ui-runtime.js'), '/* runtime */');
     fs.writeFileSync(path.join(seedDir, 'style.css'), '/* v1 */\n', 'utf8');
     fs.writeFileSync(path.join(seedDir, 'sidecars', 'daemon', 'main.mjs'), '// stub entry v1\n', 'utf8');
     fs.writeFileSync(path.join(seedDir, 'src', 'daemon', 'loop.mjs'), 'export const rev = 1;\n', 'utf8');

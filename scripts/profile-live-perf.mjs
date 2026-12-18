@@ -76,14 +76,14 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
     const longTasks = [];
     let ltSupported = false;
     let obs = null;
+    const collectTasks = (entries) => {
+      for (const ent of entries) longTasks.push(Number(ent.duration) || 0);
+    };
 
-    if (typeof PerformanceObserver === 'function') {
+    if (typeof PerformanceObserver === 'function' &&
+        (!PerformanceObserver.supportedEntryTypes || PerformanceObserver.supportedEntryTypes.includes('longtask'))) {
       try {
-        obs = new PerformanceObserver((list) => {
-          for (const ent of list.getEntries()) {
-            longTasks.push(Number(ent.duration) || 0);
-          }
-        });
+        obs = new PerformanceObserver((list) => collectTasks(list.getEntries()));
         obs.observe({ type: 'longtask', buffered: false });
         ltSupported = true;
       } catch {
@@ -92,28 +92,33 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
     }
 
     let rafId = 0;
-    let startTs = 0;
+    let startTs = null;
     let lastTs = 0;
     let actualMs = 0;
+    let timedOut = false;
+    let wasHidden = Boolean(doc?.hidden);
+    const trackVisibility = () => { if (doc?.hidden) wasHidden = true; };
 
     try {
+      doc?.addEventListener?.('visibilitychange', trackVisibility);
       await new Promise((resolve) => {
         const startWall = nowFn();
         const hardTimer = setTimeout(() => {
           if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
           rafId = 0;
-          actualMs = Math.max(1, nowFn() - (startTs || startWall));
+          timedOut = true;
+          actualMs = Math.max(1, nowFn() - (startTs ?? startWall));
           resolve();
         }, durMs + 250);
 
         const step = (ts) => {
           const t = typeof ts === 'number' ? ts : nowFn();
-          if (!startTs) {
+          if (startTs === null) {
             startTs = t;
             lastTs = t;
           } else {
             const dt = t - lastTs;
-            if (dt > 0 && dt < 2000) frameDeltas.push(dt);
+            if (dt > 0) frameDeltas.push(dt);
             lastTs = t;
           }
           if (t - startTs >= durMs) {
@@ -135,8 +140,11 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
         }
       });
     } finally {
+      doc?.removeEventListener?.('visibilitychange', trackVisibility);
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
       if (obs) {
+        // The last task can still be queued when the final animation frame resolves.
+        try { collectTasks(obs.takeRecords()); } catch {}
         try { obs.disconnect(); } catch {}
       }
     }
@@ -190,8 +198,10 @@ export function buildPerfSampleExpression(durationMs = DEFAULT_DURATION_MS) {
     return {
       sampledAt: new Date().toISOString(),
       hidden: Boolean(doc && doc.hidden),
+      wasHidden,
       fps: {
         frames,
+        timedOut,
         durationMs: +actualMs.toFixed(1),
         avgFps,
         p50FrameMs: +pct(0.5).toFixed(2),
@@ -243,6 +253,15 @@ function fetchLoopbackJson(port, urlPath, timeoutMs = 2500) {
 export function evaluateHealthWarnings(sample) {
   const warnings = [];
   if (!sample) return ['missing-sample'];
+  if (sample.wasHidden || sample.hidden) warnings.push('采样期间窗口曾隐藏，无法评估前台帧率');
+  if (sample.fps?.timedOut) warnings.push('帧采样超时，未覆盖完整采样窗口');
+  if (!sample.fps?.frames) warnings.push('未采集到有效帧间隔');
+  // A single stall as long as the liveness timeout can disappear from the p95.
+  if (sample.fps?.maxFrameMs >= LIVENESS_PROBE_TIMEOUT_MS) {
+    warnings.push(`采样期间出现长时间停顿 (${sample.fps.maxFrameMs} ms)`);
+  } else if (sample.longTasks?.maxDurationMs >= LIVENESS_PROBE_TIMEOUT_MS) {
+    warnings.push(`单次长任务达到探活超时时长 (${sample.longTasks.maxDurationMs} ms)`);
+  }
   if (sample.fps?.p95FrameMs > 28) warnings.push(`p95 帧间隔偏高 (${sample.fps.p95FrameMs} ms)`);
   if (sample.longTasks?.count > 5) warnings.push(`采样窗内 LongTask 过多 (${sample.longTasks.count} 次, TBT=${sample.longTasks.totalBlockingMs} ms)`);
   if (sample.dom?.canvasCount > 16) warnings.push(`页面 Canvas 数量偏多 (${sample.dom.canvasCount})`);

@@ -76,6 +76,7 @@
   "telemetryMetrics": "",
   "telemetrySpeedCard": false,
   "telemetryCardOrder": "",
+  "telemetryVialMode": "vial",
   "storageGuard": "on",
   "hostPerf": "on",
   "composerDrafts": "off",

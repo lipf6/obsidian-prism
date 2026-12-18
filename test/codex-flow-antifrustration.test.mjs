@@ -919,3 +919,102 @@ test('Issue #419: AGY 2.40.0 dual .agy-scroll-bottom mounts dot strictly on bott
   }
   assert.equal(getWinListenerCount(), 0, 'destroy() must remove click capture listener without leaking');
 });
+
+test('S3 #267 overlay scrollbar: held drag on host overlay-scrollbar outside the viewport scrolls down while locked (even > 1500ms), stream guard returns on release, listeners removed', () => {
+  const { win, doc, getWinListenerCount } = createMiniDom('/conversations/conv-bar');
+  let now = 1000;
+  const conv = doc.createElement('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  conv.setAttribute('data-cascade-id', 'conv-bar');
+  const vp = doc.createElement('div');
+  vp.setAttribute('data-testid', 'autoscroll-viewport');
+  vp.scrollHeight = 4000;
+  vp.clientHeight = 600;
+  vp.scrollTop = 3400;
+  vp.getBoundingClientRect = () => ({ left: 0, right: 900, top: 0, bottom: 800 });
+  const msg = doc.createElement('p');
+  vp.appendChild(msg);
+  conv.appendChild(vp);
+  // Host mounts the overlay scrollbar OUTSIDE the viewport; its track runs below the viewport over the composer,
+  // so a small thumb in a long conversation can sit entirely below the viewport bottom
+  const bar = doc.createElement('div');
+  bar.setAttribute('data-testid', 'overlay-scrollbar');
+  bar.getBoundingClientRect = () => ({ left: 892, right: 900, top: 2, bottom: 900 });
+  const thumb = doc.createElement('div');
+  thumb.className = 'fixed';
+  thumb.setAttribute('data-testid', 'overlay-scrollbar-thumb');
+  thumb.getBoundingClientRect = () => ({ left: 892, right: 900, top: 850, bottom: 880 });
+  bar.appendChild(thumb);
+  // A side-panel overlay scrollbar far right of the main viewport must not unlock the main pane
+  const sideBar = doc.createElement('div');
+  sideBar.setAttribute('data-testid', 'overlay-scrollbar');
+  sideBar.getBoundingClientRect = () => ({ left: 1500, right: 1508, top: 0, bottom: 800 });
+  // A composer overlay scrollbar entirely below the viewport must not count either
+  const composerBar = doc.createElement('div');
+  composerBar.setAttribute('data-testid', 'overlay-scrollbar');
+  composerBar.getBoundingClientRect = () => ({ left: 892, right: 900, top: 820, bottom: 900 });
+  doc.body.appendChild(composerBar);
+  doc.body.appendChild(conv);
+  doc.body.appendChild(bar);
+  doc.body.appendChild(sideBar);
+
+  const ctl = antiMod.createAntiFrustrationController({ win, doc, getLang: () => 'zh-CN', now: () => now });
+  const scrollTo = (top) => { vp.scrollTop = top; vp.dispatchEvent({ type: 'scroll' }); return vp.scrollTop; };
+  try {
+    vp.dispatchEvent({ type: 'wheel', deltaY: -120 });
+    scrollTo(1000);
+    assert.equal(ctl.getDebugState().locked, true);
+    now = 3000;
+    assert.equal(scrollTo(1500), 1000, 'non-user scroll down while locked must still snap back');
+
+    // 1) Press the overlay thumb (outside viewport) -> dragging down follows the thumb, no snap-back
+    now = 4000;
+    win.dispatchEvent({ type: 'pointerdown', button: 0, target: thumb });
+    assert.equal(ctl.getDebugState().ptrHeld, true, 'thumb below the viewport bottom must resolve to the track rect');
+    assert.equal(scrollTo(1400), 1400, 'overlay scrollbar drag down must not snap back');
+    win.dispatchEvent({ type: 'pointerup', isPrimary: false, target: thumb });
+    assert.equal(ctl.getDebugState().ptrHeld, true, 'secondary touch cannot end primary hold');
+    // 2) Long hold > 1500ms with no new pointer events stays user-driven
+    now = 7000;
+    assert.equal(scrollTo(2000), 2000, 'held drag beyond 1500ms must still be allowed');
+    assert.equal(scrollTo(1800), 1800, 'dragging back up stays allowed');
+    assert.equal(ctl.getDebugState().locked, true);
+
+    // 3) Release: the trailing frame (< 400ms) still counts, later non-user scroll snaps back again
+    now = 7200;
+    win.dispatchEvent({ type: 'pointerup', button: 0, target: thumb });
+    assert.equal(ctl.getDebugState().ptrHeld, false);
+    now = 7300;
+    assert.equal(scrollTo(1900), 1900, 'trailing scroll frame right after release is still user-driven');
+    now = 9000;
+    assert.equal(scrollTo(2600), 1900, 'after pointerup a non-user scroll down must snap back (stream guard preserved)');
+    assert.equal(ctl.getDebugState().hasNewOutput, true);
+
+    // 4) Non-primary button, far side-panel scrollbar and unrelated targets are ignored
+    win.dispatchEvent({ type: 'pointerdown', button: 2, target: thumb });
+    assert.equal(ctl.getDebugState().ptrHeld, false);
+    win.dispatchEvent({ type: 'pointerdown', button: 0, target: sideBar });
+    assert.equal(ctl.getDebugState().ptrHeld, false, 'side-panel overlay scrollbar must not unlock the main pane');
+    win.dispatchEvent({ type: 'pointerdown', button: 0, target: composerBar });
+    assert.equal(ctl.getDebugState().ptrHeld, false, 'overlay scrollbar below the viewport must not unlock the main pane');
+    win.dispatchEvent({ type: 'pointerdown', button: 0, target: doc.body });
+    assert.equal(ctl.getDebugState().ptrHeld, false);
+
+    // 5) In-viewport hold is held until pointercancel; window blur also ends a hold
+    win.dispatchEvent({ type: 'pointerdown', button: 0, target: msg });
+    assert.equal(ctl.getDebugState().ptrHeld, true);
+    win.dispatchEvent({ type: 'pointercancel', target: msg });
+    assert.equal(ctl.getDebugState().ptrHeld, false);
+    win.dispatchEvent({ type: 'pointerdown', button: 0, target: thumb });
+    win.dispatchEvent({ type: 'blur', target: win });
+    assert.equal(ctl.getDebugState().ptrHeld, false);
+    win.dispatchEvent({ type: 'pointerdown', button: 0, target: thumb });
+    ctl.sync({ vp, cid: 'other-chat', top: 1000, sh: 4000, dist: 2400 });
+    assert.equal(ctl.getDebugState().ptrHeld, false, 'hold must not follow a conversation switch');
+  } finally {
+    ctl.destroy();
+  }
+  assert.equal(getWinListenerCount(), 0, 'destroy() must remove click + pointer capture and blur listeners');
+  win.dispatchEvent({ type: 'pointerdown', button: 0, target: thumb });
+  assert.equal(ctl.getDebugState().ptrHeld, false);
+});

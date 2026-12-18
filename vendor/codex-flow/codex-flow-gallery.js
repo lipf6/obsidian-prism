@@ -5,19 +5,13 @@
 const G=root||(typeof globalThis!=='undefined'?globalThis:typeof window!=='undefined'?window:null);
 if(!G)return;
 
-const PORTAL_ID='ag-prism-overlay-portal',MAX_VISIBLE_THUMBS=6,AUTO_EXPAND_RECENT_TURNS=2,THUMB_MAX_DIM=640,MAX_THUMB_PIXELS=340000,RPC_TIMEOUT_MS=5500,MAX_CACHE=128;
+const PORTAL_ID='ag-prism-overlay-portal',MAX_VISIBLE_THUMBS=6,AUTO_EXPAND_RECENT_TURNS=2,THUMB_MAX_DIM=640,MAX_THUMB_PIXELS=340000,RPC_TIMEOUT_MS=5500,MAX_CACHE=128,MAX_REGISTERED=1024;
 const EXT='(?:png|jpe?g|webp|gif|bmp|avif|svg)',IMAGE_EXT_RE=new RegExp(`\\.${EXT}(?:$|[?#])`,'i'),SL='A-Za-z0-9_\\u0080-\\uFFFF@+',SEG=`[${SL}-][${SL}().-]*`;
 const qBr=(q)=>`(?<=${q})(?!https?:|data:|blob:)(?:[A-Za-z]:[\\\\/]|(?:\\.{1,2}|~)?\\/|[^\\s${q}<>|?*:\\r\\n\\\\/]+[\\\\/])[^${q}<>|?*:\\r\\n]+\\.${EXT}(?=${q})`;
 const BARE_IMG_RE=new RegExp(`(?:${qBr('"')}|${qBr("'")}|${qBr('`')}|(?<![A-Za-z0-9_])[A-Za-z]:[\\\\/][^\\s<>"'|?*:\\r\\n]+\\.${EXT}|(?<![${SL}):\\/.-])(?:\\.{1,2}\\/|~\\/|\\/(?![\\/\\s])|${SEG}\\/)(?:${SEG}\\/)*${SEG}\\.${EXT})(?=$|[\\s.,;:!?)\\]>"'\`])`,'gi');
-const SVG_EXT_RE=/\.svg(?:$|[?#])/i,SVG_NS='http://www.w3.org/2000/svg',STATIC_ART_RE=/^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?\/static\/artifacts\//i;
+const SVG_EXT_RE=/\.svg(?:$|[?#])/i,STATIC_ART_RE=/^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?\/static\/artifacts\//i;
 const NO_TR='translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s)=>s.split(':'));
-const ICONS={
-img:['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z','M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z','M21 15l-5-5L5 21'],
-chev:['M6 9l6 6 6-6'],close:['M18 6L6 18','M6 6l12 12'],ext:['M15 3h6v6','M10 14L21 3','M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
-prev:['M15 18l-6-6 6-6'],next:['M9 18l6-6-6-6'],plus:['M12 5v14','M5 12h14'],minus:['M5 12h14'],
-quote:['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],copy:['M9 9h11v11H9z','M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
-folder:['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'],check:['M20 6L9 17l-5-5'],
-};
+const makeIcon = G.__agPrismCodexFlowIcon || (typeof require === 'function' && require('./codex-flow-styles.js').makeIcon);
 
 const St=String,isA=Array.isArray,isFn=(v)=>typeof v==='function',isStr=(v)=>typeof v==='string',isObj=(v)=>Boolean(v&&typeof v==='object');
 const safe=(f)=>{try{return f();}catch{}},stopEv=(e)=>{e?.preventDefault?.();e?.stopPropagation?.();},live=(e)=>e?.isConnected!==false;
@@ -61,13 +55,6 @@ const inl=meta.inlineData||gm?.inlineData;
 if(isObj(inl)&&isStr(inl.data)&&inl.data.length>16)out.push({kind:'inline',mimeType:St(inl.mimeType||'image/png'),data:inl.data,name:St(inl.name||'generated.png')});
 return out;
 }
-function mkSvg(doc,paths,sz=14){
-if(!isFn(doc?.createElementNS))return doc.createElement('span');
-const svg=doc.createElementNS(SVG_NS,'svg');
-for(const[k,v]of[['width',sz],['height',sz],['viewBox','0 0 24 24'],['fill','none'],['stroke','currentColor'],['stroke-width',1.65],['stroke-linecap','round'],['stroke-linejoin','round'],['aria-hidden',true]])sa(svg,k,St(v));
-for(const d of paths){const p=doc.createElementNS(SVG_NS,'path');sa(p,'d',d);svg.appendChild(p);}
-return svg;
-}
 function base64ToBlob(b64,mimeType,win){
 try{
 const atobFn=win?.atob||(typeof atob==='function'?atob:null),BlobCtor=win?.Blob||(typeof Blob==='function'?Blob:null);
@@ -85,7 +72,7 @@ const i18n=opts.i18n||G.__agPrismCodexFlowI18n||(typeof module==='object'&&typeo
 const getLang=isFn(opts.getLang)?opts.getLang:()=>(i18n?i18n.resolveLang(doc,win,opts.config):'en');
 const tr=(k,v)=>(i18n?i18n.t(getLang(),k,v):k);
 
-let dead=false,reqSeq=1,lastCid='',lbClean=null,prevTurns=[];
+let dead=false,conversationEpoch=0,reqSeq=1,lastCid='',lbClean=null,prevTurns=[];
 const pRpc=new Map(),mCache=new Map(),regIds=new Set(),tBlobs=new Set(),eBlobs=new Set(),mById=new Map(),nMap=new WeakMap(),inHyd=new Map(),fKeys=new Set();
 const getCreateBmp=()=>win?.createImageBitmap||(typeof createImageBitmap==='function'?createImageBitmap:null);
 const cvToBlob=(cv,mime,q)=>new Promise((r)=>{try{cv.toBlob((b)=>r(b||null),mime,q);}catch{r(null);}});
@@ -100,14 +87,14 @@ return el;
 const mkBtn=(cls,label,icon,sz,onClick)=>{
 const b=mk('button',cls);b.type='button';
 if(label){sa(b,'title',label);sa(b,'aria-label',label);}
-if(icon)b.appendChild(mkSvg(doc,ICONS[icon],sz||13));
+if(icon)b.appendChild(makeIcon(doc,icon,sz||13));
 if(onClick){on(b,'pointerdown',stopEv);on(b,'mousedown',stopEv);on(b,'click',(ev)=>{stopEv(ev);onClick(ev);});}
 return b;
 };
 const bindNode=(el,item)=>{
 if(!el||!item)return;
 nMap.set(el,item);
-if(item.mediaId){sa(el,'data-ag-cf-media-id',item.mediaId);mById.set(item.mediaId,item);}
+if(item.mediaId){sa(el,'data-ag-cf-media-id',item.mediaId);rememberMedia(item.mediaId,item);}
 if(item.kind==='direct'&&item.directUrl&&!/^file:/i.test(item.directUrl))sa(el,'data-ag-cf-full',item.directUrl);
 };
 
@@ -143,16 +130,21 @@ try{win.__agPrismCodexMediaRpc(JSON.stringify({reqId,...payload}));}
 catch{const h=pRpc.get(reqId);if(h){pRpc.delete(reqId);clearTimeout(h.timer);}resolve({ok:false,error:'rpc_error'});}
 });
 }
-function revokeRegisteredMedia(){
-if(!regIds.size)return;
-const ids=[...regIds];
-regIds.clear();mCache.clear();mById.clear();
+function rememberMedia(id,item){
+mById.delete(id);
+mById.set(id,item);
+if(mById.size>MAX_CACHE)mById.delete(mById.keys().next().value);
+}
+function revokeRegisteredMedia(ids=[...regIds]){
+if(!ids.length)return;
+for(const id of ids)regIds.delete(id);
 if(isFn(win?.__agPrismCodexMediaRpc))safe(()=>win.__agPrismCodexMediaRpc(JSON.stringify({reqId:reqSeq++,action:'revoke',mediaIds:ids})));
 }
+function resetConversation(){conversationEpoch++;prevTurns=[];closeLightbox();revokeAllBlobs();mCache.clear();mById.clear();inHyd.clear();fKeys.clear();revokeRegisteredMedia();}
 function chkConv(){
 let cid=St(safe(()=>win?.__agPrismHostLsBridge?.readCascadeId?.())||'');
 if(!cid)cid=St(safe(()=>ga(qs(doc,'[data-cascade-id]'),'data-cascade-id'))||'');
-if(cid&&lastCid&&cid!==lastCid){prevTurns=[];closeLightbox();revokeAllBlobs();mCache.clear();mById.clear();inHyd.clear();fKeys.clear();revokeRegisteredMedia();}
+if(cid&&lastCid&&cid!==lastCid){resetConversation();}
 if(cid)lastCid=cid;
 return cid;
 }
@@ -228,35 +220,57 @@ try{const r=await f(url,{credentials:'omit'});return r?.ok?await r.blob():null;}
 }
 const itemCacheKey=(it,cid)=>(it.kind==='inline'||it.kind==='direct')?(it.canonKey||(it.kind==='inline'?'inl:'+St(it.data||'').slice(0,32)+':'+St(it.data||'').length:'src:'+St(it.directUrl||'').slice(0,96)+':'+St(it.directUrl||'').length)):((it.cascadeId||cid||'')+'|'+it.path);
 
+// An A → B → A switch also invalidates pending work from the first A.
+const staleGuard=(epoch=conversationEpoch)=>()=>dead||epoch!==conversationEpoch;
+function clearRevokedBlobUrls(item) {
+  for (const key of ['fullBlobUrl', 'fullUrl', 'thumbUrl']) {
+    const url = item[key];
+    // Direct URLs belong to the host, even if they also use the blob scheme.
+    if (!isStr(url) || !url.startsWith('blob:') || url === item.directUrl || tBlobs.has(url)) continue;
+    item[key] = '';
+    item.hydrated = item.failed = item._fullRetried = item._rpcRetried = false;
+  }
+}
 async function registerSinglePath(item,cid){
+const stale=staleGuard();
 const effCid=item.cascadeId||cid||lastCid||'',rpcReq={action:'register',paths:[item.path],cascadeId:effCid},wsRoot=item.workspaceRoot||resolveFallbackWsRoot(item.sourceEl);
 if(wsRoot)rpcReq.workspaceRoot=wsRoot;
-let resp=await callMediaRpc(rpcReq),rec=isA(resp?.items)?resp.items[0]:null;
-if(!dead&&(!resp||!resp.ok||resp.error==='timeout'||resp.error==='rpc_error'||rec?.code==='media_server_unavailable')&&!item._rpcRetried){
-item._rpcRetried=true;resp=await callMediaRpc(rpcReq);rec=isA(resp?.items)?resp.items[0]:null;
+const first=r=>isA(r?.items)?r.items[0]:null;
+let resp=await callMediaRpc(rpcReq),rec=first(resp);
+if(!stale()&&(!resp?.ok||resp.error==='timeout'||resp.error==='rpc_error'||rec?.code==='media_server_unavailable')&&!item._rpcRetried){
+item._rpcRetried=true;resp=await callMediaRpc(rpcReq);rec=first(resp);
 }
-return{resp,rec,effCid};
+if(rec?.mediaId){
+if(stale())revokeRegisteredMedia([rec.mediaId]);
+else{
+if(regIds.size>=MAX_REGISTERED)revokeRegisteredMedia([...regIds].filter(id=>!mById.has(id)).slice(0,MAX_CACHE));
+regIds.add(rec.mediaId);
+}
+}
+return{resp,rec};
 }
 
 function ensureFullBlobUrl(item){
 if(dead||!item)return Promise.resolve('');
+clearRevokedBlobUrls(item);
 if(item.fullBlobUrl)return Promise.resolve(item.fullBlobUrl);
 if(item._fullPromise)return item._fullPromise;
 const url=item.httpUrl;
 if((!url||!/^http:\/\/127\.0\.0\.1/i.test(url))&&!(item.kind==='path'&&item.path&&!item._fullRetried))return Promise.resolve(item.fullUrl||item.thumbUrl||'');
 const cid=item._cid||item.cascadeId||lastCid,ck=item._cacheKey||itemCacheKey(item,cid);
+const stale=staleGuard();
 const run=(async()=>{
 let blob=url?await fetchBlob(url):null;
-if(dead)return '';
+if(stale())return '';
 if(!blob&&item.kind==='path'&&item.path&&!item._fullRetried){
 item._fullRetried=true;mCache.delete(ck);
 const{resp,rec}=await registerSinglePath(item,cid);
-if(dead)return '';
+if(stale())return '';
 if(resp?.ok&&rec&&rec.ok!==false&&rec.mediaId&&rec.url){
-regIds.add(rec.mediaId);item.mediaId=rec.mediaId;item.httpUrl=rec.url;mById.set(rec.mediaId,item);
+item.mediaId=rec.mediaId;item.httpUrl=rec.url;rememberMedia(rec.mediaId,item);
 cachePut(ck,{mediaId:rec.mediaId,url:rec.url,mimeType:rec.mimeType||item.mimeType,isSvg:Boolean(rec.isSvg||item.isSvg),thumbUrl:item.thumbUrl||''});
 blob=await fetchBlob(rec.url);
-if(dead)return '';
+if(stale())return '';
 }
 }
 if(!blob)return '';
@@ -296,22 +310,20 @@ return dead?'':(mkBlobUrl(outBlob||blob)||srcUrl);
 
 const applyHit=(it,h)=>{
 Object.assign(it,{mediaId:h.mediaId,httpUrl:h.url||'',fullUrl:h.fullUrl||'',fullBlobUrl:h.fullBlobUrl||'',thumbUrl:h.thumbUrl||h.url||'',isSvg:h.isSvg,hydrated:true,failed:false});
-if(h.mediaId)mById.set(h.mediaId,it);
+if(h.mediaId)rememberMedia(h.mediaId,it);
 return it;
 };
 function collectActiveBlobs(){
 const active=new Set();
-if(!doc?.querySelectorAll)return active;
 const els=qsa(doc,'img,[data-ag-cf-blob],[data-ag-cf-mini-blob]');
-for(let i=0;i<els.length;i++){
-const el=els[i];if(!live(el))continue;
-for(const u of[ga(el,'src'),el.src,ga(el,'data-ag-cf-blob'),ga(el,'data-ag-cf-mini-blob')])if(isStr(u)&&u.startsWith('blob:'))active.add(u);
+for(const el of els){
+if(!live(el))continue;
+for(const u of[ga(el,'src'),el.src,ga(el,'data-ag-cf-blob'),ga(el,'data-ag-cf-mini-blob')])if(tBlobs.has(u))active.add(u);
 }
 return active;
 }
 function pruneBlobs(extra){
-const cand=new Set(eBlobs);
-if(extra)for(const u of extra)cand.add(u);
+const cand=new Set([...eBlobs,...(extra||[])]);
 if(!cand.size)return;
 const active=collectActiveBlobs(),U=getUrlApi();
 for(const u of cand){
@@ -324,16 +336,14 @@ tBlobs.delete(u);eBlobs.delete(u);
 const rvBlob=(u)=>{if(u)pruneBlobs([u]);};
 function touchCache(k){const h=mCache.get(k);if(!h)return null;mCache.delete(k);mCache.set(k,h);return h;}
 function cachePut(k,v){
-if(mCache.has(k))mCache.delete(k);
+mCache.delete(k);
 const ev=[];
 while(mCache.size>=MAX_CACHE){
 const fk=mCache.keys().next().value;
 if(fk===undefined)break;
 const old=mCache.get(fk);mCache.delete(fk);
 if(old?.mediaId)mById.delete(old.mediaId);
-if(old?.thumbUrl?.startsWith('blob:'))ev.push(old.thumbUrl);
-if(old?.fullUrl?.startsWith('blob:')&&old.fullUrl!==old.thumbUrl)ev.push(old.fullUrl);
-if(old?.fullBlobUrl?.startsWith('blob:')&&old.fullBlobUrl!==old.fullUrl&&old.fullBlobUrl!==old.thumbUrl)ev.push(old.fullBlobUrl);
+for(const url of [old.thumbUrl,old.fullUrl,old.fullBlobUrl])if(tBlobs.has(url))ev.push(url);
 }
 if(ev.length)pruneBlobs(ev);
 mCache.set(k,v);
@@ -351,17 +361,19 @@ return item;
 }
 
 function hydrateItem(item,cascadeId){
-if(dead||!item||item.hydrated)return Promise.resolve(item);
+if(dead||!item)return Promise.resolve(item);
+clearRevokedBlobUrls(item);
+if(item.hydrated)return Promise.resolve(item);
 if(item._hydPromise)return item._hydPromise;
 const cid=cascadeId||'',ck=itemCacheKey(item,cid);
 item._cid=cid;item._cacheKey=ck;
 if(fKeys.has(ck)){item.failed=true;item.hydrated=true;return Promise.resolve(item);}
 const hit=touchCache(ck);
 if(hit)return Promise.resolve(hit.failed?(item.failed=true,item.hydrated=true,item):applyHit(item,hit));
-const ex=inHyd.get(ck);
+const isStale=staleGuard(),ex=inHyd.get(ck);
 if(ex){
 const p=ex.then((res)=>{
-if(dead)return item;
+if(isStale())return item;
 if(fKeys.has(ck)||res?.failed){item.failed=true;item.hydrated=true;return item;}
 const h2=touchCache(ck);
 return h2?applyHit(item,h2):item;
@@ -369,7 +381,6 @@ return h2?applyHit(item,h2):item;
 item._hydPromise=p;
 return p.finally(()=>{if(item._hydPromise===p)item._hydPromise=null;});
 }
-const cid0=lastCid,isStale=()=>dead||(cid0&&lastCid!==cid0);
 const run=(async()=>{
 if(item.kind==='inline'||item.kind==='direct'){
 let fullUrl='',thumbUrl='';
@@ -392,7 +403,7 @@ if(!resp?.ok||!rec||rec.ok===false||!rec.mediaId||!rec.url){item.failed=true;ite
 const isSvg=Boolean(rec.isSvg||item.isSvg),thumbUrl=await mkThumb(rec.url,isSvg,null);
 if(isStale()){rvBlob(thumbUrl);return item;}
 const recObj={mediaId:rec.mediaId,url:rec.url,mimeType:rec.mimeType,isSvg,thumbUrl};
-cachePut(ck,recObj);regIds.add(rec.mediaId);
+cachePut(ck,recObj);
 return applyHit(item,recObj);
 })();
 inHyd.set(ck,run);item._hydPromise=run;
@@ -403,16 +414,17 @@ function rehydrateItem(item,cascadeId){
 if(dead||!item)return Promise.resolve(item);
 if(item._rehydPromise)return item._rehydPromise;
 const cid=cascadeId||item._cid||'',ck=item._cacheKey||itemCacheKey(item,cid);
+const stale=staleGuard();
 const run=(async()=>{
 if(item.kind==='direct'&&item.directUrl&&!/^data:/i.test(item.directUrl)){
 const blob=await fetchBlob(item.directUrl);
-if(dead)return item;
+if(stale())return item;
 if(!blob)return markFailed(item,cid);
 }
 fKeys.delete(ck);mCache.delete(ck);
 Object.assign(item,{hydrated:false,failed:false,fullBlobUrl:'',fullUrl:'',thumbUrl:'',httpUrl:'',_fullRetried:false,_rpcRetried:false,_fullPromise:null});
 const res=await hydrateItem(item,cid);
-if(res?.failed&&ck)fKeys.add(ck);
+if(!stale()&&res?.failed&&ck)fKeys.add(ck);
 return res;
 })();
 item._rehydPromise=run;
@@ -546,7 +558,7 @@ const rootEl=state.rootEl;clearKids(rootEl);
 const toggleBtn=mkBtn('ag-cf-gal-toggle','','img',13,()=>{state.expanded=!state.expanded;state.userTouched=true;renderTurnGallery(turnEl,state,cascadeId);});
 const lblKey=state.processOnly?'processImages':'galleryCount',countLbl=mk('span','',tr(lblKey,{n:items.filter((it)=>!it.failed).length}));
 sa(toggleBtn,'aria-expanded',state.expanded?'true':'false');toggleBtn.appendChild(countLbl);
-const chev=mkSvg(doc,ICONS.chev,13);sa(chev,'class','ag-cf-gal-chev');toggleBtn.appendChild(chev);rootEl.appendChild(toggleBtn);
+const chev=makeIcon(doc,'chev',13);sa(chev,'class','ag-cf-gal-chev');toggleBtn.appendChild(chev);rootEl.appendChild(toggleBtn);
 const body=mk('div','ag-cf-gal-body');
 if(!state.expanded){body.hidden=true;sa(body,'hidden','');rootEl.appendChild(body);pruneBlobs();return;}
 
@@ -581,6 +593,7 @@ dropThumb(btn,item);
 });
 btn.appendChild(im);btn.appendChild(mk('span','ag-cf-thumb-name',nm));syncRootVis();
 };
+clearRevokedBlobUrls(item);
 if(item.hydrated)mount();else hydrateItem(item,cascadeId).then(()=>{if(!dead&&live(btn))mount();});
 on(btn,'click',(ev)=>{stopEv(ev);Promise.all(items.map((it)=>hydrateItem(it,cascadeId))).then(()=>{if(dead)return;const v=items.filter((it)=>!it.failed&&(it.fullUrl||it.thumbUrl));openLightbox(v,Math.max(0,v.indexOf(item)));});});
 grid.appendChild(btn);
@@ -632,9 +645,10 @@ if(eBlobs.size)pruneBlobs();
 }
 function destroy(){
 if(dead)return;
-dead=true;prevTurns=[];closeLightbox();
+dead=true;resetConversation();
+if(activeLightboxOpener===openTracked)activeLightboxOpener=null;
 for(const e of pRpc.values()){if(e?.timer)clearTimeout(e.timer);safe(()=>e?.resolve?.(null));}
-pRpc.clear();revokeAllBlobs();mCache.clear();mById.clear();inHyd.clear();fKeys.clear();revokeRegisteredMedia();
+pRpc.clear();
 if(win?.__agPrismCodexMediaResolve===onRpcResolve)safe(()=>{delete win.__agPrismCodexMediaResolve;});
 safe(()=>qsa(doc,'.ag-cf-gallery')?.forEach?.((n)=>n.remove()));
 }
@@ -642,8 +656,8 @@ const apiObj={
 syncTurns,collectTurnImages,hydrateItem,rehydrateItem,markFailed,ensureFullBlobUrl,bindNode,openLightbox,closeLightbox,ensurePortal,resolveFallbackWsRoot,destroy,
 getStats:()=>({trackedBlobs:tBlobs.size,cachedMedia:mCache.size,registeredMedia:regIds.size,mediaById:mById.size,lightboxOpen:Boolean(lbClean)}),
 };
-activeLightboxOpener=(spec={})=>{
-const s=isStr(spec)?{src:spec}:(spec||{}),node=s.node||null,mid=St(s.mediaId||ga(node,'data-ag-cf-media-id')||'').trim();
+const openTracked=s=>{
+const node=s.node||null,mid=St(s.mediaId||ga(node,'data-ag-cf-media-id')||'').trim();
 const tracked=(node&&nMap.get(node))||(mid&&mById.get(mid))||null;
 if(tracked&&!dead){ensureFlowCss(doc,win);openLightbox([tracked],0);return true;}
 const src=St(s.fullSrc||ga(node,'data-ag-cf-full')||s.src||node?.currentSrc||node?.src||ga(node,'src')||'').trim();
@@ -651,6 +665,7 @@ if(!src||dead)return false;
 ensureFlowCss(doc,win);openLightbox([{fullUrl:src,thumbUrl:src,displayName:St(s.alt||node?.alt||safeBasename(src)),sourceEl:node}],0);
 return true;
 };
+activeLightboxOpener=openTracked;
 return apiObj;
 }
 

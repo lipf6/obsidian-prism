@@ -14,14 +14,18 @@ import {
   probeWindowsStorageBusyAsync,
   sampleStorageSettleSnapshot,
   probeStorageBaselineDriftSync,
+  checkDesktopHostAbsentAfterFailure,
 } from '../sidecars/daemon/archive-storage-probe.mjs';
 import {
+  WIN_ANTIGRAVITY_EXE_RE,
   decodeWindowsConsoleOutput,
   evaluateWindowsHostExitGateAsync,
   evaluateWindowsHostExitGateSync,
   evaluateWindowsFastLoopGuardSync,
   createLoopRunningChecker,
+  isPidAliveSync,
   probeWindowsLockfileReleasedSync,
+  resolveWindowsAntigravityLockfilePath,
   parseCsvFields,
   isWindowlessTasklistTitle,
 } from '../sidecars/daemon/archive-process-gate.mjs';
@@ -3098,4 +3102,154 @@ test('Windows exit gate avoids unfiltered tasklist /V, runs targeted /FI /V only
   });
   assert.equal(timeoutRes.running, true);
   assert.equal(timeoutRes.blockers[0].imageName, '<probe-error:ETIMEDOUT>');
+});
+
+test('Issue #453: Windows rescue relaunch avoids unfiltered /V, base tasklist timeout falls back to targeted /FI queries, and loop throttle timestamps post-probe', async () => {
+  const missingLock = path.join(os.tmpdir(), `nonexistent-lock-453-${process.pid}`);
+  const deadKill = () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; };
+  const timeoutErr = Object.assign(new Error('Command failed'), { code: null, killed: true, signal: 'SIGTERM' });
+  const zhGbkNoMatch = Buffer.from([
+    0xd0, 0xc5, 0xcf, 0xa2, 0x3a, 0x20, 0xc3, 0xbb, 0xd3, 0xd0, 0xd4, 0xcb,
+    0xd0, 0xd0, 0xb5, 0xc4, 0xc8, 0xce, 0xce, 0xf1, 0xc6, 0xa5, 0xc5, 0xe4,
+    0xd6, 0xb8, 0xb6, 0xa8, 0xb1, 0xea, 0xd7, 0xbc, 0xa1, 0xa3, 0x0d, 0x0a,
+  ]);
+  const absentDeps = {
+    isPidAliveSync,
+    winAntigravityExeRe: WIN_ANTIGRAVITY_EXE_RE,
+    isWindowlessTasklistTitle,
+    probeWindowsLockfileReleasedSync,
+    resolveWindowsAntigravityLockfilePath,
+    decodeWindowsConsoleOutput,
+    parseCsvFields,
+  };
+
+  // 1) checkDesktopHostAbsentAfterFailure never runs unfiltered tasklist /V; returns true when no Antigravity.exe, false when windowed
+  const rescueCalls = [];
+  const absentClean = await checkDesktopHostAbsentAfterFailure({
+    targetPlatform: 'win32',
+    hostPid: 999999,
+    lastInspect: {},
+    hooks: {
+      execAsync: async (_bin, args) => {
+        rescueCalls.push([...args]);
+        assert.equal(args.includes('/V') && !args.includes('/FI'), false, 'Rescue check must NEVER run unfiltered /V');
+        return Buffer.from('"System","4","Services","0","240 K"\r\n', 'utf8');
+      },
+    },
+    killFn: deadKill,
+    lockfilePath: missingLock,
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+    deps: absentDeps,
+  });
+  assert.equal(absentClean, true);
+  assert.equal(rescueCalls.length, 1);
+
+  const absentWindowed = await checkDesktopHostAbsentAfterFailure({
+    targetPlatform: 'win32',
+    hostPid: 999999,
+    lastInspect: {},
+    hooks: {
+      execAsync: async (_bin, args) => {
+        assert.equal(args.includes('/V') && !args.includes('/FI'), false, 'Rescue check must NEVER run unfiltered /V');
+        if (!args.includes('/V')) {
+          return Buffer.from('"System","4","Services","0","240 K"\r\n"Antigravity.exe","53100","Console","1","110,000 K"\r\n', 'utf8');
+        }
+        assert.deepEqual(args, ['/FI', 'IMAGENAME eq Antigravity.exe', '/NH', '/FO', 'CSV', '/V']);
+        return Buffer.from('"Antigravity.exe","53100","Console","1","110,000 K","Running","HOST\\User","0:00:05","Antigravity"\r\n', 'utf8');
+      },
+    },
+    killFn: deadKill,
+    lockfilePath: missingLock,
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+    deps: absentDeps,
+  });
+  assert.equal(absentWindowed, false);
+
+  // 2) When unfiltered base tasklist times out, gate falls back to targeted /FI queries (pass on no-match, block on LS, fail-closed on garbage)
+  const gateOpts = {
+    hostPid: 999999,
+    cdpPort: 59999,
+    cdpAlreadyRefused: true,
+    lockfilePath: missingLock,
+    killFn: deadKill,
+    probeCdpPortFn: async () => ({ status: 'refused' }),
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+  };
+
+  const fallbackCalls = [];
+  const fallbackClear = await evaluateWindowsHostExitGateAsync({
+    ...gateOpts,
+    execAsync: async (_bin, args) => {
+      fallbackCalls.push([...args]);
+      if (!args.includes('/FI')) throw timeoutErr;
+      return zhGbkNoMatch;
+    },
+  });
+  assert.equal(fallbackClear.running, false, 'Targeted /FI fallback with localized no-match must pass');
+  assert.equal(fallbackCalls.length, 4, 'Expected 1 timed-out base call + 3 targeted /FI calls');
+
+  const fallbackLsBlock = evaluateWindowsHostExitGateSync({
+    ...gateOpts,
+    exec: (_bin, args) => {
+      if (!args.includes('/FI')) throw timeoutErr;
+      if (args[1] === 'IMAGENAME eq language_server*') {
+        return Buffer.from('"language_server.exe","61234","Console","1","90,000 K"\r\n', 'utf8');
+      }
+      return zhGbkNoMatch;
+    },
+  });
+  assert.equal(fallbackLsBlock.running, true);
+  assert.equal(fallbackLsBlock.blockers[0].imageName, 'language_server.exe');
+
+  const fallbackCorrupt = evaluateWindowsHostExitGateSync({
+    ...gateOpts,
+    exec: (_bin, args) => {
+      if (!args.includes('/FI')) throw timeoutErr;
+      return Buffer.from('corrupted-non-csv-output\r\n', 'utf8');
+    },
+  });
+  assert.equal(fallbackCorrupt.running, true, 'Malformed targeted fallback output must fail closed');
+
+  // 3) evaluateWindowsFastLoopGuardSync timestamps after tasklist returns so a slow (>500ms) probe still throttles rapid moves
+  let fastNow = 80_000;
+  let fastExecCalls = 0;
+  const fastState = { lastCheckedAt: 0 };
+  for (let i = 0; i < 20; i += 1) {
+    fastNow += 5;
+    const r = evaluateWindowsFastLoopGuardSync({
+      lockfilePath: missingLock,
+      probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+      lsCheckState: fastState,
+      lsCheckIntervalMs: 500,
+      nowFn: () => fastNow,
+      exec: () => {
+        fastExecCalls += 1;
+        fastNow += 1500; // tasklist itself takes 1500ms (> 500ms interval)
+        return zhGbkNoMatch;
+      },
+    });
+    assert.equal(r.running, false);
+  }
+  assert.equal(fastExecCalls, 1, 'evaluateWindowsFastLoopGuardSync must throttle after a slow tasklist probe');
+
+  // 4) evaluateWindowsFastLoopGuardSync reports ETIMEDOUT when tasklist is killed on timeout with err.code === null
+  const fastTimeout = evaluateWindowsFastLoopGuardSync({
+    lockfilePath: missingLock,
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+    exec: () => { throw timeoutErr; },
+  });
+  assert.equal(fastTimeout.running, true);
+  assert.equal(fastTimeout.blockers[0].imageName, '<probe-error:ETIMEDOUT>');
+});
+
+test('#453 a malformed or blocked probe cannot grant a cached clear interval', () => {
+  const state = { lastCheckedAt: 0 };
+  for (const output of ['', 'truncated', '"unexpected","0"', '"language_server.exe","42"']) {
+    const result = evaluateWindowsFastLoopGuardSync({
+      probeLockfileFn: () => ({ released: true }), lsCheckState: state,
+      lsCheckIntervalMs: 500, nowFn: () => 1234, exec: () => output,
+    });
+    assert.equal(result.running, true);
+    assert.equal(state.lastCheckedAt, 0);
+  }
 });

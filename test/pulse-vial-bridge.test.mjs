@@ -2934,3 +2934,55 @@ test('telemetry-popover-layout never renders stray "0" text nodes inside gear bu
     assert.equal(hasDirectZeroText(el), false, `${el.className} must not contain stray "0" text`);
   }
 });
+
+test('pulse-vial-bridge persists telemetryVialMode via __agPrismSetting and hydrates cross-port from root attribute', async (t) => {
+  const env = createPulseMockEnv();
+  const { win, doc } = env;
+  const host = env.getPulseHost();
+  const sr = host.shadowRoot;
+  const card = sr.getElementById('context-card');
+  card.hidden = false;
+
+  const settingCalls = [];
+  win.__agPrismSetting = (raw) => settingCalls.push(JSON.parse(raw));
+  doc.documentElement.setAttribute('data-ag-cs-telemetry-vial-mode', 'bar');
+
+  // Empty localStorage simulates a fresh random localhost port after Antigravity restart
+  assert.equal(env.storage.getItem('agCs.pulseVialMode.v1'), null);
+
+  const bridge = bridgeMod.mountPulseVialBridge({
+    win,
+    doc,
+    storage: env.storage,
+    autoPoll: false,
+    allowMultiple: true,
+  });
+  t.after(() => bridge.destroy());
+
+  const dbgInit = await bridge.sync();
+  assert.equal(dbgInit.mode, 'bar', 'must hydrate bar mode from root config attr even when localStorage is empty');
+  assert.equal(host.getAttribute('data-pv-mode'), 'bar');
+  assert.equal(card.getAttribute('data-ag-pulse-vial-mode'), 'bar');
+
+  // Toggle back to vial via button -> persists to both localStorage and __agPrismSetting
+  const toggleBtn = sr.querySelector('[data-ag-pulse-vial-toggle="1"]');
+  assert.ok(toggleBtn, 'vial toggle button must exist');
+  toggleBtn.dispatchEvent({ type: 'click' });
+  assert.equal(bridge.getDebugState().mode, 'vial');
+  assert.equal(env.storage.getItem('agCs.pulseVialMode.v1'), 'vial');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-telemetry-vial-mode'), 'vial');
+  assert.deepEqual(settingCalls[0], { key: 'telemetryVialMode', value: 'vial', clientEpoch: 1 });
+
+  // Toggle back to bar via setVialEnabled(false) -> persists bar
+  bridge.setVialEnabled(false);
+  assert.equal(bridge.getDebugState().mode, 'bar');
+  assert.equal(env.storage.getItem('agCs.pulseVialMode.v1'), 'bar');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-telemetry-vial-mode'), 'bar');
+  assert.deepEqual(settingCalls[1], { key: 'telemetryVialMode', value: 'bar', clientEpoch: 2 });
+
+  // External config update on root attribute live-syncs mode and localStorage
+  doc.documentElement.setAttribute('data-ag-cs-telemetry-vial-mode', 'vial');
+  await bridge.sync();
+  assert.equal(bridge.getDebugState().mode, 'vial');
+  assert.equal(env.storage.getItem('agCs.pulseVialMode.v1'), 'vial');
+});

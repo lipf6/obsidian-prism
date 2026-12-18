@@ -755,7 +755,8 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   const futureWeek = '2026-12-17T00:00:00.000Z';
   let fakeNow = Date.parse('2026-12-12T04:00:00.000Z');
   let queriesState = {};
-  let trajSummariesState = {};
+  let summaryReads = 0;
+  const trajSummariesState = new Proxy({}, { ownKeys() { summaryReads++; return []; } });
   let currentEmail = 'cold@example.test';
   let live5hFrac = 0.89;
   let nextCloudWeeklyFrac = 0.52;
@@ -834,6 +835,7 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   // 0) Opt-in passive mode (passiveQuotaOnly: true): strictly 0 retrieveUserQuotaSummary calls even on cold start
   const r0 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: true }), sandbox);
   assert.equal(r0.ok, true);
+  assert.equal(summaryReads, 0, 'passive quota must not scan conversations');
   assert.deepEqual(cloudCalls, [], 'Opt-in passive GetUserStatus (passiveQuotaOnly: true) must emit 0 retrieveUserQuotaSummary calls');
   assert.equal(r0.data.quotaSummary, undefined);
 
@@ -931,6 +933,16 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   currentEmail = 'other@example.test';
   nextCloudWeeklyFrac = 0.77;
   fakeNow += 400_000;
+  const passive = () => vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: true }), sandbox);
+  assert.equal(sandbox.__agPrismLazyQuota, undefined, 'account cache must stay private');
+  assert.equal((await passive()).data.quotaSummary, undefined, 'ignore previous account Redux snapshot');
+  delete queriesState['getModelQuota(undefined)'].fulfilledTimeStamp;
+  assert.equal((await passive()).data.quotaSummary, undefined, 'do not reuse an undated snapshot on subsequent reads');
+  queriesState['getModelQuota(undefined)'].fulfilledTimeStamp = fakeNow;
+  assert.equal((await passive()).data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.91,
+    'accept a snapshot refreshed in the exact millisecond of the switch');
+  currentEmail = 'next@example.test';
+  fakeNow++;
   queriesState = {};
   const r7 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.deepEqual(cloudCalls, [false, false, false, false]);

@@ -10,7 +10,7 @@ const HEAVY_TRAJECTORY_DB_BYTES = 50 * 1024 * 1024;
 const HEAVY_TRAJECTORY_RPC_MS = 1200;
 const HEAVY_TRAJECTORY_STEP_THRESHOLD = 2000;
 const HEAVY_GM_MAX_PAGES = 64;
-const NON_TRANSPORT_PROXY_ERR_RE = /超过采集上限|Invalid cascadeId|Unsupported renderer RPC|RetrieveUserQuotaSummary_removed|renderer_quota_summary_unavailable|renderer_gm_unavailable|会话暂时没有可用统计|会话统计分页|后台已重新连接/i;
+const NON_TRANSPORT_PROXY_ERR_RE = /超过采集上限|Invalid cascadeId|Unsupported renderer RPC|RetrieveUserQuotaSummary_removed|Account changed during quota refresh|renderer_quota_summary_unavailable|renderer_gm_unavailable|会话暂时没有可用统计|会话统计分页|后台已重新连接/i;
 
 function estimateJsonBytes(root, stopAt) {
   if (root === null || root === undefined) return 4;

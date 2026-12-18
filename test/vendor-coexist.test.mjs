@@ -818,7 +818,11 @@ test('PrismDaemon & install-plugin.cjs: obsidian-prism target, legacy antigravit
   execFileSync('git', ['-C', localGitRepo, 'config', 'user.email', 'test@obsidian-prism.local'], { stdio: 'ignore' });
   execFileSync('git', ['-C', localGitRepo, 'config', 'user.name', 'Obsidian Prism Test'], { stdio: 'ignore' });
   fs.writeFileSync(path.join(localGitRepo, 'README.md'), '# v1\n', 'utf8');
-  execFileSync('git', ['-C', localGitRepo, 'add', 'README.md'], { stdio: 'ignore' });
+  // A Git update source must include the runtime anchors even for a docs-only diff.
+  for (const rel of ['cdp.js', 'style.css', 'ui-runtime.js', 'plugin.json', 'package.json']) {
+    fs.copyFileSync(path.join(ROOT_DIR, rel), path.join(localGitRepo, rel));
+  }
+  execFileSync('git', ['-C', localGitRepo, 'add', '.'], { stdio: 'ignore' });
   execFileSync('git', ['-C', localGitRepo, 'commit', '-m', 'init commit'], { stdio: 'ignore' });
   const branchName = execFileSync('git', ['-C', localGitRepo, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim();
 
