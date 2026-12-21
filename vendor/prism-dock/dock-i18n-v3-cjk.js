@@ -33,6 +33,15 @@ var R={
     '업데이트 무결성 검증에 실패했습니다.|SHA-256 체크섬 검증에 실패했거나 해시를 찾을 수 없습니다.|다시 시도하거나 GitHub Releases에서 수동으로 내려받으세요.|업데이트 아카이브가 안전성 검사를 통과하지 못했습니다.|압축 해제 한도를 초과했거나 안전하지 않은 경로·항목이 있습니다.|GitHub Releases에서 공식 패키지를 직접 내려받으세요.|수동 업데이트가 필요합니다. GitHub Releases에서 최신 패키지를 내려받으세요|연결 끊김 시 재시작 안내|디버그 포트 없이 실행 시 원클릭 재시작 복구 프롬프트를 표시합니다|컨텍스트 표시|시험관|슬림바'
   ].join('|').split('|'),
 };
+var B=['appThemeBorealis','appBorealisHomePreset','ao.borealisTerracotta','ao.borealisPorcelain','ao.borealisLilacMint','ao.borealisDeepNight','tabThemes','themesExtHint','wpUnsupportedTitle','wpUnsupportedDesc','wpUnsupportedCta','masUnsupportedTitle','masUnsupportedDesc','modThemeUnsupported'];
+var T={
+  'zh-CN':['Borealis','Borealis 首页配色','陶土','瓷白','丁香薄荷','深夜','主题','已为外部 Ch30 主题预留扩展槽位（安装后自动显现）','当前主题不支持壁纸','当前主题使用专属画布，如需动态壁纸请先切回 Classic 等兼容主题。','前往主题栏','当前主题暂不支持桌宠','当前主题暂未开放桌宠系统，请先切回 Classic 等兼容主题。','当前主题暂不支持'],
+  'zh-TW':['Borealis','Borealis 首頁配色','陶土','瓷白','丁香薄荷','深夜','主題','已為外部 Ch30 主題預留擴充槽位（安裝後自動顯示）','目前主題不支援桌布','目前主題使用專屬畫布，如需動態桌布請先切回 Classic 等相容主題。','前往主題頁','目前主題暫不支援桌寵','目前主題暫未開放桌寵系統，請先切回 Classic 等相容主題。','目前主題暫不支援'],
+  ja:['ボレアリス','Borealis ホーム配色','テラコッタ','ポーセリン','ライラックミント','ディープナイト','テーマ','外部 Ch30 テーマ用の拡張スロットを予約済み（導入時に自動表示）','このテーマは壁紙非対応です','このテーマは専用キャンバスを使用するため、壁紙を使うには Classic 等へ切り替えてください。','テーマへ移動','このテーマはマスコット非対応です','このテーマはマスコット未対応です。Classic 等へ切り替えてください。','現テーマ非対応'],
+  ko:['보레알리스','Borealis 홈 팔레트','테라코타','포슬린','라일락 민트','딥 나이트','테마','외부 Ch30 테마 확장 슬롯이 예약되어 있습니다(설치 시 자동 표시)','현재 테마는 배경화면 미지원','전용 캔버스를 쓰는 테마입니다. 배경화면을 사용하려면 Classic 등으로 전환하세요.','테마로 이동','현재 테마는 마스코트 미지원','마스코트를 지원하지 않는 테마입니다. Classic 등으로 전환하세요.','현재 테마 미지원']
+};
+K=K.concat(B);
+for(var l in R)R[l]=R[l].concat(T[l]||T['zh-CN']);
 var reg=G?(G.__agPrismDockI18n=G.__agPrismDockI18n||{packs:{}}):{packs:{}};
 if(!reg.packs||typeof reg.packs!=='object')reg.packs={};
 for(var l in R){var v=R[l],t=reg.packs[l]||(reg.packs[l]={});for(var j=0;j<K.length;j++)t[K[j]]=v[j]||'';}

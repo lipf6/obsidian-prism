@@ -82,17 +82,11 @@ namespace AgyClaudeStyle.Watcher
 
     internal static partial class Program
     {
-        private const string ShellWindowsClsid = "9BA05972-F6A8-11CF-A442-00A0C90A8F39";
-        private const int SwcDesktop = 8;
-        private const int SwfoNeedDispatch = 1;
-        private const int JobObjectExtendedLimitInfo = 9;
-        private const uint JobLimitKillOnJobClose = 0x2000u;
         private const uint CreateSuspended = 0x00000004u;
         private const uint CreateBreakawayFromJob = 0x01000000u;
         private const uint CreateNewProcessGroup = 0x00000200u;
         private const uint CreateNoWindow = 0x08000000u;
         private const uint WaitTimeout = 0x00000102u;
-        private const int ErrorAccessDenied = 5;
         private const int OneShotWatchdogMs = 210000;
         private const int MaxTaskFileBytes = 1024 * 1024;
         private const int MaxAppStorageBytes = 8 * 1024 * 1024;
@@ -115,73 +109,16 @@ namespace AgyClaudeStyle.Watcher
             public int dwProcessId, dwThreadId;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JobBasicLimitInfo
-        {
-            public long PerProcessUserTimeLimit;
-            public long PerJobUserTimeLimit;
-            public uint LimitFlags;
-            public UIntPtr MinimumWorkingSetSize;
-            public UIntPtr MaximumWorkingSetSize;
-            public uint ActiveProcessLimit;
-            public UIntPtr Affinity;
-            public uint PriorityClass;
-            public uint SchedulingClass;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct IoCounters
-        {
-            public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
-            public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct JobExtendedLimitInfo
-        {
-            public JobBasicLimitInfo BasicLimitInformation;
-            public IoCounters IoInfo;
-            public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct ProcessBasicInfo
-        {
-            public IntPtr Reserved1, PebBaseAddress, Reserved2_0, Reserved2_1, UniqueProcessId, InheritedFromUniqueProcessId;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NtUStr
-        {
-            public ushort Length, MaximumLength;
-            public IntPtr Buffer;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SysPidInfo
-        {
-            public IntPtr ProcessId;
-            public NtUStr ImageName;
-        }
-
         [DllImport("kernel32.dll")]
         private static extern IntPtr GetCurrentProcess();
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool IsProcessInJob(IntPtr processHandle, IntPtr jobHandle, out bool result);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool QueryInformationJobObject(IntPtr hJob, int infoClass, out JobExtendedLimitInfo info, int infoLength, out int returnLength);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateProcessW(string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, ref StartupInfo lpStartupInfo, out ProcessInformation lpProcessInformation);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern uint ResumeThread(IntPtr hThread);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern uint QueryDosDeviceW(string lpDeviceName, StringBuilder lpTargetPath, int ucchMax);
-        [DllImport("ntdll.dll")]
-        private static extern int NtQueryInformationProcess(IntPtr processHandle, int processInformationClass, out ProcessBasicInfo processInformation, int processInformationLength, out int returnLength);
-        [DllImport("ntdll.dll")]
-        private static extern int NtQuerySystemInformation(int systemInformationClass, ref SysPidInfo systemInformation, int systemInformationLength, out int returnLength);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -258,44 +195,6 @@ namespace AgyClaudeStyle.Watcher
             {
                 if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
                 if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
-            }
-        }
-
-        private static void SafeReleaseCom(object obj)
-        {
-            try { if (obj != null && Marshal.IsComObject(obj)) Marshal.FinalReleaseComObject(obj); } catch { }
-        }
-
-        private static bool TryRelaunchViaExplorerDesktopShell(string selfExe, string arguments, string workDir)
-        {
-            if (string.IsNullOrEmpty(selfExe) || !File.Exists(selfExe) || CdpHelper.IsUnsafeReparsePoint(selfExe)) return false;
-            object shellWindows = null, desktop = null, doc = null, app = null;
-            try
-            {
-                Type swType = Type.GetTypeFromCLSID(new Guid(ShellWindowsClsid));
-                if (swType == null) return false;
-                shellWindows = Activator.CreateInstance(swType);
-                if (shellWindows == null) return false;
-                object[] findArgs = new object[] { 0, Type.Missing, SwcDesktop, 0, SwfoNeedDispatch };
-                ParameterModifier pm = new ParameterModifier(5);
-                pm[3] = true;
-                desktop = swType.InvokeMember("FindWindowSW", BindingFlags.InvokeMethod, null, shellWindows, findArgs, new ParameterModifier[] { pm }, null, null);
-                if (desktop == null) return false;
-                doc = desktop.GetType().InvokeMember("Document", BindingFlags.GetProperty, null, desktop, null);
-                if (doc == null) return false;
-                app = doc.GetType().InvokeMember("Application", BindingFlags.GetProperty, null, doc, null);
-                if (app == null) return false;
-                string safeWork = !string.IsNullOrEmpty(workDir) ? workDir : (Path.GetDirectoryName(selfExe) ?? "");
-                app.GetType().InvokeMember("ShellExecute", BindingFlags.InvokeMethod, null, app, new object[] { selfExe, arguments ?? "", safeWork, "open", 0 });
-                return true;
-            }
-            catch { return false; }
-            finally
-            {
-                SafeReleaseCom(app);
-                SafeReleaseCom(doc);
-                SafeReleaseCom(desktop);
-                SafeReleaseCom(shellWindows);
             }
         }
 
@@ -418,71 +317,8 @@ namespace AgyClaudeStyle.Watcher
                 Log("[escape] Level 1 CreateProcessW(CREATE_BREAKAWAY_FROM_JOB) succeeded; delegating to --escaped child");
                 return true;
             }
-            if (winErr == ErrorAccessDenied || childStillInJob)
-            {
-                if (TryRelaunchViaExplorerDesktopShell(selfExe, childArgs, safeWork))
-                {
-                    Log("[escape] Level 2 desktop shell delegation succeeded (" + (childStillInJob ? "nested-job" : "err=5") + " fallback); delegating to --escaped child");
-                    return true;
-                }
-            }
             Log("[escape] Refusing one-shot execution: independent one-shot process unavailable (CreateProcessW err=" + winErr + ", childStillInJob=" + childStillInJob + ")");
             return false;
-        }
-
-        private static bool IsImmediateJobFreeOfKillOnClose()
-        {
-            try
-            {
-                JobExtendedLimitInfo info;
-                int retLen;
-                int size = Marshal.SizeOf(typeof(JobExtendedLimitInfo));
-                if (!QueryInformationJobObject(IntPtr.Zero, JobObjectExtendedLimitInfo, out info, size, out retLen)) return false;
-                return (info.BasicLimitInformation.LimitFlags & JobLimitKillOnJobClose) == 0;
-            }
-            catch { return false; }
-        }
-
-        private static bool IsParentTrustedWindowsExplorer()
-        {
-            try
-            {
-                ProcessBasicInfo pbi;
-                int retLen;
-                if (NtQueryInformationProcess(GetCurrentProcess(), 0, out pbi, Marshal.SizeOf(typeof(ProcessBasicInfo)), out retLen) != 0) return false;
-                long rawPpid = pbi.InheritedFromUniqueProcessId.ToInt64();
-                if (rawPpid <= 0 || rawPpid > int.MaxValue) return false;
-                int ppid = (int)rawPpid;
-                string wd = Environment.GetEnvironmentVariable("SystemRoot");
-                if (string.IsNullOrEmpty(wd)) wd = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                string expExe = Path.GetFullPath(Path.Combine(wd, "explorer.exe"));
-                string root = Path.GetPathRoot(expExe);
-                string drv = string.IsNullOrEmpty(root) ? "" : root.TrimEnd('\\');
-                if (drv.Length == 0) return false;
-                StringBuilder dosSb = new StringBuilder(512);
-                if (QueryDosDeviceW(drv, dosSb, dosSb.Capacity) == 0) return false;
-                string dos = dosSb.ToString().Split('\0')[0];
-                if (string.IsNullOrEmpty(dos)) return false;
-                string expNt = dos + "\\" + expExe.Substring(root.Length);
-                const int cap = 2048;
-                IntPtr buf = Marshal.AllocHGlobal(cap);
-                string pNt;
-                try
-                {
-                    SysPidInfo spii = new SysPidInfo { ProcessId = new IntPtr(ppid), ImageName = new NtUStr { Length = 0, MaximumLength = (ushort)cap, Buffer = buf } };
-                    int sysRet;
-                    if (NtQuerySystemInformation(88, ref spii, Marshal.SizeOf(typeof(SysPidInfo)), out sysRet) != 0) return false;
-                    long b0 = buf.ToInt64(), s0 = spii.ImageName.Buffer.ToInt64();
-                    if (spii.ImageName.Buffer == IntPtr.Zero || spii.ImageName.Length == 0 || (spii.ImageName.Length % 2) != 0 || s0 < b0 || s0 + spii.ImageName.Length > b0 + cap) return false;
-                    pNt = Marshal.PtrToStringUni(spii.ImageName.Buffer, spii.ImageName.Length / 2);
-                }
-                finally { Marshal.FreeHGlobal(buf); }
-                if (!string.Equals(pNt, expNt, StringComparison.OrdinalIgnoreCase)) return false;
-                using (Process self = Process.GetCurrentProcess())
-                using (Process parent = Process.GetProcessById(ppid))
-                    return parent.StartTime <= self.StartTime;
-            }
-            catch { return false; }
         }
 
         private static bool EnforceChildEscapedJobGuard(bool escaped, string outFile)
@@ -493,11 +329,6 @@ namespace AgyClaudeStyle.Watcher
             try { ok = IsProcessInJob(GetCurrentProcess(), IntPtr.Zero, out inJob); }
             catch { ok = false; inJob = true; }
             if (ok && !inJob) return true;
-            // Level 2 desktop delegation runs under Explorer's non-KILL_ON_JOB_CLOSE shell job on Windows 11.
-            if (ok && inJob && IsImmediateJobFreeOfKillOnClose() && IsParentTrustedWindowsExplorer())
-            {
-                return true;
-            }
             Log("[escape] Fail-Closed: --escaped child is still in a job or membership unknown");
             WriteResult(outFile, false, "one-shot job membership not cleared", null);
             return false;

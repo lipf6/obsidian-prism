@@ -1,6 +1,6 @@
 (function(S){'use strict';
 const T='[data-testid="model-selector-trigger"]',C='ag-pp-mini-keycap',K='__agPrismPeriodicStub',F='__agPeriodicFullLoaded',P='__agPeriodicPendingOpen',
-B=' hydr1H bery4Be carb6C neon10Ne argo18Ar iron26Fe kryp36Kr xeno54Xe flasFL opusOP sonnSN haikHK clauCL gptGP codeCX',
+B=' hydr1H heli2He bery4Be carb6C neon10Ne argo18Ar iron26Fe kryp36Kr xeno54Xe flasFL opusOP sonnSN haikHK clauCL gptGP codeCX',
 fa={TRIGGER_SELECTOR:T,mountPeriodicPickerStub({root:R=S,doc:D=R?.document}={}){
 let st='',la=0,tm=0,un;
 const up=()=>!!R[F]&&destroy(1),

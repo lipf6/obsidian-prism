@@ -193,7 +193,7 @@
     var cs = [];
     if (ctx && ctx.orchestratorPick && ctx.orchestratorPick.model) cs.push(ctx.orchestratorPick.model);
     var pm = rawLbl ? /\(([^)]+)\)/.exec(String(rawLbl)) : null;
-    if (pm && pm[1]) { cs.push('Gemini 4 ' + pm[1].trim()); cs.push(pm[1].trim()); }
+    if (pm && pm[1]) { cs.push('Gemini ' + pm[1].trim()); cs.push(pm[1].trim()); }
     if (ctx && ctx.orchestratorDefaultPlanner) cs.push(ctx.orchestratorDefaultPlanner);
     for (var i = 0; i < cs.length; i += 1) {
       var p = cat.parseElementModelLabel(cs[i]);

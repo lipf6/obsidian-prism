@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1'), '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 
 // 通用轻量 DOM 模拟器（零外部依赖，严格支持 closest/contains/querySelectorAll/MutationObserver/IntersectionObserver）
 function createMiniDom() {

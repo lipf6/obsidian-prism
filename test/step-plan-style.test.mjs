@@ -50,7 +50,7 @@ test('step-plan checklist card and home-panel align with Obsidian Prism floating
   assert.ok(baseSection.includes('[data-ag-overview-running="1"]::after,& [data-ag-sp-running="1"]::after,') && baseSection.includes('animation-play-state:paused !important;'), 'win-blur/pp-open must pause running ambient breathing');
   assert.match(baseSection, /html\[data-ag-cs-style\]:not\(#_\) :is\(\.no-transitions,\.no-transitions :is\([a-z0-9,]+\)\)\{transition:none\s*!important;animation:none\s*!important;?\}/, 'must preserve v2.35.1 .no-transitions session-switch freeze with zero universal *');
   assert.match(baseSection, /& \[data-lexical-editor="true"\]\{min-height:40px\s*!important;font-size:14px\s*!important;line-height:22px\s*!important;transition:none\s*!important;?\}/, 'must disable lexical editor 100ms collapse transition');
-  assert.ok(baseSection.includes(':not([data-testid*="home-wallpaper"]):not(.home-wallpaper):not(.plugin-theme-home-wallpaper)'), 'must yield to v2.35.1 native home-wallpaper layer with 0 [class*=]');
+  assert.ok(baseSection.includes(':not([data-testid*="home-wallpaper"]):not([data-plugin-theme-wallpaper]):not(.home-wallpaper):not(.plugin-theme-home-wallpaper)'), 'must yield to v2.35.1+ / v2.42.0 native home-wallpaper layers with 0 [class*=]');
 
   // State transition keyframe, reduced-motion (--_sa:none), and Windows High Contrast fallback
   const kfLine = css.split('\n').find((l) => l.includes('@keyframes ag-sp-in{')) || '';

@@ -921,9 +921,9 @@ enum InstallerCore {
     }
 
     static func generateLauncherInfoPlist(version: String) -> String {
-        let safeShort = xmlEscape(version.isEmpty ? "1.1.0-beta.6" : version)
-        let numericParts = version.split(separator: "-").first.map(String.init) ?? "1.1.0"
-        let safeBundleVer = xmlEscape(numericParts.isEmpty ? "1.1.0" : numericParts)
+        let safeShort = xmlEscape(version.isEmpty ? "1.1.1" : version)
+        let numericParts = version.split(separator: "-").first.map(String.init) ?? "1.1.1"
+        let safeBundleVer = xmlEscape(numericParts.isEmpty ? "1.1.1" : numericParts)
         return """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -2104,11 +2104,10 @@ enum InstallerCore {
 
     private static func redactSensitiveUrl(_ raw: String) -> String {
         guard !raw.isEmpty else { return "" }
-        guard let re = try? NSRegularExpression(pattern: "([?&](?:token|auth|signature|key|secret)=)[^&\\s#\"']+", options: [.caseInsensitive]) else {
-            return raw
-        }
-        let range = NSRange(raw.startIndex..<raw.endIndex, in: raw)
-        return re.stringByReplacingMatches(in: raw, options: [], range: range, withTemplate: "$1<REDACTED>")
+        let q = raw.replacingOccurrences(of: "([?&](?:token|auth|signature|key|secret|csrf|_workstationAccessToken|_cloudshellAccessToken)=)[^&\\s#\"']+", with: "$1<REDACTED>", options: [.regularExpression, .caseInsensitive])
+        guard let h = q.firstIndex(of: "#") else { return q }
+        let fragRe = "(^|&)t=[^&\\s\"'<>]+"
+        return String(q[..<h]) + "#" + q[q.index(after: h)...].replacingOccurrences(of: fragRe, with: "$1t=<REDACTED>", options: [.regularExpression, .caseInsensitive])
     }
 
     private static func isSwarmSidecarUrl(_ rawUrl: String) -> Bool {

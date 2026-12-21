@@ -125,7 +125,7 @@ test('aggregateUsageRollup excludes subagents from sessions, filters ranges, and
   assert.equal(all.tokens, 58000);
   assert.equal(all.activeDays, 3);
   assert.equal(all.peakHour, '下午 3 点');
-  assert.equal(all.model, 'Gemini 4 Argon');
+  assert.equal(all.model, 'Gemini Argon');
   assert.match(all.funBook, /《道德经》/);
 
   const seven = usageCore.aggregateUsageRollup(records, '7d', 0.0, true, now);

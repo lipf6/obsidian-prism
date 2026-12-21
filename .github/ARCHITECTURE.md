@@ -32,8 +32,8 @@
 *Module Size & Monolith Ratchet*
 
 1. **新建模块硬上限**：任何新建源码或样式文件严格 `<= 800 行` 且 `<= 40 KB (40,960 B)`。
-2. **存量巨石只降不涨**：历史遗留超大文件（如 `settings-panel.js`、`ui-runtime.js`、`vendor/periodic-picker/keyboard-3d-gl.js` 等）纳入 `test/gates/architecture-fitness.test.mjs` 棘轮基线表，**只允许持平或削减，严禁继续膨胀**；新增复杂逻辑必须拆分为独立小模块（历史 `tools/patch-asar.cjs` 已彻底退役清除）。
-3. **根目录冻结红线**：严禁向仓库根目录新增任何运行期 `.js` / `.css`、脚本或散落文档；根目录存量 25 个运行期模块与 13 个元信息/治理文件保持白名单锁定直至 `v1.0.9+` 渐进迁入 `src/`。
+2. **存量巨石只降不涨**：历史遗留超大文件（如 `ui-runtime.js`、`vendor/periodic-picker/keyboard-3d-gl.js` 等）纳入 `test/gates/architecture-fitness.test.mjs` 棘轮基线表，**只允许持平或削减，严禁继续膨胀**；新增复杂逻辑必须拆分为独立小模块（历史 `tools/patch-asar.cjs` 已彻底退役清除，`settings-panel.js` 已收敛为 `Ch9` 薄桥接层）。
+3. **根目录冻结红线**：严禁向仓库根目录新增任何运行期 `.js` / `.css`、脚本或散落文档；根目录存量 25 个运行期模块与 13 个元信息/治理文件保持白名单锁定，随 `v1.1.0+` 演进渐进迁入 `src/`。
 
 ---
 
@@ -51,15 +51,15 @@
 1. **北极星宪章与三层切分（「克制光学工作台」）**：
    - **专业优先轻量化**：一切演进服务于「克制光学工作台」，拒绝重型堆料与视觉噪点；全新安装坚守专业克制默认态，老用户配置与资产 **100% 无损继承**；
    - **Core 骨肉 × 按需层 × DLC 三层切分**：Core 只留光学底座与核心交互骨架；可选能力一律按需通道化（关闭态三零）；重资产与原生引擎彻底剥离至外挂 DLC 层；
-   - **混合同仓双轨 DLC 托管**：纯 JS/CSS 轻包与目录 `manifest.json` 走同仓 `--orphan` 分支 + GitHub Pages 分发；原生 `.exe` 引擎（如 `wallpaper-scene-engine` / `obsidian-prism-wgc-bridge.exe`）留在公开主仓 CI 构建 + SignPath 签名，随 `v*` Release 分发，并受官方签核哈希与安全锚点红线死锁；
-   - **宿主追平退场法则与 `v1.1.0` 三步外科瘦身**：宿主原生能力追平时对应通道有序退场；`v1.1.0` 依次执行 ① 下线 `Ch9` 旧设置模态框、② `Ch1` 特效继续下沉至 `<= 280 KB`、③ 确立宿主 DOM 锚点配额门禁。
+   - **混合同仓双轨 DLC 托管**：纯 JS/CSS 轻包与目录 `manifest.json`（如 `periodic-keyboard-3d`）走同仓 `--orphan` 分支 + GitHub Pages 分发；`theme-borealis` 托管于独立仓库 `RMvdesi/prism-borealis-console`，经 `Ch30 themePack` 按签名 `manifest.entry` 动态装配（[`ADR-013`](../docs/adr/ADR-013-theme-pack-channel-and-borealis.md)）；原生 `.exe` 引擎（如 `wallpaper-scene-engine` / `obsidian-prism-wgc-bridge.exe`）留在公开主仓 CI 构建 + SignPath 签名，随 `v*` Release 分发，并受官方签核哈希与安全锚点红线死锁；
+   - **宿主追平退场法则与 `v1.1.0` 三步外科瘦身**：宿主原生能力追平时对应通道有序退场；`v1.1.0` 已完成 ① `Ch9` 旧设置模态框下线（收敛为薄桥接层），后续继续推进 ② `Ch1` 特效下沉至 `<= 280 KB`、③ 确立宿主 DOM 锚点配额门禁。
 2. **按需延迟通道优先**：新功能与重型交互能力优先设计为独立按需通道（`CHANNEL_REGISTRY` 注册的按需通道，或独立 Sidecar / DLC），而非塞入主入口 Channel 1。
 3. **开关关闭三零保障**：功能开关处于 `off` 时，必须保证 **0 编译开销、0 页面注入、0 运行期常驻内存**。
 4. **核心入口与按需通道独立字节预算（实测基线）**：
    - **Channel 1 全语种（`auto` + 11 语：`zh-CN`/`zh-TW`/`en`/`ja`/`ko`/`es`/`fr`/`de`/`tr`/`vi`/`pt-BR`）**：硬上限 `< 450,000 B`（依 [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) 与 [`ADR-010`](../docs/adr/ADR-010-11-locales-gate-admission.md) 校验）；
    - **`pulse-vial-bridge.js`**：硬上限 `< 36,864 B`；
    - **增量 `configRefresh` 表达式**（不含语言包切换）：硬上限 `< 6,144 B`；
-   - **29 条按需通道独立预算（以 [`src/channels/registry.cjs`](../src/channels/registry.cjs) 为唯一代码真源，由 `npm run test:gates` 实时强检，含 [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) / [`ADR-009`](../docs/adr/ADR-009-ch25-ch26-gate-admission.md) 上限）**：覆盖 `Ch2–Ch20`（含 `Ch4.5`、`Ch10.5`）及 `Ch22 visualAccents`、`Ch23 promptEnhancer`、`Ch24 contextGuard`、`Ch25 composerDrafts`、`Ch26 hostPerf`、`Ch27 codexFlow`、`Ch28 sideStage`、`Ch29 nativeSkin`，完整分通道字节预算与默认态见 [`docs/ROADMAP.md`](../docs/ROADMAP.md) 与 `src/channels/registry.cjs`；
+   - **30 条按需通道独立预算（`Ch2–Ch30`，含 `Ch30 themePack`；以 [`src/channels/registry.cjs`](../src/channels/registry.cjs) 为唯一代码真源，由 `npm run test:gates` 实时强检，含 [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) / [`ADR-009`](../docs/adr/ADR-009-ch25-ch26-gate-admission.md) / [`ADR-011`](../docs/adr/ADR-011-v110-codex-ux-channels-and-budgets.md) / [`ADR-013`](../docs/adr/ADR-013-theme-pack-channel-and-borealis.md) 上限）**：覆盖 `Ch2–Ch20`（含 `Ch4.5`、`Ch10.5`）及 `Ch22 visualAccents`、`Ch23 promptEnhancer`、`Ch24 contextGuard`、`Ch25 composerDrafts`、`Ch26 hostPerf`、`Ch27 codexFlow`、`Ch28 sideStage`、`Ch29 nativeSkin`（`off` 暂缓）、`Ch30 themePack`（默认 `classic` 编译为 `0 B`），完整分通道字节预算与默认态见 [`docs/ROADMAP.md`](../docs/ROADMAP.md) 与 `src/channels/registry.cjs`；
    - 任何涉及 Channel 1 的变更须保持字节中性或同步无损瘦身。
 
 ---
@@ -140,7 +140,7 @@
 obsidian-prism/
 ├── AGENTS.md                        # AI 代理现行实战合同（四态真交付 / 300Hz 红线 / 6 项交卷核验表）
 ├── .github/                         # ARCHITECTURE.md / CONTRIBUTING.md / SECURITY.md / CI Workflows
-├── docs/                            # adr/ (ADR-001~010) / CODE_SIGNING_POLICY.md / CONTRIBUTORS.md / THIRD_PARTY_COMPAT.md / host-compat/
+├── docs/                            # adr/ (ADR-001~013：含 ADR-011 Ch27–Ch29 通道与预算、ADR-012 Law 6a assertCssHygiene 修复、ADR-013 Ch30 themePack 与 Borealis 拆仓至 RMvdesi/prism-borealis-console) / CODE_SIGNING_POLICY.md / CONTRIBUTORS.md / THIRD_PARTY_COMPAT.md / host-compat/
 ├── package.json / plugin.json       # 版本唯一真相源、零运行期依赖声明与插件清单
 ├── cdp.js / inject.js / remove.js   # 薄 Facade 与 CLI 注入/移除入口
 ├── style.css / ui-runtime.js / ...  # 根目录 25 个存量前端运行期模块（白名单冻结）
@@ -154,7 +154,7 @@ obsidian-prism/
 │   ├── platform/                    # L2 (.cjs)：install-manifest.cjs (四阶段原子升级) / repo-sync.cjs / process-probe.cjs / win-lnk.cjs 等
 │   └── daemon/                      # L3 (.mjs)：显式组合守护子系统与 session-fsm.mjs 状态机（详见 src/daemon/）
 ├── sidecars/daemon/                 # L3：原生 Sidecar 守护入口、归档器、更新器、脱敏规则与内存守卫
-├── vendor/                          # 按需通道实现：host-i18n(含 tr/vi/pt-BR)、omni-viewer、sidebar-studio、thought-translator、periodic-picker、wallpaper、pulse-dashboard、effort-slider、clawd-mascot、inline-diff、prompt-suggester
+├── vendor/                          # 按需通道实现：host-i18n(含 tr/vi/pt-BR)、omni-viewer、sidebar-studio、thought-translator、periodic-picker、wallpaper、pulse-dashboard、effort-slider、clawd-mascot、inline-diff、prompt-suggester、context-menu、project-partitions、side-panel-vtabs、custom-assets、prism-dock、prompt-enhancer、context-guard、composer-drafts、codex-flow、side-stage、native-skin（注：theme-borealis 托管于独立仓库 RMvdesi/prism-borealis-console，经 Ch30 themePack 按签名 manifest.entry 动态装配）
 ├── tools/install-plugin.cjs         # L4：CLI 安装/卸载工具（已接入原子升级引擎，旧 patch-asar.cjs 已彻底清除）
 ├── scripts/                         # L4：run-tests.mjs / bump-version.mjs / probe-host-compat.mjs / profile-live-perf.mjs / build-*.mjs / i18n/ / win/
 ├── installer/                       # L4：Windows C# 与 macOS Swift 原生安装器 / Watcher
@@ -170,7 +170,7 @@ obsidian-prism/
 | --- | --- | --- |
 | [`repo-hygiene.test.mjs`](../test/gates/repo-hygiene.test.mjs) | ② ⑩ | 目录规范、根目录白名单棘轮、`AGENTS.md`/宪法/ADR 相对链接有效、测试命名棘轮 |
 | [`architecture-fitness.test.mjs`](../test/gates/architecture-fitness.test.mjs) | ① ② ⑥ | 0 外部依赖、0 循环依赖（含 Worker 边）、`L0→L4` 与 `src/` 四级内部单向分层、`src/` 扩展名统一与 Node 22.0 CJS 兼容、文件行数/体积棘轮、CSS 变量/卫生棘轮、运行期 0 `innerHTML`、0 原型 Mixin、唯一通道 SSOT、`config.example.json` 100% 对齐 `schema.cjs` |
-| [`bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs) | ④ ⑩ | Ch1 (`auto` + 11 语) `< 450,000 B`（对齐 `ADR-008` / `ADR-010`）、`CHANNEL_REGISTRY` 全量按需通道分通道预算（当前 29 条，含 `tr`/`vi`/`pt-BR` 语种包与 `Ch17–Ch29` 新通道）及关闭态 `0 B`、`pulse-vial-bridge.js < 36,864 B`、`configRefresh < 6,144 B`、全仓 0 BOM / 0 CRLF |
+| [`bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs) | ④ ⑩ | Ch1 (`auto` + 11 语) `< 450,000 B`（对齐 `ADR-008` / `ADR-010`）、`CHANNEL_REGISTRY` 全量按需通道分通道预算（当前 30 条，覆盖 `Ch2–Ch30`，含 `tr`/`vi`/`pt-BR` 语种包与 `Ch17–Ch30` / `Ch30 themePack` 新通道）及关闭态 `0 B`、`pulse-vial-bridge.js < 36,864 B`、`configRefresh < 6,144 B`、全仓 0 BOM / 0 CRLF |
 | [`security-redteam.test.mjs`](../test/gates/security-redteam.test.mjs) | ⑦ | 全仓严苛 CDP Domain 白名单（仅 `Page.*`/`Runtime.*`/`Target.*`/`Browser.close`，探针仅放行只读 `Performance`）、宿主 `.db` 物理绝缘、全仓 AV 红线 0 债（含变量名无关 `-e` 防护）、本地 HTTP 强制 `127.0.0.1` 绑定、PE 元数据与 SignPath 双步钩子 |
 | [`i18n-and-version-sync.test.mjs`](../test/gates/i18n-and-version-sync.test.mjs) | ③ ⑨ | 11 语种（`+tr/+vi/+pt-BR`）完整度 + 非 CJK 0 汉字 + 0 `yue` 独立词典、0 禁用词（覆盖文档/UI 运行时/全量 `src/`）、`bump-version.mjs` 全部静态版本锚点与 `CHANGELOG.md` 卫生校验 |
 | [`performance-fitness.test.mjs`](../test/gates/performance-fitness.test.mjs) | ⑥ | 首页/对话 WebGL2 原地 resize 与 0fps 休眠、`ripple-worker` 1×1 探针缓存与零泄漏释放、`vial-core` 零 `drawImage`、`crystal-prism-core` MSAA/DPR 上限、R2 V8 IC / 0 `preserveDrawingBuffer` / 暗色 CSS 与 stub 预算硬红线 |

@@ -12,7 +12,7 @@ import {
   resolveInlineDiffCandidatePath,
 } from './inline-diff-filter.mjs';
 import { readSafeInlineDiff } from './inline-diff-service.mjs';
-import { readProjectGitStatus } from './project-git-service.mjs'; // Ch30 侧栏项目 Git 角标，复用本绑定的可信上下文校验
+import { readProjectGitStatus } from './project-git-service.mjs'; // Ch31 侧栏项目 Git 角标，复用本绑定的可信上下文校验
 
 export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', workspaceRoot = '', fallbackWorkspaceRoot = '' } = {}) {
   const uriStr = typeof rawUri === 'string' ? rawUri.trim() : '';

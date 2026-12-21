@@ -4,7 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { assertNoSymlink } from '../security/net-guard.mjs';
 import { writeFileAtomicSync } from '../utils/fs-atomic.cjs';
-import { DLC_PARADIGM_REGISTRY } from './dlc-paradigm.mjs';
+import fsSafe from '../utils/fs-safe.cjs';
+import { DLC_PARADIGM_REGISTRY, MAX_DLC_FILE_COUNT, MAX_DLC_UNCOMPRESSED_BYTES, assertSafeEngineRuntimeCacheDir } from './dlc-paradigm.mjs';
+const { copyBoundedRegularFileSync, createDirectoryBudget, iterateDirectorySync, readBoundedRegularFileSync } = fsSafe;
+
+const MAX_LEGACY_ROOT_ENTRIES = 512;
+const MAX_CACHE_BYTES = 1024 * 1024 * 1024;
+const MAX_LEGACY_TREE_ENTRIES = 8192;
+const MAX_LEGACY_TREE_DEPTH = 8;
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const TOMBSTONE_FILE = '.dlc-migration-tombstones.json';
@@ -24,9 +31,7 @@ function readStateSet(optsOrDir, fileName, field) {
   try {
     const dirStat = fs.lstatSync(dlcDir);
     if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return new Set();
-    const fileStat = fs.lstatSync(filePath);
-    if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.size > 128 * 1024) return new Set();
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const parsed = JSON.parse(readBoundedRegularFileSync(filePath, 128 * 1024).toString('utf8'));
     const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.[field]) ? parsed[field] : []);
     return new Set(list.filter((item) => typeof item === 'string' && ID_RE.test(item)));
   } catch {
@@ -86,26 +91,42 @@ export const manifestPathFor = (dir) => {
   }
   return null;
 };
-const copyTree = (source, target, root = source) => {
-  const stat = fs.lstatSync(source);
-  if (stat.isSymbolicLink()) throw new Error('refused_symlink_migration');
-  if (stat.isDirectory()) {
-    fs.mkdirSync(target, { recursive: true, mode: 0o700 });
-    for (const entry of fs.readdirSync(source, { withFileTypes: true })) copyTree(path.join(source, entry.name), path.join(target, entry.name), root);
-  } else if (stat.isFile() && within(source, root, true)) fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL);
-  else throw new Error('invalid_migration_entry');
-};
+function copyTree(source, target, packId, visit) {
+  let remainingBytes = MAX_DLC_UNCOMPRESSED_BYTES;
+  let remainingCacheBytes = MAX_CACHE_BYTES;
+  let remainingFiles = MAX_DLC_FILE_COUNT + 3; // Payload plus package metadata.
+  const copy = (src, dst, depth, inCache) => {
+    visit(depth);
+    const stat = fs.lstatSync(src);
+    if (stat.isSymbolicLink()) throw new Error('refused_symlink_migration');
+    if (stat.isDirectory()) {
+      fs.mkdirSync(dst, { mode: 0o700 });
+      for (const entry of iterateDirectorySync(src)) {
+        const cache = inCache || (depth === 0 && packId === 'wallpaper-scene-engine' && entry.name === 'rendered-cache');
+        if (inCache && (!entry.isFile() || path.extname(entry.name).toLowerCase() !== '.mp4')) {
+          throw new Error('invalid_migration_cache_entry');
+        }
+        copy(path.join(src, entry.name), path.join(dst, entry.name), depth + 1, cache);
+      }
+    } else if (stat.isFile()) {
+      if (inCache) remainingCacheBytes -= copyBoundedRegularFileSync(src, dst, remainingCacheBytes);
+      else {
+        if (--remainingFiles < 0) throw new Error('migration_too_many_files');
+        const remaining = ['dlc.manifest.json', 'manifest.json', '.dlc-meta.json'].includes(path.basename(src))
+          ? Math.min(remainingBytes, 512 * 1024) : remainingBytes;
+        remainingBytes -= copyBoundedRegularFileSync(src, dst, remaining);
+      }
+    } else throw new Error('invalid_migration_entry');
+  };
+  copy(source, target, 0, false);
+}
 
 function isSafePreUpgradeCacheDir(source, packId) {
   if (packId !== 'wallpaper-scene-engine') return false;
   const cacheDir = path.join(source, 'rendered-cache');
   const st = fs.lstatSync(cacheDir);
   if (st.isSymbolicLink() || !st.isDirectory()) return false;
-  for (const name of fs.readdirSync(cacheDir)) {
-    const abs = path.join(cacheDir, name);
-    const est = fs.lstatSync(abs);
-    if (est.isSymbolicLink() || !est.isFile() || path.posix.extname(name).toLowerCase() !== '.mp4') return false;
-  }
+  assertSafeEngineRuntimeCacheDir(cacheDir);
   return true;
 }
 
@@ -115,9 +136,8 @@ function upgradeSignedLocalBridge(source, packId) {
   const binDir = path.join(source, 'bin');
   const bridgePath = path.join(binDir, 'obsidian-prism-wgc-bridge.exe');
   try {
-    const rawEntries = fs.readdirSync(source);
     const rootEntries = [];
-    for (const name of rawEntries) {
+    for (const { name } of iterateDirectorySync(source, 4)) {
       if (name === 'rendered-cache') {
         if (!isSafePreUpgradeCacheDir(source, packId)) return false;
         continue;
@@ -132,13 +152,14 @@ function upgradeSignedLocalBridge(source, packId) {
       const oldManifest = fs.lstatSync(path.join(source, 'manifest.json'));
       if (!oldManifest.isFile() || oldManifest.isSymbolicLink() || oldManifest.size > 512 * 1024) return false;
     }
-    if (fs.readdirSync(binDir).join('|') !== 'obsidian-prism-wgc-bridge.exe') return false;
+    const [binary] = [...iterateDirectorySync(binDir, 1)];
+    if (binary?.name !== 'obsidian-prism-wgc-bridge.exe') return false;
     assertNoSymlink(bridgePath);
     const bridgeStat = fs.lstatSync(bridgePath);
-    if (!bridgeStat.isFile() || bridgeStat.size > 128 * 1024 * 1024) return false;
-    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8').replace(/^\uFEFF/, ''));
+    if (!bridgeStat.isFile() || bridgeStat.size > MAX_DLC_UNCOMPRESSED_BYTES) return false;
+    const meta = JSON.parse(readBoundedRegularFileSync(metaPath, 65536).toString('utf8').replace(/^\uFEFF/, ''));
     if (meta?.source !== 'local-we-bridge' || meta.id !== packId) return false;
-    const digest = crypto.createHash('sha256').update(fs.readFileSync(bridgePath)).digest('hex');
+    const digest = crypto.createHash('sha256').update(readBoundedRegularFileSync(bridgePath, MAX_DLC_UNCOMPRESSED_BYTES)).digest('hex');
     const trusted = DLC_PARADIGM_REGISTRY['engine-dlc'].officialTrustedBinaries[packId]?.files?.['bin/obsidian-prism-wgc-bridge.exe'] || [];
     if (!trusted.includes(digest)) return false;
     const version = typeof meta.version === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(meta.version) ? meta.version : '1.0.0';
@@ -159,7 +180,7 @@ function hasLocalBridgeSource(source) {
   try {
     const file = path.join(source, '.dlc-meta.json'), stat = fs.lstatSync(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65536) return false;
-    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))?.source === 'local-we-bridge';
+    return JSON.parse(readBoundedRegularFileSync(file, 65536).toString('utf8').replace(/^\uFEFF/, ''))?.source === 'local-we-bridge';
   } catch {
     return false;
   }
@@ -178,10 +199,18 @@ export function migrateLegacyDlcPacks(opts = {}) {
   let legacyReal;
   try { if (fs.lstatSync(path.resolve(legacy)).isSymbolicLink()) return { ok: true, migrated, skipped }; legacyReal = fs.realpathSync(path.resolve(legacy)); } catch { return { ok: true, migrated, skipped }; }
   let entries;
-  try { entries = fs.readdirSync(legacyReal, { withFileTypes: true }); fs.mkdirSync(dlcDir, { recursive: true, mode: 0o700 }); assertNoSymlink(dlcDir, { expectDir: true }); } catch { return { ok: true, migrated, skipped }; }
+  try {
+    entries = [...iterateDirectorySync(legacyReal, MAX_LEGACY_ROOT_ENTRIES)];
+    fs.mkdirSync(dlcDir, { recursive: true, mode: 0o700 });
+    assertNoSymlink(dlcDir, { expectDir: true });
+  } catch (err) {
+    if (err.code === 'DIRECTORY_BUDGET_EXCEEDED') return { ok: false, migrated, skipped, error: 'migration_root_budget_exceeded' };
+    return { ok: true, migrated, skipped };
+  }
   try { if (norm(legacyReal) === norm(fs.realpathSync(dlcDir))) return { ok: true, migrated, skipped }; } catch { return { ok: true, migrated, skipped }; }
   const tombstones = readMigrationTombstones(dlcDir);
   const migratedState = readMigrationState(dlcDir);
+  const visit = createDirectoryBudget(MAX_LEGACY_TREE_ENTRIES, MAX_LEGACY_TREE_DEPTH);
   for (const entry of entries) {
     if (!entry || entry.isSymbolicLink?.() || !entry.isDirectory?.() || !ID_RE.test(entry.name)) continue;
     const source = path.join(legacyReal, entry.name), target = path.join(dlcDir, entry.name);
@@ -191,7 +220,7 @@ export function migrateLegacyDlcPacks(opts = {}) {
     if (!manifestPathFor(source)) { skipped.push(entry.name); continue; }
     const staging = path.join(dlcDir, `.staging-migrate-${entry.name}-${process.pid}-${crypto.randomBytes(5).toString('hex')}`);
     try {
-      copyTree(source, staging);
+      copyTree(source, staging, entry.name, visit);
       if (fs.existsSync(target)) { skipped.push(entry.name); rmTree(staging); continue; }
       fs.renameSync(staging, target);
       if (manifestPathFor(target) || (fs.existsSync(target) && fs.lstatSync(target).isDirectory())) {
@@ -207,50 +236,50 @@ export function migrateLegacyDlcPacks(opts = {}) {
   return { ok: true, migrated, skipped };
 }
 
+function inspectRemovalTree(dirPath, inspectEntry) {
+  const visit = createDirectoryBudget(MAX_LEGACY_TREE_ENTRIES, MAX_LEGACY_TREE_DEPTH);
+  const walk = (target, depth) => {
+    visit(depth);
+    const stat = fs.lstatSync(target);
+    if (stat.isSymbolicLink()) return;
+    inspectEntry?.(target, stat);
+    if (stat.isDirectory()) {
+      for (const entry of iterateDirectorySync(target)) walk(path.join(target, entry.name), depth + 1);
+    }
+  };
+  walk(dirPath, 0);
+}
+
+export function assertBoundedDlcRemovalTree(dirPath) {
+  inspectRemovalTree(dirPath);
+}
+
 export function clearReadOnlyRecursive(dirPath, rootDir) {
-  const stack = [dirPath];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (!cur || !within(cur, rootDir, true)) continue;
-    try {
-      const st = fs.lstatSync(cur);
-      if (st.isSymbolicLink()) continue;
-      if (st.isDirectory()) {
-        try { fs.chmodSync(cur, 0o777); } catch {}
-        for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
-          if (!ent.isSymbolicLink?.()) stack.push(path.join(cur, ent.name));
-        }
-      } else if (st.isFile()) {
-        try { fs.chmodSync(cur, 0o666); } catch {}
-      }
-    } catch {}
+  if (!within(dirPath, rootDir, true)) return;
+  const chmodPlan = [];
+  inspectRemovalTree(dirPath, (target, stat) => {
+    if (stat.isDirectory()) chmodPlan.push([target, 0o777]);
+    else if (stat.isFile() && stat.nlink === 1) chmodPlan.push([target, 0o666]);
+  });
+  for (const [target, mode] of chmodPlan) {
+    try { fs.chmodSync(target, mode); } catch {}
   }
 }
 
 export function isLegacyDeletePendingShell(dirPath) {
-  const stack = [dirPath];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (!cur) continue;
-    let st;
+  const visit = createDirectoryBudget(MAX_LEGACY_TREE_ENTRIES, MAX_LEGACY_TREE_DEPTH);
+  const walk = (target, depth) => {
+    visit(depth);
     try {
-      st = fs.lstatSync(cur);
+      const stat = fs.lstatSync(target);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) return false;
+      for (const ent of iterateDirectorySync(target)) {
+        if (!ent.isDirectory() || !walk(path.join(target, ent.name), depth + 1)) return false;
+      }
+      return true;
     } catch (err) {
-      if (err && (err.code === 'EPERM' || err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EBUSY')) continue;
-      return false;
+      return ['EPERM', 'ENOENT', 'EACCES', 'EBUSY'].includes(err.code);
     }
-    if (st.isSymbolicLink() || !st.isDirectory()) return false;
-    let entries;
-    try {
-      entries = fs.readdirSync(cur, { withFileTypes: true });
-    } catch (err) {
-      if (err && (err.code === 'EPERM' || err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EBUSY')) continue;
-      return false;
-    }
-    for (const ent of entries) {
-      if (ent.name === 'dlc.manifest.json' || ent.name === 'manifest.json' || !ent.isDirectory?.()) return false;
-      stack.push(path.join(cur, ent.name));
-    }
-  }
-  return true;
+  };
+  return walk(dirPath, 0);
 }

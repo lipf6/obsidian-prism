@@ -18,7 +18,7 @@ export const PKG_VERSION = (() => {
     const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
     if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
   } catch {}
-  return '1.1.0-beta.6';
+  return '1.1.1';
 })();
 
 export const METRICS_BINDING = '__agPrismMetricsCall';
@@ -40,6 +40,8 @@ export const CODEX_MEDIA_MAX_PAYLOAD_BYTES = 65536;
 export const CODEX_MEDIA_ALLOWED_ACTIONS = new Set(['register', 'revoke']);
 export const VISUAL_CAPTURE_BINDING = '__agPrismVisualCaptureRpc';
 export const VISUAL_CAPTURE_MAX_PAYLOAD_BYTES = 8192;
+export const THEME_ASSET_BINDING = '__agPrismThemeAssetCall';
+export const THEME_ASSET_MAX_PAYLOAD_BYTES = 8192;
 
 export const WALLPAPER_MAX_PAYLOAD_BYTES = 131072;
 export const WALLPAPER_ALLOWED_ACTIONS = new Set([

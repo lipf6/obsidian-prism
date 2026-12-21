@@ -314,14 +314,14 @@
     const findOriginalHostSvg = (btn) => {
       if (!btn || !btn.querySelectorAll) return null;
       for (const svg of qa(btn, 'svg')) {
-        if (clHas(svg, 'ag-anim-icon')) continue;
+        if (clHas(svg, 'ag-anim-icon') || ha(svg, 'data-ag-br-kit-svg')) continue;
         return svg;
       }
       return null;
     };
 
     const detectHostIconTarget = (btn) => {
-      if (!btn || clHas(btn, 'ag-prism-thought-raw-toggle') || cl(btn, '.ag-prism-thought-overlay') || getTpGuard()?.isForeignPluginNode?.(btn) || qs(btn, '[data-ag-icon-fallback]')) return '';
+      if (!btn || clHas(btn, 'ag-prism-thought-raw-toggle') || cl(btn, '.ag-prism-thought-overlay') || getTpGuard()?.isForeignPluginNode?.(btn) || ha(btn, 'data-ag-br-icon-swapped') || qs(btn, '[data-ag-icon-fallback], .ag-br-kit-icon')) return '';
       const tid = lcw(tidOf(btn));
       if (/^(?:model-selector-trigger|app-icon-new-conversation-button|app-logo-menu-trigger|input-cancel-button|stop-button|sidebar-add-project-button|toggle-overview-panel)$/.test(tid)) return '';
       if (cl(btn, '[data-testid="app-logo-menu-trigger"]')) return '';

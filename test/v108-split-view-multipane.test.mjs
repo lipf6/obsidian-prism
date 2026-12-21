@@ -306,7 +306,7 @@ test('Issue #62 CSS & Budget Gate: tiling-splitter transparent hitbox + ::before
 
   // Transparent splitter hitbox + ::before hairline + hover/dragging glow + inset-shell --sash-line override
   assert.ok(
-    /\[data-testid="tiling-splitter"\]\{[^}]*background(?:-color)?:\s*transparent\s*!important/.test(css),
+    /\[data-testid="tiling-splitter"\]\{[^}]*background(?:-color)?:\s*(?:transparent|0\s+0)\s*!important/.test(css),
     'tiling-splitter hitbox body must be transparent'
   );
   assert.ok(

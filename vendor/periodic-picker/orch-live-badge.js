@@ -139,7 +139,7 @@
         var slot = ctx.slotByZ && typeof ctx.slotByZ.get === 'function' ? ctx.slotByZ.get(elP.slotZ) : null;
         return {
           shortLabel: ctx.hostBridge.formatOrchElementCompactBadge(elP.slotZ, slot),
-          miniKey: elP.slotZ === 1 ? 1 : 'orchestrator',
+          miniKey: elP.slotZ === 1 || elP.slotZ === 2 ? elP.slotZ : 'orchestrator',
           liveModel: liveModel,
           slotZ: elP.slotZ,
         };

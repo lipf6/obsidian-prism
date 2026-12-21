@@ -205,7 +205,7 @@ function statCheckedFileSync(filePath, label, trustedParentDirs) {
   return st;
 }
 
-function safeMoveFileSync(src, dst, { trustedParentDirs = false } = {}) {
+function safeMoveFileSync(src, dst, { trustedParentDirs = false, onBeforeCommit = null } = {}) {
   const srcStat = statCheckedFileSync(src, 'source file', trustedParentDirs);
   if (!srcStat || !srcStat.isFile()) throw new Error(`Source is not a regular file: ${src}`);
   const dstStat = statCheckedFileSync(dst, 'destination file', trustedParentDirs);
@@ -222,6 +222,7 @@ function safeMoveFileSync(src, dst, { trustedParentDirs = false } = {}) {
         if (copied.isSymbolicLink() || !copied.isFile() || copied.size !== srcStat.size) {
           throw new Error(`Cross-device copy verification failed for ${path.basename(src)}`);
         }
+        if (typeof onBeforeCommit === 'function') onBeforeCommit();
         fs.renameSync(tmp, dst);
         fs.unlinkSync(src);
       } catch (copyErr) {
@@ -1006,7 +1007,14 @@ export function archiveConversations({
     assertPathChainNoSymlinks(batchDir, 'batch directory');
     persistManifest('in-progress');
 
-    const isRunningInLoop = createLoopRunningChecker(isRunning, checkRunning);
+    const isRunningInLoop = createLoopRunningChecker(isRunning, checkRunning, 250);
+    const abortIfHostRestartedBeforeCommit = () => {
+      if (isRunning()) {
+        const abortErr = new Error('LANGUAGE_SERVER_STARTED_MID_ARCHIVE');
+        abortErr.code = 'LANGUAGE_SERVER_RUNNING';
+        throw abortErr;
+      }
+    };
 
     for (const item of targets) {
       if (isRunningInLoop()) {
@@ -1029,9 +1037,13 @@ export function archiveConversations({
         const src = path.join(scan.convDir, f.name);
         const dst = path.join(batchDir, f.name);
         try {
-          safeMoveFileSync(src, dst, { trustedParentDirs: true });
+          safeMoveFileSync(src, dst, {
+            trustedParentDirs: true,
+            onBeforeCommit: abortIfHostRestartedBeforeCommit,
+          });
           movedFiles.push(f.name);
         } catch (err) {
+          if (err?.code === 'LANGUAGE_SERVER_RUNNING') abortedByHostRestart = true;
           itemFailed = err?.message || String(err);
           rollbackMovedFilesSync({
             fromDir: batchDir,
@@ -1049,6 +1061,7 @@ export function archiveConversations({
         if (partialSplits.length > 0) {
           persistManifest('in-progress');
         }
+        if (abortedByHostRestart) break;
       } else {
         const bundleBytes = liveFiles.reduce((s, f) => s + f.bytes, 0);
         movedBytes += bundleBytes;
@@ -1273,7 +1286,15 @@ export function restoreArchiveBatch({
 
     assertPathChainNoSymlinks(chosen.batchDir, 'batch directory');
     assertPathChainNoSymlinks(safeConvDir, 'conversations directory');
-    const isRunningInLoop = createLoopRunningChecker(isRunning, checkRunning);
+    const isRunningInLoop = createLoopRunningChecker(isRunning, checkRunning, 250);
+    let abortedByHostRestart = false;
+    const abortIfHostRestartedBeforeCommit = () => {
+      if (isRunning()) {
+        const abortErr = new Error('LANGUAGE_SERVER_STARTED_MID_RESTORE');
+        abortErr.code = 'LANGUAGE_SERVER_RUNNING';
+        throw abortErr;
+      }
+    };
 
     for (const item of restoreItems) {
       if (isRunningInLoop()) {
@@ -1298,12 +1319,16 @@ export function restoreArchiveBatch({
         const dst = path.join(safeConvDir, fn);
         if (!fs.existsSync(src)) continue;
         try {
-          safeMoveFileSync(src, dst, { trustedParentDirs: true });
+          safeMoveFileSync(src, dst, {
+            trustedParentDirs: true,
+            onBeforeCommit: abortIfHostRestartedBeforeCommit,
+          });
           doneFiles.push(fn);
           if (typeof onFileRestored === 'function') {
             try { onFileRestored(fn, 'add'); } catch {}
           }
         } catch (err) {
+          if (err?.code === 'LANGUAGE_SERVER_RUNNING') abortedByHostRestart = true;
           errMsg = err?.message || String(err);
           rollbackMovedFilesSync({
             fromDir: safeConvDir,
@@ -1338,7 +1363,10 @@ export function restoreArchiveBatch({
           });
         }
       }
-      if (errMsg) failed.push({ id: item.id, error: errMsg });
+      if (errMsg) {
+        failed.push({ id: item.id, error: errMsg });
+        if (abortedByHostRestart) break;
+      }
       else if (doneFiles.length > 0 || brainMoved) restored.push(item.id);
     }
 

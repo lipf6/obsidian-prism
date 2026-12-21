@@ -262,7 +262,7 @@
   };
   const readQuotaWindow = (group, winKey, legacyKey) => qWin(group?.windows?.[winKey] || group?.[legacyKey]);
   const hasQWin = (g) => !!(readQuotaWindow(g, '5h', 'fiveHour') || readQuotaWindow(g, 'weekly', 'weekly'));
-  const Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google|neon|carbon|hydrogen|argon|orchestrator|wtu/i;
+  const Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google|neon|carbon|hydrogen|argon|helium|orchestrator|wtu/i;
   const qKind = (g) => {
     if (!g || typeof g !== 'object') return 'other';
     const w = g.windows, m = (s) => (Q_CL.test(s) ? 'claude' : Q_GM.test(s) ? 'gemini' : '');
@@ -274,7 +274,7 @@
     if (!list.length) return null;
     const byK = (k) => list.find((g) => qKind(g) === k), ms = String(model || '').toLowerCase();
     const pickG = /claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b/.test(ms) ? byK('claude')
-      : /gemini|carbon|hydrogen|neon|argon|orchestrator|pro|flash/.test(ms) ? byK('gemini') : null;
+      : /gemini|carbon|hydrogen|neon|argon|helium|orchestrator|pro|flash/.test(ms) ? byK('gemini') : null;
     return pickG || list.find(hasQWin) || byK('gemini') || list[0];
   };
   const resolveQuotaGroup = (gs, m, w) => {

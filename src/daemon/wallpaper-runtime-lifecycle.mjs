@@ -19,10 +19,16 @@ export function resolveDlcContextOptions(ctx, baseDir) {
     ? path.resolve(ctx.dlcDir.trim())
     : (typeof dlcOpts.dlcDir === 'string' && dlcOpts.dlcDir.trim() ? path.resolve(dlcOpts.dlcDir.trim()) : '');
   const legacyDlcDir = path.join(baseDir, 'dlc');
+  const gitRepoDir = typeof dlcOpts.gitRepoDir === 'string' && dlcOpts.gitRepoDir.trim()
+    ? dlcOpts.gitRepoDir.trim()
+    : (typeof ctx?.rpc?.channelOrchestrator?._gitRepoDir === 'string' && ctx.rpc.channelOrchestrator._gitRepoDir.trim()
+      ? ctx.rpc.channelOrchestrator._gitRepoDir.trim()
+      : '');
   return {
     ...dlcOpts,
     baseDir: explicitBase,
     ...(explicitDlcDir ? { dlcDir: explicitDlcDir } : {}),
+    ...(gitRepoDir ? { gitRepoDir } : {}),
     pluginDir: dlcOpts.pluginDir || baseDir,
     legacyDlcDir: dlcOpts.legacyDlcDir || legacyDlcDir,
   };
@@ -42,6 +48,8 @@ export async function executeSceneDlcUninstall({
       purgePrefs,
       wallpaperConfigPath: lifecycleOptions.wallpaperConfigPath,
       geminiConfigDir: lifecycleOptions.sidecarConfigDir,
+      configJsonPath: path.join(baseDir, 'config.json'),
+      stopRuntime: async () => { await triggerBroadcastRefresh(ctx); },
     });
     if (res?.ok) res.refreshed = await triggerBroadcastRefresh(ctx);
     return res;

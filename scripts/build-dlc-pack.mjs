@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DLC_PARADIGM_REGISTRY, OFFICIAL_PACK_KINDS, prepareDlcZipInstall } from '../src/dlc/dlc-paradigm.mjs';
+import { DLC_PARADIGM_REGISTRY, OFFICIAL_PACK_KINDS, prepareDlcZipInstall, scanCss, scanJs } from '../src/dlc/dlc-paradigm.mjs';
+import { OFFICIAL_THEME_PACK_META, resolvePackIdFromThemeId, resolveThemeIdFromPackId } from '../src/channels/theme-pack-reader.cjs';
 import { DLC_PACK_ID_RE, SHA256_HEX_RE, validateDlcPackManifest, sha256Hex } from '../src/dlc/dlc-integrity.mjs';
 import { parseSafeZipBuffer, validateZipEntryPath } from '../src/dlc/dlc-zip.mjs';
 import { assertNoSymlink } from '../src/security/net-guard.mjs';
@@ -99,7 +100,7 @@ function validatePreservedCatalogPack(rawPack, searchDirs) {
   const seenFiles = new Set();
   for (const rel of rawPack.files) {
     if (typeof rel !== 'string' || seenFiles.has(rel)) throw new Error(`invalid_existing_dlc_pack_files:${id}`);
-    const pathCheck = validateZipEntryPath(rel, { kind });
+    const pathCheck = validateZipEntryPath(rel, { kind, allowThemeJs: kind === 'theme' && id.startsWith('theme-') });
     if (!pathCheck.ok) throw new Error(`invalid_existing_dlc_pack_files:${id}:${rel}`);
     seenFiles.add(rel);
   }
@@ -115,7 +116,7 @@ function validatePreservedCatalogPack(rawPack, searchDirs) {
         throw new Error(`invalid_existing_dlc_pack_entries:${id}:${ent.path}`);
       }
       if (ent.path !== 'dlc.manifest.json') {
-        const pc = validateZipEntryPath(ent.path, { kind });
+        const pc = validateZipEntryPath(ent.path, { kind, allowThemeJs: kind === 'theme' && id.startsWith('theme-') });
         if (!pc.ok) throw new Error(`invalid_existing_dlc_pack_entries:${id}:${ent.path}`);
       }
       if (entryMap.has(ent.path)) throw new Error(`duplicate_existing_dlc_pack_entry:${id}:${ent.path}`);
@@ -274,10 +275,11 @@ export function maybeSignDlcManifest(manifest, privateKeyInput = '') {
   if (keyObj.type !== 'private' || keyObj.asymmetricKeyType !== 'ed25519') {
     throw new Error('invalid_dlc_ed25519_private_key');
   }
+  manifest.integrity.sigAlg = 'ed25519';
+  if (manifest.kind === 'theme') manifest.integrity.sigVersion = 2;
   const payload = buildDlcIntegritySignPayload(manifest);
   if (!payload) throw new Error('invalid_dlc_sign_payload');
   const sig = crypto.sign(null, Buffer.from(payload, 'utf8'), keyObj);
-  manifest.integrity.sigAlg = 'ed25519';
   manifest.integrity.signature = sig.toString('base64');
   return manifest;
 }
@@ -323,6 +325,103 @@ export function buildPeriodic3dZip({
     url: `https://rmvdesi.github.io/obsidian-prism/dlc/${path.basename(zipPath)}`,
     sha256: packageSha256, sizeBytes: zip.length, bytes: zip.length, files: [...files.keys()],
     entries: buildZipEntriesSummary(entries),
+  };
+  const { manifestPath, catalog } = mergeCatalogManifest({ resolvedOut, newSummary: summary, mergeManifest, mergeManifestPath });
+  return { ...summary, fileHashes: manifest.integrity.files, ok: true, zipPath, manifestPath, schemaVersion: catalog.schemaVersion, packs: catalog.packs };
+}
+
+function collectThemePackSourceFiles(srcDir, { includeBridge = false } = {}) {
+  const allowedExts = new Set(['.js', '.css', '.json', '.png', '.webp', '.woff2', '.glsl', '.md', '.txt']);
+  const skippedDirs = new Set(['.git', 'node_modules']);
+  const files = new Map(), realRoot = fs.realpathSync(srcDir);
+  let totalBytes = 0;
+  const walk = (cur, depth = 0) => {
+    if (depth > 8) throw new Error(`theme_pack_depth_exceeded:${cur}`);
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      if (skippedDirs.has(ent.name.toLowerCase())) continue;
+      const abs = path.join(cur, ent.name), st = fs.lstatSync(abs);
+      if (st.isSymbolicLink()) throw new Error(`refused_theme_symlink:${abs}`);
+      if (st.isDirectory()) { walk(abs, depth + 1); continue; }
+      if (!st.isFile()) continue;
+      const rel = path.relative(realRoot, fs.realpathSync(abs)).split(path.sep).join('/');
+      if (['dlc.manifest.json', 'manifest.json', '.dlc-meta.json'].includes(rel)) continue;
+      if (!includeBridge && rel.toLowerCase() === 'borealis-asset-bridge.js') continue;
+      const ext = path.posix.extname(rel).toLowerCase();
+      if (!allowedExts.has(ext)) continue;
+      if (files.size >= 128) throw new Error(`theme_pack_too_many_files:${srcDir}`);
+      totalBytes += st.size;
+      if (totalBytes > 32 * 1024 * 1024) throw new Error(`theme_pack_total_too_large:${srcDir}`);
+      const buf = fs.readFileSync(abs);
+      const reason = ext === '.js' ? scanJs(buf) : ext === '.css' ? scanCss(buf, rel) : null;
+      if (reason) throw new Error(`theme_pack_scan_${ext.slice(1)}_failed:${rel}:${reason}`);
+      files.set(rel, buf);
+    }
+  };
+  walk(srcDir);
+  if (!files.size) throw new Error(`empty_theme_pack_source:${srcDir}`);
+  return files;
+}
+
+export function buildThemePackZip({
+  packId = 'theme-borealis', themeId = '', srcDir = '', rootDir = ROOT_DIR, outDir = null,
+  version = '', name = '', description = '', minPrismVersion = '', url = '', preview = null,
+  mergeManifest = true, mergeManifestPath = '', ed25519PrivateKey = '', ed25519PublicKeys = null,
+} = {}) {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedPackId = resolvePackIdFromThemeId(packId) || String(packId || '').trim();
+  if (!DLC_PACK_ID_RE.test(resolvedPackId) || resolvedPackId === 'classic') throw new Error(`invalid_theme_pack_id:${packId}`);
+  const meta = OFFICIAL_THEME_PACK_META[resolvedPackId] || {};
+  const resolvedThemeId = resolveThemeIdFromPackId(themeId || meta.themeId || resolvedPackId);
+  const resolvedSrc = path.resolve(srcDir || path.join(resolvedRoot, 'vendor', resolvedThemeId));
+  if (!fs.existsSync(resolvedSrc)) throw new Error(`missing_theme_pack_source:${resolvedSrc}`);
+  const files = collectThemePackSourceFiles(resolvedSrc, { includeBridge: Boolean(srcDir) });
+  let existingManifest = null;
+  for (const mName of ['dlc.manifest.json', 'manifest.json']) {
+    const mp = path.join(resolvedSrc, mName);
+    if (fs.existsSync(mp)) {
+      try { existingManifest = JSON.parse(fs.readFileSync(mp, 'utf8').replace(/^\uFEFF/, '')); } catch {}
+      break;
+    }
+  }
+  const packVersion = String(version || existingManifest?.version || meta.version || '1.1.0').trim();
+  const resolvedMinV = String(minPrismVersion || existingManifest?.compat?.minPrismVersion || meta.minPrismVersion || '1.1.0-beta.5').trim();
+  const resolvedPreview = Array.isArray(preview) && preview.length ? preview : (Array.isArray(existingManifest?.preview) && existingManifest.preview.length ? existingManifest.preview : (meta.preview ? [...meta.preview] : undefined));
+  const caps = existingManifest?.capabilities && typeof existingManifest.capabilities === 'object' ? { ...existingManifest.capabilities } : (meta.capabilities ? { ...meta.capabilities } : { palette: true, lightPreset: true, darkAura: true, accentTone: true, cornerStyle: true, logoInk: true });
+  const repoUrl = String(existingManifest?.repoUrl || existingManifest?.repository || meta.repoUrl || meta.repository || '').trim();
+  const entry = existingManifest?.entry && typeof existingManifest.entry === 'object' ? existingManifest.entry : undefined;
+  const covers = existingManifest?.covers && typeof existingManifest.covers === 'object' ? existingManifest.covers : (meta.covers ? { ...meta.covers } : undefined);
+  const manifest = {
+    id: resolvedPackId, kind: 'theme', parentModule: 'appearance', themeId: resolvedThemeId,
+    name: String(name || existingManifest?.name || meta.name || resolvedThemeId).trim(), version: packVersion, compat: { minPrismVersion: resolvedMinV },
+    license: 'GPL-3.0-only', highResource: true, capabilities: caps, ...(resolvedPreview ? { preview: resolvedPreview } : {}),
+    ...(repoUrl ? { repository: repoUrl, repoUrl } : {}),
+    ...(entry ? { entry } : {}),
+    ...(covers ? { covers } : {}),
+    description: String(description || existingManifest?.description || meta.description || `${resolvedThemeId} theme DLC pack.`).trim(),
+    integrity: { algorithm: 'sha256', files: Object.fromEntries([...files].sort((a, b) => a[0].localeCompare(b[0])).map(([rel, data]) => [rel, sha256Hex(data)])) },
+  };
+  maybeSignDlcManifest(manifest, ed25519PrivateKey);
+  const manifestData = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  const entries = [{ name: 'dlc.manifest.json', data: manifestData }, ...[...files].map(([rel, data]) => ({ name: rel, data }))];
+  const zip = buildZip(entries);
+  const prepared = prepareDlcZipInstall(zip, {
+    expectedPackId: resolvedPackId, expectedKind: 'theme', currentPrismVersion: resolvedMinV,
+    ...(ed25519PublicKeys ? { trustedEd25519Pubkeys: ed25519PublicKeys } : {}),
+  }, { parseSafeZipBuffer, validateDlcPackManifest, validateZipEntryPath, sha256Hex });
+  if (!prepared.ok) throw new Error(`theme_pack_zip_self_check_failed:${prepared.reason || prepared.error}`);
+  const resolvedOut = path.resolve(outDir || path.join(resolvedRoot, 'dist', 'dlc'));
+  fs.mkdirSync(resolvedOut, { recursive: true });
+  const zipName = `${resolvedPackId}-v${packVersion}.zip`, zipPath = path.join(resolvedOut, zipName);
+  fs.writeFileSync(zipPath, zip);
+  const summary = {
+    id: resolvedPackId, kind: manifest.kind, parentModule: manifest.parentModule, themeId: manifest.themeId, name: manifest.name,
+    version: packVersion, capabilities: caps, ...(resolvedPreview ? { preview: resolvedPreview } : {}),
+    ...(repoUrl ? { repository: repoUrl, repoUrl } : {}),
+    ...(covers ? { covers } : {}),
+    license: manifest.license,
+    minPrismVersion: resolvedMinV, highResource: true, description: manifest.description,
+    url: String(url || '').trim() || `https://rmvdesi.github.io/obsidian-prism/dlc/${zipName}`,
+    sha256: prepared.actualSha, sizeBytes: zip.length, bytes: zip.length, files: [...files.keys()].sort(), entries: buildZipEntriesSummary(entries),
   };
   const { manifestPath, catalog } = mergeCatalogManifest({ resolvedOut, newSummary: summary, mergeManifest, mergeManifestPath });
   return { ...summary, fileHashes: manifest.integrity.files, ok: true, zipPath, manifestPath, schemaVersion: catalog.schemaVersion, packs: catalog.packs };
@@ -494,6 +593,8 @@ function parseCliArgs(args) {
     else if (arg === '--register-wgc-sha256') opts.registerWgcSha256 = args[++i] || '';
     else if (arg === '--allow-unregistered-dev-exe') opts.allowUnregisteredDevExe = true;
     else if (arg === '--ed25519-key') opts.ed25519Key = args[++i] || '';
+    else if (arg === '--src') opts.srcDir = args[++i] || '';
+    else if (arg === '--theme-id') opts.themeId = args[++i] || '';
   }
   return opts;
 }
@@ -526,6 +627,17 @@ function cli() {
       ...(opts.releaseTag ? { releaseTag: opts.releaseTag } : {}),
       ...(opts.url ? { url: opts.url } : {}),
       allowUnregisteredDevExe: opts.allowUnregisteredDevExe === true,
+      ...mergeOpts,
+    });
+  } else if (opts.pack && (opts.pack === 'borealis' || opts.pack.startsWith('theme-'))) {
+    result = buildThemePackZip({
+      packId: opts.pack === 'borealis' ? 'theme-borealis' : opts.pack,
+      ...(opts.themeId ? { themeId: opts.themeId } : {}),
+      ...(opts.srcDir ? { srcDir: opts.srcDir } : {}),
+      ...(opts.rootDir ? { rootDir: opts.rootDir } : {}),
+      ...(opts.outDir ? { outDir: opts.outDir } : {}),
+      ...(opts.version ? { version: opts.version } : {}),
+      ...(opts.url ? { url: opts.url } : {}),
       ...mergeOpts,
     });
   } else {

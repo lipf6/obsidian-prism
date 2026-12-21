@@ -14,6 +14,7 @@ const { createCh26Builders } = require('./builders-ch26.cjs');
 const { createCh27Builders } = require('./builders-ch27.cjs');
 const { createCh28Ch29Builders } = require('./builders-ch28-ch29.cjs');
 const { createMascotBondBuilder } = require('./builders-mascot-bond.cjs');
+const { createCh30Builders } = require('./builders-ch30.cjs');
 
 function createAllChannelBuilders({
   rootDir,
@@ -39,6 +40,7 @@ function createAllChannelBuilders({
     createCh27Builders(baseDeps),
     createCh28Ch29Builders(baseDeps),
     createMascotBondBuilder(baseDeps),
+    createCh30Builders(baseDeps),
   ];
   return Object.assign({}, ...groups);
 }

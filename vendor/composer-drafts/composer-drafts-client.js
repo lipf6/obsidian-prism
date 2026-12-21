@@ -17,8 +17,10 @@
   var RPC_MS = 6000, DEB_MS = 250, RETRY_MS = 150, INTENT_MS = 1500, HOME_TTL_MS = 3000;
   var CID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   // @host-compat composerEditor
-  var SEND_SEL = '[data-testid="input-send-button"],[data-testid="send-button"],button[aria-label*="Send" i],button[type="submit"]';
-  var SIDEBAR_SEL = '[data-testid="conversation-list-sidebar"],[data-testid="sidebar-split"]';
+  var dt = (s) => '[data-testid="' + s + '"]', SB0 = dt('conversation-list-sidebar');
+  var SEND_SEL = dt('input-send-button') + ',' + dt('send-button') + ',button[aria-label*="Send" i],button[type="submit"]';
+  var SIDEBAR_SEL = SB0 + ',' + dt('sidebar-split');
+  var MUT_IGN_SEL = 'aside,[data-side-panel-body],' + SB0 + ',' + dt('aux-pane-split') + ',' + dt('overview-panel') + ',' + dt('autoscroll-viewport');
 
   var isFn = (v) => typeof v === 'function';
   var isStr = (v) => typeof v === 'string';
@@ -102,7 +104,7 @@
 
     var destroyed = false, active = false;
     var instances = new Map(), scopeQueues = new Map(), retryTimers = new Set();
-    var globalCleanups = [], domBusUnsub = null, routeTimer = 0, unsubHistory = null;
+    var globalCleanups = [], domBusUnsub = null, routeTimer = 0, routeRaf = 0, unsubHistory = null;
     var nextGen = 1, routeEpoch = 0, lastUrl = '', docCid = null, docCidNode = null, homeSI = null;
     var isEdEmpty = (ed) => isEmpty(readEd(ed));
     var getMO = () => (win && win.MutationObserver) || G.MutationObserver || null;
@@ -432,7 +434,7 @@
     function refreshTargets() {
       if (destroyed || !active) return;
       syncEpoch(); clrDocCid();
-      var pairs = findEds(doc), nextMap = new Map(), convSc = '';
+      var pairs = findEds(doc, { fast: true }), nextMap = new Map(), convSc = '';
       for (var i = 0; i < pairs.length; i++) {
         var docOut = {}, sk = resScope(doc, win, pairs[i].rootEl, pairs[i].editor, pairs.length, liveDocCid(), docOut);
         if (!sk) continue;
@@ -471,7 +473,18 @@
 
     function flushAll() { instances.forEach(flushInst); }
     function onVis() { try { if (doc.visibilityState === 'hidden' || doc.hidden === true) flushAll(); } catch {} }
-    function schedRefresh() { CT(routeTimer); routeTimer = T(() => { routeTimer = 0; if (!destroyed && active) refreshTargets(); }, 30); }
+    function clrRouteSched() { CT(routeTimer); routeTimer = 0; if (routeRaf) { try { win.cancelAnimationFrame(routeRaf); } catch {} routeRaf = 0; } }
+    function schedRefresh() {
+      clrRouteSched();
+      routeTimer = T(() => {
+        routeTimer = 0;
+        if (!destroyed && active) {
+          var rf = win && win.requestAnimationFrame;
+          if (isFn(rf)) routeRaf = rf(() => { routeRaf = 0; !destroyed && active && refreshTargets(); });
+          else refreshTargets();
+        }
+      }, 30);
+    }
 
     function onRouteChange() {
       instances.forEach((inst) => {
@@ -507,7 +520,18 @@
       };
     }
 
+    function isRelMut(r) {
+      if (!r) return false;
+      if (r.type === 'attributes') return true;
+      var tg = r.target;
+      if (instances.size && readUrl() === lastUrl && tg && isFn(tg.closest) && tg.closest(MUT_IGN_SEL)) {
+        for (var i of instances.values()) if (i.ed.isConnected === false || (i.root && i.root.isConnected === false)) return true;
+        return false;
+      }
+      return true;
+    }
     function onDocMut(recs) {
+      if (Array.isArray(recs) && recs.length && !recs.some(isRelMut)) return;
       if (docCid === false || (Array.isArray(recs) && recs.some((r) => r && r.type === 'attributes'))) clrDocCid();
       schedRefresh();
     }
@@ -519,6 +543,7 @@
         try {
           domBusUnsub = bus.subscribe('composer-drafts-dom', onDocMut, {
             doc: doc, win: win, priority: 'low', throttleMs: 120, ignoreEditor: true,
+            filter: isRelMut,
             observeOptions: { childList: true, subtree: true, attributes: true, attributeFilter: ['data-cascade-id'] },
           });
           return;
@@ -552,7 +577,7 @@
       instances.forEach((inst) => { unbindInst(inst, true); });
       clrRetries(); flushCleanups(globalCleanups);
       if (domBusUnsub) { try { domBusUnsub(); } catch {} domBusUnsub = null; }
-      CT(routeTimer); routeTimer = 0;
+      clrRouteSched();
       if (unsubHistory) { try { unsubHistory(); } catch {} unsubHistory = null; }
     }
     function sync(nextCfg) {

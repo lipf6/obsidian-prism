@@ -179,7 +179,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
   const t8 = (i, l) => pick8(L8_T[i], l);
 
   // ── v0.9.1 Unified Quota Pools (Gemini + Claude / GPT) & Linear Depletion Forecast ──
-  const Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google|neon|carbon|hydrogen|argon|orchestrator|wtu/i;
+  const Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google|neon|carbon|hydrogen|argon|helium|orchestrator|wtu/i;
   const qKindOf = (s) => (Q_CL.test(s) ? 'claude' : Q_GM.test(s) ? 'gemini' : '');
   const quotaGroupKind = (g) => (!isObj(g) ? 'other' : qKindOf([g.id, g.groupId, g.name, g.label, g.displayName, g.windows?.['5h']?.id || g.fiveHour?.id, g.windows?.weekly?.id || g.weekly?.id].join(' ')) || (g.description && qKindOf(g.description)) || 'other');
   const Q_KIND_LBL = { claude: 'Claude / GPT', gemini: 'Gemini' };
@@ -215,9 +215,9 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
   const durSec = (d) => (!d ? 0 : isObj(d) ? toNum(d.seconds) + toNum(d.nanos) / 1e9 : toNum(d));
   const tsSec = (ts) => (!ts ? 0 : isS(ts) ? (fin(Date.parse(ts)) ? Date.parse(ts) / 1000 : toNum(ts)) : durSec(ts));
   const Q_IDX = { exhaust: 5, tight: 6, ok: 7, idle: 8 };
-  const ROLLUP_ALIAS = { model_placeholder_m318: 'Gemini 3.8 Flash (High)', model_placeholder_m319: 'Gemini 3.8 Flash (Medium)', model_placeholder_m320: 'Gemini 3.8 Flash (Low)', model_placeholder_m35: 'Claude Sonnet 4.6 (Thinking)', model_placeholder_m26: 'Claude Opus 4.6 (Thinking)', model_openai_gpt_oss_120b_medium: 'GPT-OSS 120B (Medium)' };
+  const ROLLUP_ALIAS = { model_placeholder_m318: 'Gemini 3.8 Flash (High)', model_placeholder_m319: 'Gemini 3.8 Flash (Medium)', model_placeholder_m320: 'Gemini 3.8 Flash (Low)', model_placeholder_m427: 'Gemini Carbon (High)', model_placeholder_m535: 'Gemini Neon (XHigh)', model_placeholder_m35: 'Claude Sonnet 4.6 (Thinking)', model_placeholder_m26: 'Claude Opus 4.6 (Thinking)', model_openai_gpt_oss_120b_medium: 'GPT-OSS 120B (Medium)' };
   const capW = (w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '');
-  const fmtEff = (e) => (!e || e === 'n' || e === 'tiered' ? '' : e === 'xhigh' ? 'XHigh' : e === 'extra-high' ? 'Extra High' : capW(e));
+  const fmtEff = (e) => (!e || e === 'n' || e === 'tiered' || e === 'default' ? '' : e === 'xhigh' ? 'XHigh' : e === 'extra-high' ? 'Extra High' : capW(e));
   const normRollupModel = (raw) => {
     if (!isS(raw) || !raw) return S(raw || 'Unknown');
     const t = raw.trim();
@@ -225,12 +225,12 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
     const al = ROLLUP_ALIAS[t.toLowerCase()];
     if (al) return al;
     const cl = t.replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig, '').trim();
-    const n = cl.toLowerCase().replace(/^model[-_]+(?!placeholder)/, '').replace(/(\d)[._-](\d)/g, '$1.$2').replace(/[\s()_]+/g, '-').replace(/-+$/, '');
-    let m = n.match(/^gemini-(3(?:\.\d+)?|2\.5)-(flash-lite|flash|pro|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|tiered))?$/);
+    const n = cl.toLowerCase().replace(/^model[-_]+(?!placeholder)/, '').replace(/(\d)[._-](\d)/g, '$1.$2').replace(/[\s()_]+/g, '-').replace(/(?:^|-)tiered(?=-|$)/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    let m = n.match(/^gemini-(3(?:\.\d+)?|2\.5)-(flash-lite|flash|pro|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?(?:-[a-z])?$/);
     if (m) { const f = m[2].split('-').map(capW).join(' '), e = fmtEff(m[3]); return `Gemini ${m[1]} ${f}${e ? ` (${e})` : ''}`; }
-    m = n.match(/^gemini-4-(neon|carbon|argon|hydrogen|pro|flash|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|tiered))?$/);
-    if (m) { const e = fmtEff(m[2]); return `Gemini 4 ${capW(m[1])}${e ? ` (${e})` : ''}`; }
-    m = n.match(/^gemini-4(?:\.\d+)?(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|tiered))?$/);
+    m = n.match(/^gemini-(?:4-)?(neon|carbon|argon|hydrogen|helium|pro|flash|ultra|lite)(?:-(?:[a-z]-)?(xhigh|extra-high|extra|high|medium|low|thinking|default|n)(?:-[a-z])?|-[a-z])?$/);
+    if (m) { const e = fmtEff(m[2]); return `Gemini ${capW(m[1])}${e ? ` (${e})` : ''}`; }
+    m = n.match(/^gemini-4(?:\.\d+)?(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?$/);
     if (m) { const e = fmtEff(m[1]); return `Gemini 4${e ? ` (${e})` : ''}`; }
     m = n.match(/^claude-(sonnet|opus|haiku)-(\d+(?:\.\d+)?)(?:-(thinking|extra-high|xhigh|high|medium|low|max))?(?:-\d{8})?$/);
     if (m) { const e = fmtEff(m[3]); return `Claude ${capW(m[1])} ${m[2]}${e ? ` (${e})` : ''}`; }
@@ -399,7 +399,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
       if (!list.length) return null;
       if (sid) { const hit = list.find((g) => g.id === sid || g.name === sid); if (hit) return hit; }
       const byK = (k) => list.find((g) => quotaGroupKind(g) === k), ms = (isA(models) ? models.join(' ') : S(models || '')).toLowerCase();
-      return (/claude|anthropic|sonnet|opus|haiku|gpt|openai|o1|o3|o4/.test(ms) ? byK('claude') : /gemini|carbon|hydrogen|neon|argon|orchestrator|pro|flash/.test(ms) ? byK('gemini') : null) || list.find((g) => quotaWindows(g).length > 0) || list[0];
+      return (/claude|anthropic|sonnet|opus|haiku|gpt|openai|o1|o3|o4/.test(ms) ? byK('claude') : /gemini|carbon|hydrogen|neon|argon|helium|orchestrator|pro|flash/.test(ms) ? byK('gemini') : null) || list.find((g) => quotaWindows(g).length > 0) || list[0];
     },
     groupQuotaPace: (group, langOrZh, nowMs = Date.now()) => {
       const l = resolveLang(langOrZh), forecasts = quotaWindows(group).map(([wk, b]) => quotaForecast(b, wk, nowMs)).filter(Boolean), rank = { exhaust: 3, tight: 2, ok: 1, idle: 0 };

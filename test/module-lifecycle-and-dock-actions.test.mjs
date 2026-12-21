@@ -1050,12 +1050,12 @@ test('config-reset preserves v2 FRE defaults for configVersion>=2 and supports C
     if (modId === 'customAssets') assert.equal(en.config.uiFont, 'inter');
   }
 
-  // 2b) Codex Experience Suite (Beta) composite disable/enable links codexFlow + sideStage + nativeSkin atomically
+  // 2b) Codex Experience Suite composite disable/enable links codexFlow + sideStage + nativeSkin atomically (graduated from Beta)
   currentCfg = { ...currentCfg, codexFlow: 'on', sideStage: 'on', nativeSkin: 'on' };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(currentCfg, null, 2), 'utf8');
   const cat0 = await executePrismDockAction('modules-catalog', {}, ctx);
   const suiteEntry = cat0.modules.find((m) => m.id === 'codexSuite');
-  assert.ok(suiteEntry && suiteEntry.enabled === true && suiteEntry.beta === true);
+  assert.ok(suiteEntry && suiteEntry.enabled === true && !suiteEntry.beta);
   assert.equal(cat0.modules.some((m) => m.id === 'nativeSkin'), false, 'nativeSkin must not be exposed as a module');
 
   const suiteDis = await executePrismDockAction('module-disable', { id: 'codexSuite' }, ctx);

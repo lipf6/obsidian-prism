@@ -840,7 +840,6 @@ test('PromptEnhancerService allows Fake-IP DNS under active proxy and thought sa
     name: 'Relay',
     protocol: 'openai-compat',
     baseUrl: 'http://203.0.113.20/v1',
-    apiKey: 'sk-test-proxy-fakeip-key-1234',
     defaultModel: 'gpt-4o',
     useProxy: true,
     allowInsecureHttp: true,
@@ -1660,4 +1659,39 @@ test('opencode.ai endpoints automatically attach stable x-opencode-session heade
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('PROMPT_ENHANCER_REMOVE_EXPRESSION enforces dual ownership directly without channel-teardowns .replace() patch', () => {
+  const teardowns = require('../src/channels/channel-teardowns.cjs');
+  const teardownSrc = fs.readFileSync(path.join(ROOT, 'src/channels/channel-teardowns.cjs'), 'utf8');
+  assert.equal(teardownSrc.includes('RAW_PROMPT_ENHANCER_REMOVE_EXPRESSION'), false);
+  assert.equal(/PROMPT_ENHANCER_REMOVE_EXPRESSION\.replace\(/.test(teardownSrc), false);
+  assert.equal(teardowns.PROMPT_ENHANCER_REMOVE_EXPRESSION, builders.PROMPT_ENHANCER_REMOVE_EXPRESSION);
+  for (const expr of [builders.PROMPT_ENHANCER_REMOVE_EXPRESSION, teardowns.PROMPT_ENHANCER_REMOVE_EXPRESSION]) {
+    assert.ok(expr.includes("data-ag-prism-pe-owned') === '1'"));
+    assert.ok(expr.includes("startsWith('prism-prompt-enhancer-')"));
+  }
+
+  const removed = [];
+  const makeNode = (id, attrs) => ({
+    getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
+    remove: () => removed.push(id),
+  });
+  const nodes = [
+    makeNode('owned', { 'data-ag-prism-pe-owned': '1' }),
+    makeNode('prefixed', { 'data-testid': 'prism-prompt-enhancer-panel' }),
+    makeNode('foreign', { 'data-testid': 'unrelated-node' }),
+  ];
+  const ctx = vm.createContext({
+    window: {},
+    document: {
+      getElementById: () => null,
+      documentElement: { removeAttribute() {} },
+      querySelectorAll: () => nodes,
+    },
+  });
+  ctx.globalThis = ctx;
+  const res = vm.runInContext(teardowns.PROMPT_ENHANCER_REMOVE_EXPRESSION, ctx);
+  assert.equal(res.ok, true);
+  assert.deepEqual(removed, ['owned', 'prefixed']);
 });

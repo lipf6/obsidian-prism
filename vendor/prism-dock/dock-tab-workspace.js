@@ -49,7 +49,7 @@ function renderWorkspace(ct,c){
   if(wsSt)rt.appendChild(wsSt);
   const apSub=(s)=>{curSub=SUBS.includes(s)?s:'telemetry';lSub=curSub;c?.onSubtabChange?.(curSub);wsSt?.updateStatus?.({text:`${tr(c,'swStatWsReady','Workspace')} \u00b7 ${tr(c,STK[curSub])}`});for(const id of SUBS){const p=ps[id];if(!p)continue;const on=id===curSub;p.hidden=!on;at(p,'hidden',on?null:'');at(p,'aria-hidden',on?null:'true');if(p.style)p.style.display=on?'':'none';}};
   if(Fn(kit.createSubTabs))rt.appendChild(kit.createSubTabs(c,SUBS.map((id)=>({id,label:tr(c,STK[id]),testId:`prism-ws-subtab-${id}`})),curSub,apSub));
-  const card=(gp,sc,tk,rs,ft,bt)=>{const h=M('h3',{class:'prism-card-title',text:tr(c,tk)});return M('section',{class:'prism-card'+(ft?' prism-card-featured':''),'data-prism-group':gp,'data-dock-section':sc},[(bt||sc==='context-guard')?M('div',{class:'module-name-row'},[h,M('span',{class:'micro-badge is-warn',text:'Beta'})]):h,...rs.filter(Boolean)]);};
+  const card=(gp,sc,tk,rs,ft,bt)=>{const h=M('h3',{class:'prism-card-title',text:tr(c,tk)});return M('section',{class:'prism-card'+(ft?' prism-card-featured':''),'data-prism-group':gp,'data-dock-section':sc},[bt?M('div',{class:'module-name-row'},[h,M('span',{class:'micro-badge is-warn',text:'Beta'})]):h,...rs.filter(Boolean)]);};
   const pnl=(id,ks)=>ps[id]=M('div',{class:'ws-subtab-panel','data-ws-subtab':id},ks);
   const syRb=(b,v)=>{if(!b)return;const m=B(v&&S(v).trim());b.hidden=!m;at(b,'hidden',m?null:'');b.classList?.toggle?.('is-modified',m);};
   const mkRb=(k,v,fn)=>kit.resetButton?kit.resetButton(c,{key:k,defaultValue:'',value:v,onReset:fn}):/* CH20_ELIDE_START */c?.renderResetDot?.(k)/* CH20_ELIDE_END */;

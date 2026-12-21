@@ -44,7 +44,7 @@ test('B10-1: ui-runtime.js isMascotEnabled checks cfg.features?.mascot !== false
   const src = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
   assert.match(
     src,
-    /const\s+isMascotEnabled\s*=\s*\(\)\s*=>\s*cfg\.features\?\.mascot\s*!==\s*false\s*&&\s*cfg\.mascot\s*!==\s*'off'\s*&&\s*cfg\.mascot\s*!==\s*false/,
+    /const\s+isMascotEnabled\s*=\s*\(\)\s*=>\s*(?:!isExtTheme\(\)\s*&&\s*)?cfg\.features\?\.mascot\s*!==\s*false\s*&&\s*cfg\.mascot\s*!==\s*'off'\s*&&\s*cfg\.mascot\s*!==\s*false/,
     'isMascotEnabled must guard cfg.features?.mascot !== false to avoid empty mascot stage & clearance shell (#338)'
   );
   assert.match(src, /ag-prism-composer-geom-dirty/, 'ui-runtime must emit ag-prism-composer-geom-dirty on geometry changes');

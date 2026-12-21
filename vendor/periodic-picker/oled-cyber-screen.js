@@ -59,25 +59,18 @@
     /* V14 Google DeepMind 官方四大元素模型光谱（彻底告别苍白死灰 6C 与泥棕 10Ne） */
     var ELEMENT_OPTIC_THEMES = {
       1: {
-        sculptKey: '1',
-        watermark: 'H',
-        familyPrefix: 'GEMINI 4 · 01 HYDROGEN',
-        accent: '#38BDF8',
-        secondary: '#7DD3FC',
-        lightAccent: '#0284C7',
-        lightSecondary: '#0EA5E9',
-        glow: '#BAE6FD',
-        darkBgLeft: '#0B2D42',
-        darkBgMid: '#071B2B',
-        darkBgRight: '#04101C',
-        lightBgLeft: '#D6EFFD',
-        lightBgMid: '#ECF8FF',
-        lightBgRight: '#F7FCFF',
-        pillDarkTop: '#0EA5E9',
-        pillDarkBot: '#0284C7',
-        pillLightTop: '#0EA5E9',
-        pillLightBot: '#0284C7',
-        defaultTier: 'AGILE · SKY ICE',
+        sculptKey: '1', watermark: 'H', familyPrefix: 'GEMINI 4 · 01 HYDROGEN',
+        accent: '#38BDF8', secondary: '#7DD3FC', lightAccent: '#0284C7', lightSecondary: '#0EA5E9', glow: '#BAE6FD',
+        darkBgLeft: '#0B2D42', darkBgMid: '#071B2B', darkBgRight: '#04101C',
+        lightBgLeft: '#D6EFFD', lightBgMid: '#ECF8FF', lightBgRight: '#F7FCFF',
+        pillDarkTop: '#0EA5E9', pillDarkBot: '#0284C7', pillLightTop: '#0EA5E9', pillLightBot: '#0284C7', defaultTier: 'AGILE · SKY ICE',
+      },
+      2: {
+        sculptKey: '2', watermark: 'He', familyPrefix: 'GEMINI · 02 HELIUM',
+        accent: '#2DD4BF', secondary: '#6EE7B7', lightAccent: '#0F766E', lightSecondary: '#0D9488', glow: '#99F6E4',
+        darkBgLeft: '#083331', darkBgMid: '#06201F', darkBgRight: '#041213',
+        lightBgLeft: '#D4F5EE', lightBgMid: '#EAFBF7', lightBgRight: '#F7FDFB',
+        pillDarkTop: '#14B8A6', pillDarkBot: '#0F766E', pillLightTop: '#0D9488', pillLightBot: '#0F766E', defaultTier: 'SWIFT · EMERALD',
       },
       6: {
         sculptKey: '6',
@@ -288,10 +281,11 @@
     };
 
     var EXACT_CORE_NAMES_BY_Z = {
-      1: { sym: 'H', name: 'HYDROGEN' },
-      6: { sym: 'C', name: 'CARBON' },
-      10: { sym: 'NE', name: 'NEON' },
-      18: { sym: 'AR', name: 'ARGON' },
+      1: { sym: 'H', name: 'HYDROGEN', prefix: 'GEMINI 4' },
+      2: { sym: 'HE', name: 'HELIUM', prefix: 'GEMINI' },
+      6: { sym: 'C', name: 'CARBON', prefix: 'GEMINI 4' },
+      10: { sym: 'NE', name: 'NEON', prefix: 'GEMINI 4' },
+      18: { sym: 'AR', name: 'ARGON', prefix: 'GEMINI 4' },
     };
 
     var STANDARD_ATOMIC_MASS_BY_Z = {
@@ -690,7 +684,8 @@
       }
 
       if (EXACT_CORE_NAMES_BY_Z[info.z]) {
-        return 'GEMINI 4 · ' + padNum + ' ' + EXACT_CORE_NAMES_BY_Z[info.z].name;
+        var cMeta = EXACT_CORE_NAMES_BY_Z[info.z];
+        return (cMeta.prefix || 'GEMINI 4') + ' · ' + padNum + ' ' + cMeta.name;
       }
       return 'GEMINI · ' + padNum + ' ' + (upperEnName || symStr.toUpperCase());
     }
@@ -1275,7 +1270,9 @@
         : (grainPkg && grainPkg.OLED_WALLPAPERS ? grainPkg.OLED_WALLPAPERS : null);
 
       var lookupKey = (!isAvail && !isOrchUnsupported) ? 'standby' : (tokens.sculptKey || 'standby');
-      var wpEntry = bgState.requestWp ? bgState.requestWp(modeTag, lookupKey, wpDict) : null;
+      var needHeTint = Boolean(String(lookupKey) === '2' && !(wpDict && wpDict['2']));
+      var wpFetchKey = needHeTint ? '1' : lookupKey;
+      var wpEntry = bgState.requestWp ? bgState.requestWp(modeTag, wpFetchKey, wpDict) : null;
 
       if (wpEntry && wpEntry.ready && !wpEntry.failed && wpEntry.img) {
         ctx.save();
@@ -1294,7 +1291,11 @@
           }
         }
 
-        if (tokens.isMono || isOrchUnsupported) {
+        if (needHeTint && !tokens.isMono && !isOrchUnsupported && supportsFilterProp) {
+          try {
+            ctx.filter = tokens.isLight ? 'hue-rotate(-36deg) saturate(1.12)' : 'hue-rotate(-40deg) saturate(1.15)';
+          } catch (_heErr) {}
+        } else if (tokens.isMono || isOrchUnsupported) {
           var filterApplied = false;
           /* 已命中离屏预烘焙冰封缓存时，直接零滤镜贴图，彻底避免热路径大画布 ctx.filter='blur(...)' */
           if (!usingOffscreenFrosted && supportsFilterProp) {
@@ -2009,6 +2010,7 @@
       var dict = mTag === 'light'
         ? (grainPkg.OLED_WALLPAPERS_LIGHT || grainPkg.OLED_WALLPAPERS)
         : grainPkg.OLED_WALLPAPERS;
+      if (kId === '2' && dict && !dict['2'] && dict['1']) kId = '1';
       if (!dict) return false;
       var pool = getSharedPoolForRoot(rt);
       var ent = requestPoolWallpaperEntry(rt, pool, mTag, kId, dict);

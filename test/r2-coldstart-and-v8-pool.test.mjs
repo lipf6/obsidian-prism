@@ -1214,8 +1214,9 @@ test('Wave 5 Slice 5-C: install-plugin.cjs macOS launcher boot.mjs detection & i
     });
     assert.equal(res1.ok, true);
     assert.equal(spawnedCalls.length, 1);
+    assert.equal(spawnedCalls[0].args[0], '--max-old-space-size=768', 'installPlugin must cap daemon heap at 768 MB');
     assert.equal(
-      spawnedCalls[0].args[0],
+      spawnedCalls[0].args[1],
       path.join(targetWithBoot, 'sidecars', 'daemon', 'boot.mjs'),
       'installPlugin must spawn boot.mjs when present'
     );
@@ -1239,8 +1240,9 @@ test('Wave 5 Slice 5-C: install-plugin.cjs macOS launcher boot.mjs detection & i
     });
     assert.equal(res2.ok, true);
     assert.equal(spawnedCalls.length, 2);
+    assert.equal(spawnedCalls[1].args[0], '--max-old-space-size=768', 'installPlugin fallback must cap daemon heap at 768 MB');
     assert.equal(
-      spawnedCalls[1].args[0],
+      spawnedCalls[1].args[1],
       path.join(targetNoBoot, 'sidecars', 'daemon', 'main.mjs'),
       'installPlugin must fall back to main.mjs when boot.mjs is absent'
     );

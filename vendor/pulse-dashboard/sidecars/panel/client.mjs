@@ -2,7 +2,7 @@
 // Integrated & adapted for Obsidian Prism under GPL-3.0-only compatibility terms.
 // Risk #0 Hardened: 100% Host In-Renderer renderer-proxy transport (zero bare node:http LS connections or process/log token probing).
 import { TrajectoryReader } from './trajectory-reader.mjs';
-import { quotaAccountHash } from '../../../../src/daemon/quota-guard.mjs';
+import { quotaAccountHash, quotaContextKey } from '../../../../src/daemon/quota-guard.mjs';
 
 const MAX_PROXY_BYTES = 8 * 1024 * 1024;
 const PROXY_BYTES_EXACT_MARGIN = 512 * 1024;
@@ -493,9 +493,23 @@ export class AntigravityClient {
     const scope = this._resolveScopeKey();
     const slot = this._discoverySlot(scope);
     const server = await this.discover(false, scope);
+    let reqBody = body, guardKey = '';
+    if (method === 'GetUserStatus' && body?.forceRefresh === true && this._quotaForceRefreshGuard) {
+      guardKey = quotaContextKey(scope, slot.accountHash || 'anon');
+      const prep = this._quotaForceRefreshGuard.prepare(body, guardKey, false);
+      reqBody = prep.body;
+      this._lastQuotaCooldownMs = prep.downgraded && prep.remainingMs > 0 ? prep.remainingMs : 0;
+    } else if (method === 'GetUserStatus') {
+      this._lastQuotaCooldownMs = 0;
+    }
     try {
-      const result = await this._callRendererProxy(method, body, scope);
-      if (method === 'GetUserStatus') slot.accountHash = quotaAccountHash(result?.userStatus?.email);
+      const result = await this._callRendererProxy(method, reqBody, scope);
+      if (method === 'GetUserStatus') {
+        slot.accountHash = quotaAccountHash(result?.userStatus?.email);
+        if (reqBody?.forceRefresh === true && this._quotaForceRefreshGuard) {
+          this._quotaForceRefreshGuard.recordSuccess(result, quotaContextKey(scope, slot.accountHash || 'anon'));
+        }
+      }
       return result;
     } catch (error) {
       if (error?.nonTransport || NON_TRANSPORT_PROXY_ERR_RE.test(String(error?.message || ''))) throw error;

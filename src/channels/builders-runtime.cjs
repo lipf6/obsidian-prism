@@ -437,7 +437,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   })()`, codeHash);
   }
 
-  // ── Channel 30: Project Git Status Badge (vendor/project-git/project-git-client.js) ──
+  // ── Channel 31: Project Git Status Badge (vendor/project-git/project-git-client.js) ──
   function readCompiledProjectGitAssets(opts = null) {
     const filePath = path.join(rootDir, 'vendor', 'project-git', 'project-git-client.js');
     if (!fs.existsSync(filePath)) {

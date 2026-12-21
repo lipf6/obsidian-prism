@@ -1,4 +1,4 @@
-// Obsidian Prism - Ch18 Project Git Badge (侧栏项目行「+增 -删 · N 待提交」角标；数据经 Ch6 Inline Diff 绑定向守护进程只读拉取)
+// Obsidian Prism - Ch31 Project Git Badge (侧栏项目行「+增 -删 · N 待提交」角标；数据经 Ch6 Inline Diff 绑定向守护进程只读拉取)
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -202,6 +202,7 @@
           domTimer = 0;
           renderAll();
         }, DOM_DEBOUNCE_MS);
+        domTimer?.unref?.();
       });
       observer.observe(list, { childList: true, subtree: true });
     }
@@ -232,6 +233,7 @@
       }
       const id = reqSeq;
       inflight = { id, timer: setTimeout(() => { if (inflight && inflight.id === id) inflight = null; }, RPC_TIMEOUT_MS) };
+      inflight.timer?.unref?.();
       if (safe(() => { call(payload); return true; }) !== true) {
         clearTimeout(inflight.timer);
         inflight = null;
@@ -245,6 +247,7 @@
         refresh();
         schedule();
       }, POLL_MS);
+      pollTimer?.unref?.();
     }
 
     const onVisibility = () => { if (!doc.hidden) refresh(); };

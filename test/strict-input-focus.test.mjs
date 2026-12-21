@@ -614,3 +614,62 @@ test('9. Codex P1/P2 regression: Tab/Shift+Tab navigation, allowReturnFocus, and
   assert.equal(Object.prototype.hasOwnProperty.call(SubTextArea.prototype, 'focus'), false, 'Child prototype must not retain own .focus shadow after destroy()');
   assert.equal(env.MockHTMLElement.prototype.focus, env.origProtoFocus);
 });
+
+test('10. Selection popup Quote & Side Question buttons authorize composer focus return without loosening popup padding', () => {
+  const env = createFocusEnv();
+  const guard = strictFocus.mountStrictInputFocus({ win: env.win, doc: env.doc, now: env.getNow });
+
+  const popup = env.doc.createElement('div');
+  popup.className = 'selection-quote-popup';
+  const pill = env.doc.createElement('div');
+  pill.className = 'agy-selection-pill';
+  const quoteBtn = env.doc.createElement('button');
+  quoteBtn.setAttribute('data-testid', 'selection-quote-button');
+  const quoteLabel = env.doc.createElement('span');
+  quoteLabel.textContent = 'Quote';
+  quoteBtn.appendChild(quoteLabel);
+  const btwBtn = env.doc.createElement('button');
+  btwBtn.setAttribute('data-testid', 'selection-btw-button');
+  const genericBtn = env.doc.createElement('button');
+  pill.appendChild(quoteBtn);
+  pill.appendChild(btwBtn);
+  pill.appendChild(genericBtn);
+  popup.appendChild(pill);
+  env.doc.body.appendChild(popup);
+
+  // Clicking non-button popup padding must NOT grant focus auth
+  env.triggerPointerDown(popup);
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.doc.body, 'Non-button popup background must not unlock composer focus');
+
+  // Even right after Enter send (postSendBlock active), clicking Quote (via child span) allows focus return
+  env.triggerPointerDown(env.mainEditor);
+  env.mainEditor.focus();
+  env.triggerKeyDown({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false });
+  assert.equal(guard.getStats().postSendBlocking, true);
+  env.doc.activeElement = env.doc.body;
+  env.triggerPointerDown(quoteLabel);
+  assert.equal(guard.getStats().postSendBlocking, false);
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.mainEditor, 'Clicking selection-quote-button must allow focus return to main composer');
+
+  // Clicking selection-btw-button allows focus return (e.g. side question composer)
+  env.mainEditor.blur();
+  env.triggerPointerDown(btwBtn);
+  env.subTextarea.focus();
+  assert.equal(env.doc.activeElement, env.subTextarea, 'Clicking selection-btw-button must allow focus return');
+
+  // Clicking an unlabeled button inside .agy-selection-pill also works via fallback class match
+  env.subTextarea.blur();
+  env.triggerPointerDown(genericBtn);
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.mainEditor, 'Button inside .agy-selection-pill must allow focus return');
+
+  // Auth expires normally after authWindowMs
+  env.mainEditor.blur();
+  env.advance(1200);
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.doc.body, 'Selection action auth window must expire normally');
+
+  guard.destroy();
+});

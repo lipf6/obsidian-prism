@@ -43,7 +43,7 @@
     var EFFORT_LABELS_ZH_TW={off:'關閉',minimal:'極低',low:'低思考',medium:'中思考',high:'高思考',xhigh:'超高',max:'極高'};
 
     var MODEL_TRIGGER_TEXT_RE =
-      /(?:gemini|hydrogen|carbon|neon|argon|flash|claude|sonnet|opus|haiku|gpt|openai|o1|o3|o4|codex|orchestrator|编排|调度器)/i;
+      /(?:gemini|hydrogen|helium|carbon|neon|argon|flash|claude|sonnet|opus|haiku|gpt|openai|o1|o3|o4|codex|orchestrator|编排|调度器)/i;
 
     var EXCLUDED_FAMILY_RE =
       /\b(?:orchestrator|claude|anthropic|sonnet|opus|haiku|gpt|openai|codex|deepseek|llama|mistral|qwen)\b|\bo[134](?:-[a-z0-9]+)?\b|编排|调度器/i;
@@ -52,140 +52,132 @@
       /\s*[（(]\s*(超高|极高|超深|高思考|中思考|低思考|极低|最低|深度思考|思考中?|中等|高|中|低|自动|关闭)\s*[)）]\s*$/;
 
     var EN_EFFORT_PAREN_RE =
-      /\s*\(\s*(off|minimal|low|medium|med|high|xhigh|extra|max|auto)(?:\s+thinking)?\s*\)\s*$/i;
+      /\s*\(\s*(off|minimal|low|medium|med|high|xhigh|extra(?:\s+high)?|max|auto)(?:\s+thinking)?\s*\)\s*$/i;
 
-    /* Compact 90-slot main periodic table (18 cols x 7 rows):
-       [z, symbol, name, zh, mass, row, col, group, numLabel?] */
+    /* Compact 90-slot main periodic table (18 cols x 7 rows): [z,sym,name,zh,mass,row,col,group,numLabel?] */
     var RAW_SLOTS_90 = [
-      [1, 'H', 'Hydrogen', '氢', '1.008', 1, 1, 'nonmetal'],
-      [2, 'He', 'Helium', '氦', '4.0026', 1, 18, 'noble'],
-
-      [3, 'Li', 'Lithium', '锂', '6.94', 2, 1, 'alkali'],
-      [4, 'Be', 'Beryllium', '铍', '9.0122', 2, 2, 'alkaline'],
-      [5, 'B', 'Boron', '硼', '10.81', 2, 13, 'metalloid'],
-      [6, 'C', 'Carbon', '碳', '12.011', 2, 14, 'nonmetal'],
-      [7, 'N', 'Nitrogen', '氮', '14.007', 2, 15, 'nonmetal'],
-      [8, 'O', 'Oxygen', '氧', '15.999', 2, 16, 'nonmetal'],
-      [9, 'F', 'Fluorine', '氟', '18.998', 2, 17, 'halogen'],
-      [10, 'Ne', 'Neon', '氖', '20.180', 2, 18, 'noble'],
-
-      [11, 'Na', 'Sodium', '钠', '22.990', 3, 1, 'alkali'],
-      [12, 'Mg', 'Magnesium', '镁', '24.305', 3, 2, 'alkaline'],
-      [13, 'Al', 'Aluminium', '铝', '26.982', 3, 13, 'post-transition'],
-      [14, 'Si', 'Silicon', '硅', '28.085', 3, 14, 'metalloid'],
-      [15, 'P', 'Phosphorus', '磷', '30.974', 3, 15, 'nonmetal'],
-      [16, 'S', 'Sulfur', '硫', '32.06', 3, 16, 'nonmetal'],
-      [17, 'Cl', 'Chlorine', '氯', '35.45', 3, 17, 'halogen'],
-      [18, 'Ar', 'Argon', '氩', '39.948', 3, 18, 'noble'],
-
-      [19, 'K', 'Potassium', '钾', '39.098', 4, 1, 'alkali'],
-      [20, 'Ca', 'Calcium', '钙', '40.078', 4, 2, 'alkaline'],
-      [21, 'Sc', 'Scandium', '钪', '44.956', 4, 3, 'transition'],
-      [22, 'Ti', 'Titanium', '钛', '47.867', 4, 4, 'transition'],
-      [23, 'V', 'Vanadium', '钒', '50.942', 4, 5, 'transition'],
-      [24, 'Cr', 'Chromium', '铬', '51.996', 4, 6, 'transition'],
-      [25, 'Mn', 'Manganese', '锰', '54.938', 4, 7, 'transition'],
-      [26, 'Fe', 'Iron', '铁', '55.845', 4, 8, 'transition'],
-      [27, 'Co', 'Cobalt', '钴', '58.933', 4, 9, 'transition'],
-      [28, 'Ni', 'Nickel', '镍', '58.693', 4, 10, 'transition'],
-      [29, 'Cu', 'Copper', '铜', '63.546', 4, 11, 'transition'],
-      [30, 'Zn', 'Zinc', '锌', '65.38', 4, 12, 'transition'],
-      [31, 'Ga', 'Gallium', '镓', '69.723', 4, 13, 'post-transition'],
-      [32, 'Ge', 'Germanium', '锗', '72.630', 4, 14, 'metalloid'],
-      [33, 'As', 'Arsenic', '砷', '74.922', 4, 15, 'metalloid'],
-      [34, 'Se', 'Selenium', '硒', '78.971', 4, 16, 'nonmetal'],
-      [35, 'Br', 'Bromine', '溴', '79.904', 4, 17, 'halogen'],
-      [36, 'Kr', 'Krypton', '氪', '83.798', 4, 18, 'noble'],
-
-      [37, 'Rb', 'Rubidium', '铷', '85.468', 5, 1, 'alkali'],
-      [38, 'Sr', 'Strontium', '锶', '87.62', 5, 2, 'alkaline'],
-      [39, 'Y', 'Yttrium', '钇', '88.906', 5, 3, 'transition'],
-      [40, 'Zr', 'Zirconium', '锆', '91.224', 5, 4, 'transition'],
-      [41, 'Nb', 'Niobium', '铌', '92.906', 5, 5, 'transition'],
-      [42, 'Mo', 'Molybdenum', '钼', '95.95', 5, 6, 'transition'],
-      [43, 'Tc', 'Technetium', '锝', '98', 5, 7, 'transition'],
-      [44, 'Ru', 'Ruthenium', '钌', '101.07', 5, 8, 'transition'],
-      [45, 'Rh', 'Rhodium', '铑', '102.91', 5, 9, 'transition'],
-      [46, 'Pd', 'Palladium', '钯', '106.42', 5, 10, 'transition'],
-      [47, 'Ag', 'Silver', '银', '107.87', 5, 11, 'transition'],
-      [48, 'Cd', 'Cadmium', '镉', '112.41', 5, 12, 'transition'],
-      [49, 'In', 'Indium', '铟', '114.82', 5, 13, 'post-transition'],
-      [50, 'Sn', 'Tin', '锡', '118.71', 5, 14, 'post-transition'],
-      [51, 'Sb', 'Antimony', '锑', '121.76', 5, 15, 'metalloid'],
-      [52, 'Te', 'Tellurium', '碲', '127.60', 5, 16, 'metalloid'],
-      [53, 'I', 'Iodine', '碘', '126.90', 5, 17, 'halogen'],
-      [54, 'Xe', 'Xenon', '氙', '131.29', 5, 18, 'noble'],
-
-      [55, 'Cs', 'Caesium', '铯', '132.91', 6, 1, 'alkali'],
-      [56, 'Ba', 'Barium', '钡', '137.33', 6, 2, 'alkaline'],
-      [57, 'La', 'Lanthanum', '镧', '138.91', 6, 3, 'lanthanoid', '57-71'],
-      [72, 'Hf', 'Hafnium', '铪', '178.49', 6, 4, 'transition'],
-      [73, 'Ta', 'Tantalum', '钽', '180.95', 6, 5, 'transition'],
-      [74, 'W', 'Tungsten', '钨', '183.84', 6, 6, 'transition'],
-      [75, 'Re', 'Rhenium', '铼', '186.21', 6, 7, 'transition'],
-      [76, 'Os', 'Osmium', '锇', '190.23', 6, 8, 'transition'],
-      [77, 'Ir', 'Iridium', '铱', '192.22', 6, 9, 'transition'],
-      [78, 'Pt', 'Platinum', '铂', '195.08', 6, 10, 'transition'],
-      [79, 'Au', 'Gold', '金', '196.97', 6, 11, 'transition'],
-      [80, 'Hg', 'Mercury', '汞', '200.59', 6, 12, 'transition'],
-      [81, 'Tl', 'Thallium', '铊', '204.38', 6, 13, 'post-transition'],
-      [82, 'Pb', 'Lead', '铅', '207.2', 6, 14, 'post-transition'],
-      [83, 'Bi', 'Bismuth', '铋', '208.98', 6, 15, 'post-transition'],
-      [84, 'Po', 'Polonium', '钋', '209', 6, 16, 'metalloid'],
-      [85, 'At', 'Astatine', '砹', '210', 6, 17, 'halogen'],
-      [86, 'Rn', 'Radon', '氡', '222', 6, 18, 'noble'],
-
-      [87, 'Fr', 'Francium', '钫', '223', 7, 1, 'alkali'],
-      [88, 'Ra', 'Radium', '镭', '226', 7, 2, 'alkaline'],
-      [89, 'Ac', 'Actinium', '锕', '227', 7, 3, 'actinoid', '89-103'],
-      [104, 'Rf', 'Rutherfordium', '𬬻', '267', 7, 4, 'transition'],
-      [105, 'Db', 'Dubnium', '𬭊', '268', 7, 5, 'transition'],
-      [106, 'Sg', 'Seaborgium', '𬭳', '269', 7, 6, 'transition'],
-      [107, 'Bh', 'Bohrium', '𬭛', '270', 7, 7, 'transition'],
-      [108, 'Hs', 'Hassium', '𬭶', '277', 7, 8, 'transition'],
-      [109, 'Mt', 'Meitnerium', '鿏', '278', 7, 9, 'transition'],
-      [110, 'Ds', 'Darmstadtium', '𫟼', '281', 7, 10, 'transition'],
-      [111, 'Rg', 'Roentgenium', '𬬭', '282', 7, 11, 'transition'],
-      [112, 'Cn', 'Copernicium', '鎶', '285', 7, 12, 'transition'],
-      [113, 'Nh', 'Nihonium', '鉨', '286', 7, 13, 'post-transition'],
-      [114, 'Fl', 'Flerovium', '𫓧', '289', 7, 14, 'post-transition'],
-      [115, 'Mc', 'Moscovium', '镆', '290', 7, 15, 'post-transition'],
-      [116, 'Lv', 'Livermorium', '𫟷', '293', 7, 16, 'post-transition'],
-      [117, 'Ts', 'Tennessine', '鿬', '294', 7, 17, 'halogen'],
-      [118, 'Og', 'Oganesson', '鿫', '294', 7, 18, 'noble'],
+      [1,'H','Hydrogen','氢','1.008',1,1,'nonmetal'],
+      [2,'He','Helium','氦','4.0026',1,18,'noble'],
+      [3,'Li','Lithium','锂','6.94',2,1,'alkali'],
+      [4,'Be','Beryllium','铍','9.0122',2,2,'alkaline'],
+      [5,'B','Boron','硼','10.81',2,13,'metalloid'],
+      [6,'C','Carbon','碳','12.011',2,14,'nonmetal'],
+      [7,'N','Nitrogen','氮','14.007',2,15,'nonmetal'],
+      [8,'O','Oxygen','氧','15.999',2,16,'nonmetal'],
+      [9,'F','Fluorine','氟','18.998',2,17,'halogen'],
+      [10,'Ne','Neon','氖','20.180',2,18,'noble'],
+      [11,'Na','Sodium','钠','22.990',3,1,'alkali'],
+      [12,'Mg','Magnesium','镁','24.305',3,2,'alkaline'],
+      [13,'Al','Aluminium','铝','26.982',3,13,'post-transition'],
+      [14,'Si','Silicon','硅','28.085',3,14,'metalloid'],
+      [15,'P','Phosphorus','磷','30.974',3,15,'nonmetal'],
+      [16,'S','Sulfur','硫','32.06',3,16,'nonmetal'],
+      [17,'Cl','Chlorine','氯','35.45',3,17,'halogen'],
+      [18,'Ar','Argon','氩','39.948',3,18,'noble'],
+      [19,'K','Potassium','钾','39.098',4,1,'alkali'],
+      [20,'Ca','Calcium','钙','40.078',4,2,'alkaline'],
+      [21,'Sc','Scandium','钪','44.956',4,3,'transition'],
+      [22,'Ti','Titanium','钛','47.867',4,4,'transition'],
+      [23,'V','Vanadium','钒','50.942',4,5,'transition'],
+      [24,'Cr','Chromium','铬','51.996',4,6,'transition'],
+      [25,'Mn','Manganese','锰','54.938',4,7,'transition'],
+      [26,'Fe','Iron','铁','55.845',4,8,'transition'],
+      [27,'Co','Cobalt','钴','58.933',4,9,'transition'],
+      [28,'Ni','Nickel','镍','58.693',4,10,'transition'],
+      [29,'Cu','Copper','铜','63.546',4,11,'transition'],
+      [30,'Zn','Zinc','锌','65.38',4,12,'transition'],
+      [31,'Ga','Gallium','镓','69.723',4,13,'post-transition'],
+      [32,'Ge','Germanium','锗','72.630',4,14,'metalloid'],
+      [33,'As','Arsenic','砷','74.922',4,15,'metalloid'],
+      [34,'Se','Selenium','硒','78.971',4,16,'nonmetal'],
+      [35,'Br','Bromine','溴','79.904',4,17,'halogen'],
+      [36,'Kr','Krypton','氪','83.798',4,18,'noble'],
+      [37,'Rb','Rubidium','铷','85.468',5,1,'alkali'],
+      [38,'Sr','Strontium','锶','87.62',5,2,'alkaline'],
+      [39,'Y','Yttrium','钇','88.906',5,3,'transition'],
+      [40,'Zr','Zirconium','锆','91.224',5,4,'transition'],
+      [41,'Nb','Niobium','铌','92.906',5,5,'transition'],
+      [42,'Mo','Molybdenum','钼','95.95',5,6,'transition'],
+      [43,'Tc','Technetium','锝','98',5,7,'transition'],
+      [44,'Ru','Ruthenium','钌','101.07',5,8,'transition'],
+      [45,'Rh','Rhodium','铑','102.91',5,9,'transition'],
+      [46,'Pd','Palladium','钯','106.42',5,10,'transition'],
+      [47,'Ag','Silver','银','107.87',5,11,'transition'],
+      [48,'Cd','Cadmium','镉','112.41',5,12,'transition'],
+      [49,'In','Indium','铟','114.82',5,13,'post-transition'],
+      [50,'Sn','Tin','锡','118.71',5,14,'post-transition'],
+      [51,'Sb','Antimony','锑','121.76',5,15,'metalloid'],
+      [52,'Te','Tellurium','碲','127.60',5,16,'metalloid'],
+      [53,'I','Iodine','碘','126.90',5,17,'halogen'],
+      [54,'Xe','Xenon','氙','131.29',5,18,'noble'],
+      [55,'Cs','Caesium','铯','132.91',6,1,'alkali'],
+      [56,'Ba','Barium','钡','137.33',6,2,'alkaline'],
+      [57,'La','Lanthanum','镧','138.91',6,3,'lanthanoid','57-71'],
+      [72,'Hf','Hafnium','铪','178.49',6,4,'transition'],
+      [73,'Ta','Tantalum','钽','180.95',6,5,'transition'],
+      [74,'W','Tungsten','钨','183.84',6,6,'transition'],
+      [75,'Re','Rhenium','铼','186.21',6,7,'transition'],
+      [76,'Os','Osmium','锇','190.23',6,8,'transition'],
+      [77,'Ir','Iridium','铱','192.22',6,9,'transition'],
+      [78,'Pt','Platinum','铂','195.08',6,10,'transition'],
+      [79,'Au','Gold','金','196.97',6,11,'transition'],
+      [80,'Hg','Mercury','汞','200.59',6,12,'transition'],
+      [81,'Tl','Thallium','铊','204.38',6,13,'post-transition'],
+      [82,'Pb','Lead','铅','207.2',6,14,'post-transition'],
+      [83,'Bi','Bismuth','铋','208.98',6,15,'post-transition'],
+      [84,'Po','Polonium','钋','209',6,16,'metalloid'],
+      [85,'At','Astatine','砹','210',6,17,'halogen'],
+      [86,'Rn','Radon','氡','222',6,18,'noble'],
+      [87,'Fr','Francium','钫','223',7,1,'alkali'],
+      [88,'Ra','Radium','镭','226',7,2,'alkaline'],
+      [89,'Ac','Actinium','锕','227',7,3,'actinoid','89-103'],
+      [104,'Rf','Rutherfordium','𬬻','267',7,4,'transition'],
+      [105,'Db','Dubnium','𬭊','268',7,5,'transition'],
+      [106,'Sg','Seaborgium','𬭳','269',7,6,'transition'],
+      [107,'Bh','Bohrium','𬭛','270',7,7,'transition'],
+      [108,'Hs','Hassium','𬭶','277',7,8,'transition'],
+      [109,'Mt','Meitnerium','鿏','278',7,9,'transition'],
+      [110,'Ds','Darmstadtium','𫟼','281',7,10,'transition'],
+      [111,'Rg','Roentgenium','𬬭','282',7,11,'transition'],
+      [112,'Cn','Copernicium','鎶','285',7,12,'transition'],
+      [113,'Nh','Nihonium','鉨','286',7,13,'post-transition'],
+      [114,'Fl','Flerovium','𫓧','289',7,14,'post-transition'],
+      [115,'Mc','Moscovium','镆','290',7,15,'post-transition'],
+      [116,'Lv','Livermorium','𫟷','293',7,16,'post-transition'],
+      [117,'Ts','Tennessine','鿬','294',7,17,'halogen'],
+      [118,'Og','Oganesson','鿫','294',7,18,'noble'],
     ];
 
-    /* Remaining f-block elements (58..71 -> slot 57, 90..103 -> slot 89) so all 118 IUPAC elements match */
+    /* Remaining f-block elements (58..71 -> slot 57, 90..103 -> slot 89) */
     var RAW_FBLOCK_28 = [
-      [58, 'Ce', 'Cerium', '铈', '140.12', 57, 'lanthanoid'],
-      [59, 'Pr', 'Praseodymium', '镨', '140.91', 57, 'lanthanoid'],
-      [60, 'Nd', 'Neodymium', '钕', '144.24', 57, 'lanthanoid'],
-      [61, 'Pm', 'Promethium', '钷', '145', 57, 'lanthanoid'],
-      [62, 'Sm', 'Samarium', '钐', '150.36', 57, 'lanthanoid'],
-      [63, 'Eu', 'Europium', '铕', '151.96', 57, 'lanthanoid'],
-      [64, 'Gd', 'Gadolinium', '钆', '157.25', 57, 'lanthanoid'],
-      [65, 'Tb', 'Terbium', '铽', '158.93', 57, 'lanthanoid'],
-      [66, 'Dy', 'Dysprosium', '镝', '162.50', 57, 'lanthanoid'],
-      [67, 'Ho', 'Holmium', '钬', '164.93', 57, 'lanthanoid'],
-      [68, 'Er', 'Erbium', '铒', '167.26', 57, 'lanthanoid'],
-      [69, 'Tm', 'Thulium', '铥', '168.93', 57, 'lanthanoid'],
-      [70, 'Yb', 'Ytterbium', '镱', '173.05', 57, 'lanthanoid'],
-      [71, 'Lu', 'Lutetium', '镥', '174.97', 57, 'lanthanoid'],
-
-      [90, 'Th', 'Thorium', '钍', '232.04', 89, 'actinoid'],
-      [91, 'Pa', 'Protactinium', '镤', '231.04', 89, 'actinoid'],
-      [92, 'U', 'Uranium', '铀', '238.03', 89, 'actinoid'],
-      [93, 'Np', 'Neptunium', '镎', '237', 89, 'actinoid'],
-      [94, 'Pu', 'Plutonium', '钚', '244', 89, 'actinoid'],
-      [95, 'Am', 'Americium', '镅', '243', 89, 'actinoid'],
-      [96, 'Cm', 'Curium', '锔', '247', 89, 'actinoid'],
-      [97, 'Bk', 'Berkelium', '锫', '247', 89, 'actinoid'],
-      [98, 'Cf', 'Californium', '锎', '251', 89, 'actinoid'],
-      [99, 'Es', 'Einsteinium', '锿', '252', 89, 'actinoid'],
-      [100, 'Fm', 'Fermium', '镄', '257', 89, 'actinoid'],
-      [101, 'Md', 'Mendelevium', '钔', '258', 89, 'actinoid'],
-      [102, 'No', 'Nobelium', '锘', '259', 89, 'actinoid'],
-      [103, 'Lr', 'Lawrencium', '铹', '266', 89, 'actinoid'],
+      [58,'Ce','Cerium','铈','140.12',57,'lanthanoid'],
+      [59,'Pr','Praseodymium','镨','140.91',57,'lanthanoid'],
+      [60,'Nd','Neodymium','钕','144.24',57,'lanthanoid'],
+      [61,'Pm','Promethium','钷','145',57,'lanthanoid'],
+      [62,'Sm','Samarium','钐','150.36',57,'lanthanoid'],
+      [63,'Eu','Europium','铕','151.96',57,'lanthanoid'],
+      [64,'Gd','Gadolinium','钆','157.25',57,'lanthanoid'],
+      [65,'Tb','Terbium','铽','158.93',57,'lanthanoid'],
+      [66,'Dy','Dysprosium','镝','162.50',57,'lanthanoid'],
+      [67,'Ho','Holmium','钬','164.93',57,'lanthanoid'],
+      [68,'Er','Erbium','铒','167.26',57,'lanthanoid'],
+      [69,'Tm','Thulium','铥','168.93',57,'lanthanoid'],
+      [70,'Yb','Ytterbium','镱','173.05',57,'lanthanoid'],
+      [71,'Lu','Lutetium','镥','174.97',57,'lanthanoid'],
+      [90,'Th','Thorium','钍','232.04',89,'actinoid'],
+      [91,'Pa','Protactinium','镤','231.04',89,'actinoid'],
+      [92,'U','Uranium','铀','238.03',89,'actinoid'],
+      [93,'Np','Neptunium','镎','237',89,'actinoid'],
+      [94,'Pu','Plutonium','钚','244',89,'actinoid'],
+      [95,'Am','Americium','镅','243',89,'actinoid'],
+      [96,'Cm','Curium','锔','247',89,'actinoid'],
+      [97,'Bk','Berkelium','锫','247',89,'actinoid'],
+      [98,'Cf','Californium','锎','251',89,'actinoid'],
+      [99,'Es','Einsteinium','锿','252',89,'actinoid'],
+      [100,'Fm','Fermium','镄','257',89,'actinoid'],
+      [101,'Md','Mendelevium','钔','258',89,'actinoid'],
+      [102,'No','Nobelium','锘','259',89,'actinoid'],
+      [103,'Lr','Lawrencium','铹','266',89,'actinoid'],
     ];
 
     var ELEMENT_BY_NAME = new Map();
@@ -248,27 +240,17 @@
     };
 
     var ELEMENT_LORE = {
-      1: {
-        en: 'Group 1 · Reactive Nonmetal · Agile High-Throughput Reasoning',
-        zh: '第 1 族 · 活泼非金属 · 轻量疾速高吞吐推理核',
-      },
-      6: {
-        en: 'Group 14 · Tetravalent Carbon Core · Flagship Deep Synthesis',
-        zh: '第 14 族 · 四价碳基核心 · 旗舰深度推理与工程主力',
-      },
-      10: {
-        en: 'Group 18 · Noble Gas · Luminous Low-Latency Multimodal',
-        zh: '第 18 族 · 稀有气体 · 灵动多模态与敏捷响应核',
-      },
-      18: {
-        en: 'Group 18 · Noble Gas · Balanced Precision & Visual Craft',
-        zh: '第 18 族 · 稀有气体 · 视觉审美与均衡分析核',
-      },
+      1: { en: 'Group 1 · Reactive Nonmetal · Agile High-Throughput Reasoning', zh: '第 1 族 · 活泼非金属 · 轻量疾速高吞吐推理核' },
+      2: { en: 'Group 18 · Noble Gas · Speed & Efficiency Execution Core', zh: '第 18 族 · 稀有气体 · 501.6nm 翡翠青碧高速高效执行核' },
+      6: { en: 'Group 14 · Tetravalent Carbon Core · Flagship Deep Synthesis', zh: '第 14 族 · 四价碳基核心 · 旗舰深度推理与工程主力' },
+      10: { en: 'Group 18 · Noble Gas · Luminous Low-Latency Multimodal', zh: '第 18 族 · 稀有气体 · 灵动多模态与敏捷响应核' },
+      18: { en: 'Group 18 · Noble Gas · Balanced Precision & Visual Craft', zh: '第 18 族 · 稀有气体 · 视觉审美与均衡分析核' },
     };
 
     /* V14.1 Theme-Native Frosted Hairline Micro-Badge Palette Resolver */
     var MINI_BADGE_SOUL_HEX = {
       1: { dark: '#56C8FA', light: '#0284C7' },
+      2: { dark: '#2DD4BF', light: '#0F766E' },
       6: { dark: '#669DF6', light: '#2563EB' },
       10: { dark: '#F4845F', light: '#D95D24' },
       18: { dark: '#9B7DF7', light: '#6D28D9' },
@@ -325,61 +307,20 @@
     /* V14 Google DeepMind Official Spectrum HUD Gem Tokens */
     var CORE_FOUR_ELEMENTS = [
       { slotZ: 1, symbol: 'H' },
+      { slotZ: 2, symbol: 'He' },
       { slotZ: 6, symbol: 'C' },
       { slotZ: 10, symbol: 'Ne' },
-      { slotZ: 18, symbol: 'Ar' },
     ];
 
     var HUD_GEM_STYLES = {
-      1: {
-        dot: 'linear-gradient(135deg, #38BDF8 0%, #7DD3FC 55%, #BAE6FD 100%)',
-        glow: 'rgba(56, 189, 248, 0.36)',
-        ring: 'rgba(56, 189, 248, 0.24)',
-        haloDark: 'rgba(56, 189, 248, 0.032)',
-        haloLight: 'rgba(2, 132, 199, 0.024)',
-      },
-      6: {
-        dot: 'linear-gradient(135deg, #2563EB 0%, #3B82F6 50%, #67E8F9 100%)',
-        glow: 'rgba(59, 130, 246, 0.38)',
-        ring: 'rgba(96, 165, 250, 0.26)',
-        haloDark: 'rgba(59, 130, 246, 0.034)',
-        haloLight: 'rgba(29, 78, 216, 0.024)',
-      },
-      10: {
-        dot: 'linear-gradient(135deg, #FF5A3D 0%, #FF6B4A 52%, #FFB347 100%)',
-        glow: 'rgba(255, 107, 74, 0.38)',
-        ring: 'rgba(255, 138, 92, 0.25)',
-        haloDark: 'rgba(255, 107, 74, 0.032)',
-        haloLight: 'rgba(234, 88, 12, 0.024)',
-      },
-      18: {
-        dot: 'linear-gradient(135deg, #3B66F5 0%, #7C5CFF 55%, #A78BFA 100%)',
-        glow: 'rgba(124, 92, 255, 0.38)',
-        ring: 'rgba(139, 92, 246, 0.26)',
-        haloDark: 'rgba(124, 92, 255, 0.034)',
-        haloLight: 'rgba(109, 40, 217, 0.024)',
-      },
-      fallback: {
-        dot: 'linear-gradient(180deg, #60A5FA 0%, #3B82F6 100%)',
-        glow: 'rgba(59, 130, 246, 0.34)',
-        ring: 'rgba(96, 165, 250, 0.22)',
-        haloDark: 'rgba(59, 130, 246, 0.048)',
-        haloLight: 'rgba(37, 99, 235, 0.036)',
-      },
-      monoDark: {
-        dot: 'linear-gradient(180deg, #F1F5F9 0%, #CBD5E1 100%)',
-        glow: 'rgba(226, 232, 240, 0.36)',
-        ring: 'rgba(226, 232, 240, 0.22)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(100, 116, 139, 0.045)',
-      },
-      monoLight: {
-        dot: 'linear-gradient(180deg, #334155 0%, #0F172A 100%)',
-        glow: 'rgba(51, 65, 85, 0.26)',
-        ring: 'rgba(51, 65, 85, 0.18)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(71, 85, 105, 0.045)',
-      },
+      1: { dot: 'linear-gradient(135deg,#38BDF8 0%,#7DD3FC 55%,#BAE6FD 100%)', glow: 'rgba(56,189,248,0.36)', ring: 'rgba(56,189,248,0.24)', haloDark: 'rgba(56,189,248,0.032)', haloLight: 'rgba(2,132,199,0.024)' },
+      2: { dot: 'linear-gradient(135deg,#10B981 0%,#2DD4BF 54%,#99F6E4 100%)', glow: 'rgba(45,212,191,0.36)', ring: 'rgba(94,234,212,0.25)', haloDark: 'rgba(45,212,191,0.032)', haloLight: 'rgba(15,118,110,0.024)' },
+      6: { dot: 'linear-gradient(135deg,#2563EB 0%,#3B82F6 50%,#67E8F9 100%)', glow: 'rgba(59,130,246,0.38)', ring: 'rgba(96,165,250,0.26)', haloDark: 'rgba(59,130,246,0.034)', haloLight: 'rgba(29,78,216,0.024)' },
+      10: { dot: 'linear-gradient(135deg,#FF5A3D 0%,#FF6B4A 52%,#FFB347 100%)', glow: 'rgba(255,107,74,0.38)', ring: 'rgba(255,138,92,0.25)', haloDark: 'rgba(255,107,74,0.032)', haloLight: 'rgba(234,88,12,0.024)' },
+      18: { dot: 'linear-gradient(135deg,#3B66F5 0%,#7C5CFF 55%,#A78BFA 100%)', glow: 'rgba(124,92,255,0.38)', ring: 'rgba(139,92,246,0.26)', haloDark: 'rgba(124,92,255,0.034)', haloLight: 'rgba(109,40,217,0.024)' },
+      fallback: { dot: 'linear-gradient(180deg,#60A5FA 0%,#3B82F6 100%)', glow: 'rgba(59,130,246,0.34)', ring: 'rgba(96,165,250,0.22)', haloDark: 'rgba(59,130,246,0.048)', haloLight: 'rgba(37,99,235,0.036)' },
+      monoDark: { dot: 'linear-gradient(180deg,#F1F5F9 0%,#CBD5E1 100%)', glow: 'rgba(226,232,240,0.36)', ring: 'rgba(226,232,240,0.22)', haloDark: 'rgba(208,216,230,0.058)', haloLight: 'rgba(100,116,139,0.045)' },
+      monoLight: { dot: 'linear-gradient(180deg,#334155 0%,#0F172A 100%)', glow: 'rgba(51,65,85,0.26)', ring: 'rgba(51,65,85,0.18)', haloDark: 'rgba(208,216,230,0.058)', haloLight: 'rgba(71,85,105,0.045)' },
     };
 
     function parseHexRgb255(hex, fallbackRgb) {
@@ -523,14 +464,22 @@
         defaultTier: 'high',
       },
       1: {
-        sciName: 'HLE-D',
-        sweName: 'AutoBench',
-        tps: 168,
+        sciName: 'HLE-D', sweName: 'AutoBench', tps: 168,
         tiers: {
           low: { aa: 38, term: 18.5, sci: 32.2, swe: 60.5 },
           medium: { aa: 46, term: 41.2, sci: 46.5, swe: 68.4 },
           high: { aa: 51, term: 54.0, sci: 54.6, swe: 74.2 },
           xhigh: { aa: 54, term: 53.5, sci: 58.8, swe: 76.1 },
+        },
+        defaultTier: 'high',
+      },
+      2: {
+        sciName: 'HLE-D', sweName: 'AutoBench', tps: 195,
+        tiers: {
+          low: { aa: 41, term: 26.4, sci: 36.8, swe: 63.2 },
+          medium: { aa: 49, term: 46.8, sci: 49.4, swe: 71.0 },
+          high: { aa: 54, term: 58.2, sci: 57.6, swe: 76.5 },
+          xhigh: { aa: 57, term: 60.4, sci: 62.1, swe: 78.4 },
         },
         defaultTier: 'high',
       },
@@ -582,19 +531,16 @@
 
     var ELEMENT_SPEC_PROFILES = {
       1: {
-        badge: '01 · H · AGILE',
-        accentHex: '#38BDF8',
-        secondaryHex: '#7DD3FC',
-        accentHexLight: '#0284C7',
-        secondaryHexLight: '#0EA5E9',
-        glowRgba: 'rgba(56, 189, 248, 0.28)',
-        roleTag: 'HIGH-THROUGHPUT',
-        switchSpecZh: 'Sky-Ice Crystal',
-        switchSpecEn: 'Sky-Ice Crystal',
-        taglineZh: '第 1 族活泼非金属 · 轻量疾速高吞吐并发推理核',
-        taglineEn: 'Group 1 Reactive Nonmetal · Agile High-Throughput Reasoning Core',
-        scenesZh: ['高频检索', '512K 并发', '极速响应'],
-        scenesEn: ['Fast Search', '512K Shard', 'Low Latency'],
+        badge: '01 · H · AGILE', accentHex: '#38BDF8', secondaryHex: '#7DD3FC', accentHexLight: '#0284C7', secondaryHexLight: '#0EA5E9',
+        glowRgba: 'rgba(56, 189, 248, 0.28)', roleTag: 'HIGH-THROUGHPUT', switchSpecZh: 'Sky-Ice Crystal', switchSpecEn: 'Sky-Ice Crystal',
+        taglineZh: '第 1 族活泼非金属 · 轻量疾速高吞吐并发推理核', taglineEn: 'Group 1 Reactive Nonmetal · Agile High-Throughput Reasoning Core',
+        scenesZh: ['高频检索', '512K 并发', '极速响应'], scenesEn: ['Fast Search', '512K Shard', 'Low Latency'],
+      },
+      2: {
+        badge: '02 · He · SWIFT', accentHex: '#2DD4BF', secondaryHex: '#6EE7B7', accentHexLight: '#0F766E', secondaryHexLight: '#0D9488',
+        glowRgba: 'rgba(45, 212, 191, 0.28)', roleTag: 'EMERALD · FAST', switchSpecZh: 'Emerald-Jade Crystal', switchSpecEn: 'Emerald-Jade Crystal',
+        taglineZh: '第 18 族稀有气体 · 501.6nm 翡翠青碧高速高效执行核', taglineEn: 'Group 18 Noble Gas · Speed & Efficiency Execution Core',
+        scenesZh: ['高速执行', '512K 并发', '敏捷迭代'], scenesEn: ['Fast Exec', '512K Fast', 'Agile Flow'],
       },
       6: {
         badge: '06 · C · PRO',
@@ -785,51 +731,45 @@
     }
 
     function normalizeEnEffortWord(word) {
-      var w = String(word || '').toLowerCase();
-      if (w === 'extra') return 'xhigh';
+      var w = String(word || '').toLowerCase().replace(/\s+/g, '');
+      if (w === 'extra' || w === 'extrahigh') return 'xhigh';
       if (w === 'med') return 'medium';
       return w;
     }
 
-    function stripEffortSuffixFromLabel(rawLabel) {
+    var BARE_EN_SPACE_RE = /\s+(extra\s+high|xhigh|extra|max|high|medium|med|low|minimal|off)\s*$/i;
+    var BARE_EN_HYPHEN_RE = /[\s-]+(extra[\s-]+high|xhigh|extra|max|high|medium|med|low|minimal|off)\s*$/i;
+    var BARE_ZH_EFFORT_RE =
+      /\s+(超高思考|极高思考|高思考|中等思考|中思考|低思考|极低思考|最低思考|超深|超高|极高|中等|极低|最低|自动|关闭|高|中|低)\s*$/;
+
+    function parseEffortSuffix(rawLabel, allowHyphen) {
       var clean = String(rawLabel || '').replace(/^.*?\bcurrent:\s*/i, '').trim();
       var effort = '';
       var hasExplicit = false;
-      var zhM = ZH_EFFORT_PAREN_RE.exec(clean);
-      if (zhM) {
-        effort = normalizeZhEffortWord(zhM[1]);
-        clean = clean.slice(0, zhM.index).trim();
-        hasExplicit = true;
-      } else {
-        var enM = EN_EFFORT_PAREN_RE.exec(clean);
-        if (enM) {
-          effort = normalizeEnEffortWord(enM[1]);
-          clean = clean.slice(0, enM.index).trim();
-          hasExplicit = true;
-        } else {
-          var bareEn = /\s+(extra\s+high|xhigh|extra|max|high|medium|med|low|minimal|off)\s*$/i.exec(clean);
-          if (bareEn) {
-            var rEff = bareEn[1].toLowerCase().replace(/\s+/g, '');
-            effort = rEff === 'extrahigh' ? 'xhigh' : normalizeEnEffortWord(rEff);
-            clean = clean.slice(0, bareEn.index).trim();
-            hasExplicit = true;
-          } else {
-            var bareZh =
-              /\s+(超高思考|极高思考|高思考|中等思考|中思考|低思考|极低思考|最低思考|超深|超高|极高|中等|极低|最低|自动|关闭|高|中|低)\s*$/.exec(
-                clean
-              );
-            if (bareZh) {
-              effort = normalizeZhEffortWord(bareZh[1].replace(/思考$/, ''));
-              clean = clean.slice(0, bareZh.index).trim();
-              hasExplicit = true;
-            }
-          }
-        }
+      var m = ZH_EFFORT_PAREN_RE.exec(clean);
+      if (m) {
+        effort = normalizeZhEffortWord(m[1]);
+      } else if ((m = EN_EFFORT_PAREN_RE.exec(clean))) {
+        effort = normalizeEnEffortWord(m[1]);
+      } else if ((m = (allowHyphen ? BARE_EN_HYPHEN_RE : BARE_EN_SPACE_RE).exec(clean))) {
+        var rEff = m[1].toLowerCase().replace(allowHyphen ? /[\s-]+/g : /\s+/g, '');
+        effort = rEff === 'extrahigh' ? 'xhigh' : normalizeEnEffortWord(rEff);
+      } else if ((m = BARE_ZH_EFFORT_RE.exec(clean))) {
+        effort = normalizeZhEffortWord(m[1].replace(/思考$/, ''));
       }
+      if (m) {
+        clean = clean.slice(0, m.index).trim();
+        hasExplicit = true;
+      }
+      return { baseName: clean, effort: effort, hasExplicitEffort: hasExplicit };
+    }
+
+    function stripEffortSuffixFromLabel(rawLabel) {
+      var r = parseEffortSuffix(rawLabel, false);
       return {
-        baseName: clean || String(rawLabel || '').trim(),
-        effort: effort && EFFORT_LABELS[effort] ? effort : '',
-        hasExplicitEffort: hasExplicit,
+        baseName: r.baseName || String(rawLabel || '').trim(),
+        effort: r.effort && EFFORT_LABELS[r.effort] ? r.effort : '',
+        hasExplicitEffort: r.hasExplicitEffort,
       };
     }
 
@@ -853,41 +793,10 @@
         return null;
       }
 
-      var baseName = rawLabel.replace(/^.*?\bcurrent:\s*/i, '').trim();
-      var effort = '';
-      var hasExplicitEffort = false;
-
-      var zhMatch = ZH_EFFORT_PAREN_RE.exec(baseName);
-      if (zhMatch) {
-        effort = normalizeZhEffortWord(zhMatch[1]);
-        baseName = baseName.slice(0, zhMatch.index).trim();
-        hasExplicitEffort = true;
-      } else {
-        var enMatch = EN_EFFORT_PAREN_RE.exec(baseName);
-        if (enMatch) {
-          effort = normalizeEnEffortWord(enMatch[1]);
-          baseName = baseName.slice(0, enMatch.index).trim();
-          hasExplicitEffort = true;
-        } else {
-          var bareEnMatch = /\s+(extra\s+high|xhigh|extra|max|high|medium|med|low|minimal|off)\s*$/i.exec(baseName);
-          if (bareEnMatch) {
-            var rawEff = bareEnMatch[1].toLowerCase().replace(/\s+/g, '');
-            effort = rawEff === 'extrahigh' ? 'xhigh' : normalizeEnEffortWord(rawEff);
-            baseName = baseName.slice(0, bareEnMatch.index).trim();
-            hasExplicitEffort = true;
-          } else {
-            var bareZhMatch =
-              /\s+(超高思考|极高思考|高思考|中等思考|中思考|低思考|极低思考|最低思考|超深|超高|极高|中等|极低|最低|自动|关闭|高|中|低)\s*$/.exec(
-                baseName
-              );
-            if (bareZhMatch) {
-              effort = normalizeZhEffortWord(bareZhMatch[1].replace(/思考$/, ''));
-              baseName = baseName.slice(0, bareZhMatch.index).trim();
-              hasExplicitEffort = true;
-            }
-          }
-        }
-      }
+      var parsed = parseEffortSuffix(rawLabel, true);
+      var baseName = parsed.baseName;
+      var effort = parsed.effort;
+      var hasExplicitEffort = parsed.hasExplicitEffort;
 
       if (!baseName || EXCLUDED_FAMILY_RE.test(baseName)) return null;
       if (effort === 'auto') return null;

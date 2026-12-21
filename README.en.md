@@ -11,6 +11,11 @@ This pointer file is preserved so existing links and external bookmarks never br
 - **Changelog**: [**`CHANGELOG.md`**](./CHANGELOG.md)
 - **License & Notices**: [`LICENSE`](./LICENSE) · [`NOTICE`](./NOTICE) · [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) · [`.github/SECURITY.md`](./.github/SECURITY.md) · [`docs/CODE_SIGNING_POLICY.md`](./docs/CODE_SIGNING_POLICY.md)
 
+## Ecosystem & Support
+
+- **Friend Project**: [**Ad Astra Theme for Antigravity**](https://github.com/Apollyonin/astra-theme-antigravity) (by `@Apollyonin`) — deep runtime coexistence and isolation adaptation completed for safe combined installation.
+- **Voluntary Support**: Obsidian Prism and all official DLC extensions are **permanently 100% free and open-source (`GPL-3.0-only`)** with **zero paid-only features or perks**. Voluntary coffees via [**Ko-fi**](https://ko-fi.com/rmvdesi) (international) or [**Afdian (爱发电)**](https://afdian.com/a/RMvdesi) (domestic China) support ongoing maintenance.
+
 ## Summary Disclaimer (5 Dimensions)
 
 Read the full disclaimer in [**`README.md`**](./README.md#disclaimer--safety-boundaries) or [**`docs/README.zh-CN.md`**](./docs/README.zh-CN.md#免责声明与安全边界说明):

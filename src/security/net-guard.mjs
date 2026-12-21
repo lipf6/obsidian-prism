@@ -118,6 +118,40 @@ export function isPublicDomainHost(rawHost) {
   return labels.length >= 2 && labels.every((label) => label.length > 0 && label.length <= 63);
 }
 
+/** Normalize and deduplicate pre-validated IP strings/records into { address, family } entries. */
+export function normalizePinnedAddresses(rawAddresses) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of Array.isArray(rawAddresses) ? rawAddresses : rawAddresses ? [rawAddresses] : []) {
+    const address = String(typeof entry === 'string' ? entry : entry?.address || '').trim().replace(/^\[|\]$/g, '');
+    const family = net.isIP(address);
+    if (!family || seen.has(address)) continue;
+    seen.add(address);
+    out.push({ address, family });
+  }
+  return out;
+}
+
+/** Build a Node http/https lookup callback strictly pinned to pre-validated addresses (supports Happy Eyeballs). */
+export function createPinnedLookup(pinnedList) {
+  const list = normalizePinnedAddresses(pinnedList);
+  return (_host, opts, cb) => {
+    const fn = typeof opts === 'function' ? opts : cb;
+    if (typeof fn !== 'function') return;
+    const rawFam = typeof opts === 'number' ? opts : opts?.family;
+    const want = rawFam === 'IPv4' ? 4 : rawFam === 'IPv6' ? 6 : Number(rawFam) || 0;
+    const matched = want === 4 || want === 6 ? list.filter((e) => e.family === want) : list;
+    process.nextTick(() => {
+      if (matched.length === 0) {
+        fn(Object.assign(new Error('No pinned address matching family'), { code: 'ENOTFOUND' }));
+        return;
+      }
+      if (opts && typeof opts === 'object' && opts.all) fn(null, matched);
+      else fn(null, matched[0].address, matched[0].family);
+    });
+  };
+}
+
 /**
  * 零权限只读检测是否存在活跃 TUN/VPN 虚拟网卡特征（仅读取 os.networkInterfaces，绝不启动外部子进程）。
  */
@@ -219,6 +253,30 @@ function extractEmbeddedIpv4FromIpv6(h) {
     return [h[1] >> 8, h[1] & 0xff, h[2] >> 8, h[2] & 0xff];
   }
   return null;
+}
+
+export const REMOTE_HTTP_CREDENTIALS_ERROR = 'API credentials require HTTPS for non-loopback endpoints unless allowInsecureHttp is explicitly enabled. For plain HTTP without opting in, use HTTPS or enable allowInsecureHttp.';
+
+const MODEL_CREDENTIAL_HEADERS = new Set(['authorization', 'x-api-key', 'x-goog-api-key']);
+
+export function isRemoteInsecureHttpWithCredentials(rawUrl, apiKey = '', headers = null, allowInsecureHttp = false) {
+  let url;
+  try {
+    url = rawUrl instanceof URL ? rawUrl : new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' || isExplicitLoopbackHost(url.hostname)) return false;
+  if (allowInsecureHttp === true) return false;
+  if (url.username || url.password || String(apiKey || '').trim()) return true;
+
+  const entries = Array.isArray(headers) ? headers
+    : typeof headers?.entries === 'function' ? headers.entries()
+      : Object.entries(headers || {});
+  for (const [name, value] of entries) {
+    if (MODEL_CREDENTIAL_HEADERS.has(String(name).trim().toLowerCase()) && String(value || '').trim()) return true;
+  }
+  return false;
 }
 
 export function isExplicitLoopbackHost(rawHost) {

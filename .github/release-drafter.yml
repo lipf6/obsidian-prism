@@ -27,7 +27,7 @@ categories:
       - 'area/daemon'
       - 'area/installer'
 
-  - title: 'Localization (9 Locales) / 多语种本地化'
+  - title: 'Localization (11 Locales) / 多语种本地化'
     labels:
       - 'area/i18n'
 

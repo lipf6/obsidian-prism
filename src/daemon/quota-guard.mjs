@@ -78,6 +78,7 @@ export function isValidQuotaSuccess(result) {
   }
   if ('groups' in result || 'buckets' in result) return false;
   if ('userStatus' in result) {
+    if (Array.isArray(result.quotaSummary?.groups) && result.quotaSummary.groups.some(hasUsableWindowOrBucket)) return true;
     const configs = result.userStatus?.cascadeModelConfigData?.clientModelConfigs;
     if (!Array.isArray(configs)) return false;
     return configs.some((cfg) => {

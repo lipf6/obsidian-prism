@@ -19,6 +19,8 @@ import {
   isClashFakeIp,
   isPrivateOrReservedIp,
   isLanModelEndpoint,
+  isRemoteInsecureHttpWithCredentials,
+  REMOTE_HTTP_CREDENTIALS_ERROR,
   verifyOutboundUrlSafety,
   atomicWriteFileExclusiveSync,
   atomicWriteFileExclusiveAsync,
@@ -1638,13 +1640,14 @@ export class ThoughtTranslatorService {
       ...(!useProxy ? { proxyMode: effectiveProxyMode, networkInterfacesFn: this._networkInterfacesFn, platform: this._proxyPlatform || process.platform } : {}),
     });
     if (this._machineTransport) return this._machineTransport({ url, init: safeInit, channel, proxy: useProxy ? proxy : null, engine, routeId });
-    const pinnedIp = Array.isArray(safety?.resolvedAddresses) ? safety.resolvedAddresses[0] || '' : '';
+    const pinnedAddrs = Array.isArray(safety?.resolvedAddresses) ? safety.resolvedAddresses : [];
+    const pinnedIp = pinnedAddrs[0] || '';
     if (useProxy && !this._hasCustomFetch) return this._fetchViaProxy(url, safeInit, proxy, pinnedIp, Boolean(safety?.unresolvedForProxy));
     const directPin = pinnedIp && !isExplicitLoopbackHost(safety.host)
       ? pinnedIp
       : (safety?.loopback && net.isIP(safety.host) === 0 ? '127.0.0.1' : '');
     if (!this._hasCustomFetch && directPin) {
-      return this._fetchPinnedDirect(url, safeInit, directPin, { allowTunFakeIp: Boolean(safety?.tunFakeIp) });
+      return this._fetchPinnedDirect(url, safeInit, directPin, { allowTunFakeIp: Boolean(safety?.tunFakeIp), pinnedAddresses: isExplicitLoopbackHost(safety.host) ? undefined : pinnedAddrs });
     }
     if (!this.fetchImpl) throw new Error('Fetch unavailable in runtime');
     return this.fetchImpl(url, safeInit);
@@ -1657,6 +1660,7 @@ export class ThoughtTranslatorService {
         allowInsecureHttp: allowHttp,
         allowPrivateIp: this._allowPrivateIp || reqOpts?.lan === true,
         allowTunFakeIp: reqOpts?.allowTunFakeIp === true,
+        pinnedAddresses: reqOpts?.pinnedAddresses,
         tlsOptions: this._proxyTlsOptions,
         maxResponseBytes: MAX_STREAM_BYTES,
       });
@@ -1667,8 +1671,11 @@ export class ThoughtTranslatorService {
   }
 
   async _request(url, init = {}, proxyOverride = null, reqOpts = null) {
-    const safeInit = { ...(init && typeof init === 'object' ? init : {}), redirect: 'error' };
     const allowHttp = reqOpts?.allowInsecureHttp !== undefined ? Boolean(reqOpts.allowInsecureHttp) : this._allowInsecureHttp;
+    if (isRemoteInsecureHttpWithCredentials(url, '', init?.headers, allowHttp)) {
+      throw Object.assign(new Error(REMOTE_HTTP_CREDENTIALS_ERROR), { code: 'INSECURE_HTTP' });
+    }
+    const safeInit = { ...(init && typeof init === 'object' ? init : {}), redirect: 'error' };
     const lan = isLanModelEndpoint(url, allowHttp);
     const proxy = !lan && !this._hasCustomFetch ? await this._resolveProxyForUrlAsync(url, proxyOverride) : null;
     const effectiveProxyMode = this._resolveEffectiveProxyMode(proxyOverride);
@@ -1680,13 +1687,14 @@ export class ThoughtTranslatorService {
       allowUnresolvedForProxy: Boolean(proxy), allowPrivateIp: this._allowPrivateIp || lan,
       ...(!proxy ? { proxyMode: effectiveProxyMode, networkInterfacesFn: this._networkInterfacesFn, platform: this._proxyPlatform || process.platform } : {}),
     });
-    const pinnedIp = Array.isArray(safety?.resolvedAddresses) ? safety.resolvedAddresses[0] || '' : '';
+    const pinnedAddrs = Array.isArray(safety?.resolvedAddresses) ? safety.resolvedAddresses : [];
+    const pinnedIp = pinnedAddrs[0] || '';
     if (proxy) return this._fetchViaProxy(url, safeInit, proxy, pinnedIp, Boolean(safety?.unresolvedForProxy), { allowInsecureHttp: allowHttp });
     const directPin = pinnedIp && !isExplicitLoopbackHost(safety.host)
       ? pinnedIp
       : (safety?.loopback && net.isIP(safety.host) === 0 ? '127.0.0.1' : '');
     if (!this._hasCustomFetch && directPin) {
-      return this._fetchPinnedDirect(url, safeInit, directPin, { lan, allowInsecureHttp: allowHttp, allowTunFakeIp: Boolean(safety?.tunFakeIp) });
+      return this._fetchPinnedDirect(url, safeInit, directPin, { lan, allowInsecureHttp: allowHttp, allowTunFakeIp: Boolean(safety?.tunFakeIp), pinnedAddresses: isExplicitLoopbackHost(safety.host) ? undefined : pinnedAddrs });
     }
     if (!this.fetchImpl) throw new Error('Fetch unavailable in runtime');
     return this.fetchImpl(url, safeInit);

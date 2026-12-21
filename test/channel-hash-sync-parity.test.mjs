@@ -52,6 +52,7 @@ const ALL_ENABLED_CFG = Object.freeze({
   codexFlow: 'on',
   sideStage: 'on',
   nativeSkin: 'on',
+  themeId: 'borealis',
 });
 
 const FORMERLY_MISMATCHED_IDS = Object.freeze([
@@ -239,14 +240,23 @@ function makeHostVmSandbox(extra = {}) {
   return { doc, sandbox, ctx, cleanup };
 }
 
-test('1. All 30 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extract exact codeHash without sha256 fallback and match runtime probe', () => {
-  assert.equal(cdp.CHANNEL_REGISTRY.length, 30, 'Expected all 30 registered channels');
+test('1. All 31 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extract exact codeHash without sha256 fallback and match runtime probe', () => {
+  assert.equal(cdp.CHANNEL_REGISTRY.length, 31, 'Expected all 31 registered channels');
 
   const extractedById = new Map();
   const exprById = new Map();
   for (const ch of cdp.CHANNEL_REGISTRY) {
-    assert.equal(ch.shouldEnable(ALL_ENABLED_CFG), true, `Channel ${ch.id} should be enabled under ALL_ENABLED_CFG`);
-    const expr = String(ch._buildForReport(ALL_ENABLED_CFG, { noDiskCache: true }) || '');
+    const chCfg = ch.id === 'mascot' || ch.id === 'mascotBond' ? { ...ALL_ENABLED_CFG, themeId: 'classic' } : ALL_ENABLED_CFG;
+    assert.equal(ch.shouldEnable(chCfg), true, `Channel ${ch.id} should be enabled under ALL_ENABLED_CFG`);
+    let expr = String(ch._buildForReport(chCfg, { noDiskCache: true }) || '');
+    if (ch.id === 'themePack' && !expr) {
+      const cssText = ':root{--ag-sample-theme:1;}';
+      const cssDigest = crypto.createHash('sha256').update(cssText, 'utf8').digest('hex');
+      expr = String(cdp.buildThemePackChannel(
+        { ...chCfg, themeId: 'sample-ext' },
+        { noDiskCache: true, externalTheme: { id: 'sample-ext', cssText, manifest: { id: 'sample-ext', kind: 'theme', entry: 'theme.css', integrity: { algorithm: 'sha256', files: { 'theme.css': cssDigest } } } } }
+      ) || '');
+    }
     assert.ok(expr.length > 0, `Channel ${ch.id} must build non-empty expression`);
     const bytes = Buffer.byteLength(expr, 'utf8');
     assert.ok(bytes <= ch.budgetBytes, `Channel ${ch.id} (${bytes} B) must remain <= ${ch.budgetBytes} B`);
@@ -277,7 +287,7 @@ test('1. All 30 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extr
   assert.ok(stubHash && stubHash !== crypto.createHash('sha256').update(stubExpr).digest('hex').slice(0, 16));
 
   const bondCoreMod = require(path.join(ROOT, 'src', 'channels', 'builders-mascot-bond.cjs'));
-  const bondCoreExpr = bondCoreMod.buildMascotBondCoreExpression(ALL_ENABLED_CFG, { noDiskCache: true });
+  const bondCoreExpr = bondCoreMod.buildMascotBondCoreExpression({ ...ALL_ENABLED_CFG, themeId: 'classic' }, { noDiskCache: true });
   const bondCoreHash = extractTargetCodeHash(bondCoreExpr);
   assert.match(bondCoreExpr, /^\/\*#h:[A-Za-z0-9._-]+\*\//, 'Ch10.5 mascotBondCore must carry canonical /*#h:<hash>*/ header');
   assert.ok(bondCoreHash && bondCoreHash !== crypto.createHash('sha256').update(bondCoreExpr).digest('hex').slice(0, 16));
@@ -303,7 +313,7 @@ test('1. All 30 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extr
 
     const { sandbox, ctx, cleanup } = makeHostVmSandbox({
       __agPrism: {
-        getState: () => ({ cfg: { ...ALL_ENABLED_CFG } }),
+        getState: () => ({ cfg: id === 'mascot' || id === 'mascotBond' ? { ...ALL_ENABLED_CFG, themeId: 'classic' } : { ...ALL_ENABLED_CFG } }),
         sync() {},
         syncTelemetry() {},
         syncAbsorbed() {},
@@ -618,13 +628,14 @@ test('4. Ring 3A: dock-shell.js sync(sameCfg) triggers 0 clearNode(main) rebuild
     assert.equal(shadow.activeElement, editInput);
     assert.equal(editInput.value, 'sk-draft-unsaved-key');
 
-    // 4) When user is NOT editing and switches to Appearance, genuine palette change DOES update main
+    // 4) When user is NOT editing and switches to Appearance, genuine appearance key change (cornerStyle) DOES update main
     shadow.activeElement = null;
     dock.switchTab('appearance');
     mainClearCount = 0;
-    dock.sync({ ...dock.getState().config, palette: 'obsidian' });
+    const nextMotion = dock.getState().config.motionLevel === 'subtle' ? 'ultra' : 'subtle';
+    dock.sync({ ...dock.getState().config, motionLevel: nextMotion });
     assert.ok(mainClearCount >= 1, 'Genuine visible-tab config change without active input focus must update main');
-    assert.equal(dock.getState().config.palette, 'obsidian');
+    assert.equal(dock.getState().config.motionLevel, nextMotion);
 
     // 5) Immediately syncing same Appearance config again -> 0 clearNode(main)!
     mainClearCount = 0;

@@ -5,7 +5,7 @@ import https from 'node:https';
 import net from 'node:net';
 import zlib from 'node:zlib';
 import { applyProviderCompatHeaders, cleanProfileInput, maskApiKey, redactProfileSecrets } from '../../src/daemon/llm-profiles-ops.mjs';
-import { assertNoSymlink } from '../../src/security/net-guard.mjs';
+import { assertNoSymlink, createPinnedLookup, normalizePinnedAddresses } from '../../src/security/net-guard.mjs';
 import { redactProxySecrets } from '../../sidecars/daemon/proxy-fetch.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
 import { DEFAULT_PRESET_ID, normalizePresetId, buildEnhancementSystemPrompt as buildPresetSystemPrompt } from './enhancer-presets.mjs';
@@ -510,14 +510,15 @@ export function adaptBody(body, proto, errText, extraKeys = []) {
   return ch ? nx : null;
 }
 
-export function pinnedDirectReq(url, init, ip, fam, { timeoutMs, signal, requestImpl, maxResponseBytes = MAX_RESPONSE_BYTES } = {}) {
+export function pinnedDirectReq(url, init, ip, fam, { timeoutMs, signal, requestImpl, maxResponseBytes = MAX_RESPONSE_BYTES, pinnedAddresses } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url), isS = u.protocol === 'https:', host = u.hostname.replace(/^\[|\]$/g, '');
     const body = init?.body ? (Buffer.isBuffer(init.body) ? init.body : Buffer.from(String(init.body), 'utf8')) : null;
     const h = { ...(init?.headers || {}), Host: u.host };
     if (!Object.keys(h).some((k) => k.toLowerCase() === 'accept-encoding')) h['Accept-Encoding'] = 'identity';
     if (body && !Object.keys(h).some((k) => k.toLowerCase() === 'content-length')) h['Content-Length'] = String(body.byteLength);
-    const lookup = (_h, o, cb) => { const fn = typeof o === 'function' ? o : cb; if (typeof fn === 'function') process.nextTick(() => (o?.all ? fn(null, [{ address: ip, family: fam }]) : fn(null, ip, fam))); };
+    const list = normalizePinnedAddresses(Array.isArray(pinnedAddresses) && pinnedAddresses.length ? [{ address: ip, family: fam }, ...pinnedAddresses] : [{ address: ip, family: fam }]);
+    const multi = list.length > 1 && net.isIP(host) === 0, lookup = createPinnedLookup(list);
     let end = false, req = null;
     const done = (ok, v) => { if (!end) { end = true; if (signal) try { signal.removeEventListener('abort', onAb); } catch {} (ok ? resolve : reject)(v); } };
     const onAb = () => { const e = signal?.reason instanceof Error ? signal.reason : mkErr('Request aborted', { name: 'AbortError' }); req?.destroy?.(e); done(false, e); };
@@ -526,7 +527,7 @@ export function pinnedDirectReq(url, init, ip, fam, { timeoutMs, signal, request
     try {
       req = (typeof requestImpl === 'function' ? requestImpl : isS ? https.request : http.request)({
         protocol: u.protocol, hostname: host, port: u.port ? Number(u.port) : isS ? 443 : 80, path: `${u.pathname}${u.search}`,
-        method: String(init?.method || 'GET').toUpperCase(), headers: h, agent: false, autoSelectFamily: false, lookup, timeout: timeoutMs,
+        method: String(init?.method || 'GET').toUpperCase(), headers: h, agent: false, autoSelectFamily: multi, ...(multi && { autoSelectFamilyAttemptTimeout: 250 }), lookup, timeout: timeoutMs,
         ...(isS ? { rejectUnauthorized: true, ...(net.isIP(host) === 0 && { servername: host }) } : {}),
       }, (res) => {
         const st = Number(res?.statusCode || 0), ok = st >= 200 && st < 300;

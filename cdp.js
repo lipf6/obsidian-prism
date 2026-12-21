@@ -118,6 +118,7 @@ module.exports = {
   COMPOSER_DRAFTS_BINDING: schema.COMPOSER_DRAFTS_BINDING || '__agPrismComposerDraftsRpc',
   CODEX_MEDIA_BINDING: schema.CODEX_MEDIA_BINDING || '__agPrismCodexMediaRpc',
   VISUAL_CAPTURE_BINDING: schema.VISUAL_CAPTURE_BINDING || '__agPrismVisualCaptureRpc',
+  THEME_ASSET_BINDING: schema.THEME_ASSET_BINDING || '__agPrismThemeAssetCall',
   PORT_FILE: fsSafe.PORT_FILE,
   PID_FILE,
   CONFIG_FILE: configStore.CONFIG_FILE,

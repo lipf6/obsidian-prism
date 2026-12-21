@@ -13,8 +13,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release-preflight:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Check tag, version anchors and bilingual changelog
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: node --max-old-space-size=1536 scripts/bump-version.mjs --check --tag "$TAG_NAME"
+      - name: Verify public Stable DLC downloads
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: node --max-old-space-size=1536 scripts/check-release-dlc.mjs "$TAG_NAME"
+
   build-windows:
     if: github.event.repository.private == false
+    needs: release-preflight
     runs-on: windows-latest
     outputs:
       wgc_sha256: ${{ steps.wgc-trust.outputs.sha256 }}
@@ -221,17 +240,21 @@ jobs:
         with:
           name: windows-installer
           path: dist/obsidian-prism-installer.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: wgc-bridge-exe
           path: dist/signed-wgc-bridge/obsidian-prism-wgc-bridge.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: wallpaper-scene-engine-dlc
           path: dist/dlc/wallpaper-scene-engine-v*.zip
+          if-no-files-found: error
 
   build-macos:
     if: github.event.repository.private == false
+    needs: release-preflight
     runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
@@ -244,9 +267,11 @@ jobs:
         with:
           name: macos-dmg
           path: dist/*.dmg
+          if-no-files-found: error
 
   build-linux:
     if: github.event.repository.private == false
+    needs: release-preflight
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -259,6 +284,7 @@ jobs:
         with:
           name: linux-portable
           path: dist/obsidian-prism-linux-portable.tar.gz
+          if-no-files-found: error
 
   publish-release:
     if: github.event.repository.private == false
@@ -306,11 +332,11 @@ jobs:
 
           {
             printf '## Obsidian Prism %s\n\n' "${TAG_NAME}"
-            if [ -n "${SECTION_BODY}" ]; then
-              printf '%s\n\n' "${SECTION_BODY}"
-            else
-              printf 'Release %s of Obsidian Prism. See CHANGELOG.md for details.\n\n' "${TAG_NAME}"
+            if [[ -z "$SECTION_BODY" ]]; then
+              echo "::error::Missing changelog section for $TAG_NAME" >&2
+              exit 1
             fi
+            printf '%s\n\n' "$SECTION_BODY"
             cat <<'EOF'
           ### Standalone Installers / 独立安装包
           - **Windows (`x64`)**: `obsidian-prism-installer.exe`
@@ -323,15 +349,37 @@ jobs:
             printf '\n**Full Changelog**: [CHANGELOG.md](https://github.com/%s/blob/%s/CHANGELOG.md) · [Commits (%s)](https://github.com/%s/commits/%s)\n' \
               "${REPO_SLUG}" "${TAG_NAME}" "${TAG_NAME}" "${REPO_SLUG}" "${TAG_NAME}"
           } > release-notes.md
-      - name: Generate SHA256SUMS.txt
+      - name: Validate release assets and generate SHA256SUMS.txt
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        shell: bash
         run: |
-          (
-            cd artifacts
-            shopt -s nullglob
-            FILES=(windows-installer/* macos-dmg/* linux-portable/* wgc-bridge-exe/* wallpaper-scene-engine-dlc/*.zip plugin-zip/*.zip)
-            sha256sum -- "${FILES[@]}" | sed -E 's|^([0-9a-fA-F]{64}  ).*/|\1|' > SHA256SUMS.txt
+          cd artifacts
+          shopt -s nullglob
+          WGC_PACKS=(wallpaper-scene-engine-dlc/wallpaper-scene-engine-v*.zip)
+          if (( ${#WGC_PACKS[@]} != 1 )); then
+            echo "::error::Expected one Wallpaper Scene Engine ZIP"
+            exit 1
+          fi
+          FILES=(
+            windows-installer/obsidian-prism-installer.exe
+            macos-dmg/Obsidian-Prism-macOS-universal.dmg
+            linux-portable/obsidian-prism-linux-portable.tar.gz
+            wgc-bridge-exe/obsidian-prism-wgc-bridge.exe
+            "${WGC_PACKS[0]}"
           )
-          cat artifacts/SHA256SUMS.txt
+          if [[ "${TAG_NAME#v}" != *-* ]]; then
+            FILES+=("plugin-zip/rmvdesi.obsidian-prism-${TAG_NAME}.zip")
+          fi
+          for file in "${FILES[@]}"; do
+            if [[ ! -f "$file" || ! -s "$file" ]]; then
+              echo "::error::Missing or empty release asset: $file"
+              exit 1
+            fi
+          done
+          sha256sum -- "${FILES[@]}" | sed -E 's|^([0-9a-fA-F]{64}  ).*/|\1|' > SHA256SUMS.txt
+          printf 'artifacts/%s\n' "${FILES[@]}" SHA256SUMS.txt > ../release-assets.txt
+          cat SHA256SUMS.txt
       - name: Create or Update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -339,8 +387,7 @@ jobs:
           REPO_SLUG: ${{ github.repository }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          shopt -s nullglob
-          ASSETS=(artifacts/windows-installer/* artifacts/macos-dmg/* artifacts/linux-portable/* artifacts/wgc-bridge-exe/* artifacts/wallpaper-scene-engine-dlc/*.zip artifacts/plugin-zip/*.zip artifacts/SHA256SUMS.txt)
+          mapfile -t ASSETS < release-assets.txt
           PRERELEASE_CREATE_ARGS=()
           PRERELEASE_EDIT_ARGS=(--prerelease=false)
           if [[ "${TAG_NAME#v}" == *-* ]]; then

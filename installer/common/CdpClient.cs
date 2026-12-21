@@ -179,7 +179,7 @@ namespace AgyClaudeStyle
             string manifestPath = Path.Combine(baseDir, "manifest.json");
             Dictionary<string, object> raw = MiniJson.ParseObject(File.ReadAllText(manifestPath, Encoding.UTF8));
             PluginManifest m = new PluginManifest();
-            m.Version = GetString(raw, "version", "1.1.0-beta.6");
+            m.Version = GetString(raw, "version", "1.1.1");
             m.StyleId = GetString(raw, "styleId", "ag-prism-css");
             m.SettingBinding = GetString(raw, "settingBinding", "__agPrismSetting");
             m.RemoveExpression = GetString(raw, "removeExpression", "");
@@ -766,7 +766,10 @@ namespace AgyClaudeStyle
                 url.StartsWith("chrome-extension:", StringComparison.OrdinalIgnoreCase) ||
                 url.StartsWith("edge:", StringComparison.OrdinalIgnoreCase) ||
                 url.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) ||
-                url.StartsWith("plugin:", StringComparison.OrdinalIgnoreCase))
+                url.StartsWith("plugin:", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("agy-mcp-app:", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("agy-browser-stream:", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("agy-favicon:", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -838,12 +841,13 @@ namespace AgyClaudeStyle
         private static readonly string[] OnOffValues = new string[]{"on","off"};
         private static readonly string[] AutoOnOffValues = new string[]{"auto","on","off"};
         private static readonly string[] StrictOnBoolKeys = new string[]{"ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"};
-        private static readonly string[] NotOffBoolKeys = new string[]{"homeGlow","smoothCaret","contextMenu","showDownloadableContent","telemetryPassiveQuotaOnly"};
+        private static readonly string[] NotOffBoolKeys = new string[]{"homeGlow","smoothCaret","contextMenu","showDownloadableContent","telemetryPassiveQuotaOnly","themeAutoUpdate"};
         private static readonly string[] BoolToOnOffKeys = new string[]{"telemetryModule","effortSliderModule","effortMemory","sidebarNavFold","projectPartitions","omniModule","sidebarStudio","autoUpdate","sidePanelVerticalTabs","customCss","promptEnhancer","contextGuard","storageGuard","hostPerf","composerDrafts","inlineDiff","strictInputFocus","batterySaver","codexFlow","sideStage","sideStageMiniPod","nativeSkin"};
 
         // Schema (88)
         private static readonly string[,] EnumSchemaSpecs = new string[,]
         {
+            {"borealisHomePreset","terracotta","terracotta,porcelain,lilac_mint,deep_night"},
             {"language","auto","L"},{"lang","auto","L"},{"palette","obsidian","host,obsidian,warm,claude"},{"preAstraPalette","",",obsidian,warm,claude"},{"themeOverride","auto","auto,dark,light"},{"lightPreset","crystal","crystal,alabaster"},{"darkAuraStyle","prism","prism,neon"},
             {"motionLevel","ultra","off,subtle,standard,ultra"},{"performanceMode","balanced","balanced,performance,quality,auto,eco"},{"targetFps","180","60,120,180,native"},{"telemetryModule","auto","A"},{"telemetryQuotaMode","compact","compact,both"},{"telemetryVialMode","vial","vial,bar"},
             {"effortSliderModule","auto","A"},{"effortMemory","on","O"},{"periodicModelPicker","standard","standard,keyboard3d,off"},{"thoughtTranslate","off","off,machine,ai"},{"thoughtTrigger","preload","preload,expand"},
@@ -855,7 +859,7 @@ namespace AgyClaudeStyle
             {"autoUpdate","off","O"},{"updateChannel","stable","stable,beta"},{"sidePanelVerticalTabs","off","O"},{"customCss","off","O"},{"uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"},
             {"terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"},{"promptEnhancer","off","O"},{"contextGuard","off","O"},{"compactThreshold","80","off,75,80,85,90"},{"storageGuard","on","O"},{"hostPerf","on","O"},{"composerDrafts","off","O"},{"inlineDiff","on","O"},{"strictInputFocus","on","O"},{"batterySaver","off","O"},{"codexFlow","on","O"},{"sideStage","on","O"},{"sideStageMiniPod","off","O"},{"nativeSkin","on","O"}
         };
-        private static readonly string[] BoolSchemaDefaultTrueKeys = new string[]{"homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent"};
+        private static readonly string[] BoolSchemaDefaultTrueKeys = new string[]{"homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent","themeAutoUpdate"};
         private static readonly string[] BoolSchemaDefaultFalseKeys = new string[]{"ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard","telemetryPassiveQuotaOnly"};
         private static readonly string[] StringSchemaKeys = new string[]{"chatFontCustom","codeFontCustom","themeId","hiddenDockTabs","uiFontCustom","terminalFontCustom","telemetryMetrics","telemetryCardOrder"};
 
@@ -2468,7 +2472,7 @@ namespace AgyClaudeStyle
                 for (int pass = 0; pass < 2; pass++) {
                     bool eNode = pass == 1 || !nodeOk; string exe = eNode ? agExe : nodeExe;
                     if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) continue;
-                    string args = "\"" + entryMjs + "\" --root \"" + pluginDir.TrimEnd('\\', '/') + "\"" + (cdpPort.HasValue && cdpPort.Value > 0 ? " --port " + cdpPort.Value : "");
+                    string args = "--max-old-space-size=768 \"" + entryMjs + "\" --root \"" + pluginDir.TrimEnd('\\', '/') + "\"" + (cdpPort.HasValue && cdpPort.Value > 0 ? " --port " + cdpPort.Value : "");
                     var psi = new ProcessStartInfo { FileName = exe, Arguments = args, WorkingDirectory = Path.GetDirectoryName(entryMjs), UseShellExecute = false, CreateNoWindow = true };
                     if (eNode) psi.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
                     Process started = Process.Start(psi); if (started == null) continue;
@@ -3495,7 +3499,7 @@ namespace AgyClaudeStyle
                 "(() => {\n  const href = String((typeof location !== 'undefined' && location && location.href) || '');\n" +
                 "  const ttl = String((typeof document !== 'undefined' && document && document.title) || '').trim();\n" +
                 "  if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
-                "  if (/^(devtools:|chrome:|chrome-extension:|edge:|about:|data:|blob:|plugin:)/i.test(href)) return { ok: false, skipped: true };\n" +
+                "  if (/^(?:devtools|chrome|chrome-extension|edge|about|data|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/i.test(href)) return { ok: false, skipped: true };\n" +
                 "  if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?\\/(?:viewer|sandbox|stream|api)(?:[/?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
                 "  const bootCfg = ").Append(cfgJson).Append(";\n  const nextHash = ").Append(hashJson).Append(
                 ";\n  const liveCfg = (window.__agPrism && typeof window.__agPrism.getState === 'function' && window.__agPrism.getState()?.cfg) || bootCfg;\n" +
@@ -3596,7 +3600,7 @@ namespace AgyClaudeStyle
             "    const href = loc && typeof loc.href === 'string' ? loc.href : '';\n" +
             "    if (href) {\n" +
             "      const low = href.toLowerCase();\n" +
-            "      if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) return { ok: false, status: 'skipped-non-host' };\n" +
+            "      if (/^(?:devtools|data|chrome(?:-extension)?|edge|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/.test(low)) return { ok: false, status: 'skipped-non-host' };\n" +
             "      if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {\n" +
             "        const ttl = String(document.title || '').trim();\n" +
             "        if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(low)) return { ok: false, status: 'skipped-non-host' };\n" +
@@ -3816,7 +3820,7 @@ namespace AgyClaudeStyle
                 "      } catch { return false; }\n    };\n    const checkHostIdentity = () => {\n      try {\n" +
                 "        const href = String((typeof window !== 'undefined' && window.location && window.location.href) || '');\n" +
                 "        if (!href) return 'ok';\n        const low = href.toLowerCase();\n" +
-                "        if (/^(devtools:|data:|chrome:|chrome-extension:|edge:|blob:|plugin:)/.test(low)) return 'reject';\n" +
+                "        if (/^(?:devtools|data|chrome(?:-extension)?|edge|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/.test(low)) return 'reject';\n" +
                 "        const ttl = String(document.title || '').trim();\n" +
                 "        const bareAux = /^(?:untitled|launchpad)$/i.test(ttl) || /(?:^|\\/)launchpad(?:\\.html)?(?:[?#]|$)/i.test(href);\n" +
                 "        if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) return bareAux ? 'reject' : 'ok';\n" +

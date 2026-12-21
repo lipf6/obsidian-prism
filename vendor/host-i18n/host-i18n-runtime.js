@@ -54,7 +54,7 @@ var CHAT_PROSE_CLASSES = 'prose|markdown-body|chat-markdown-message|rendered-mar
 var CHAT_PROSE_CLASS_MAP = toLookupMap(CHAT_PROSE_CLASSES);
 var CHAT_PROSE_ATTRS = 'data-markdown-root|data-message-content|data-message-id'.split('|');
 var CHAT_PROSE_TESTIDS = { 'user-message': 1, 'assistant-message': 1, 'user-message-bubble': 1, 'user-message-content': 1, 'user-input-step': 1, 'planner-response-text': 1, 'artifact-view': 1, 'side-question-panel': 1, 'side-question-conversation': 1, 'subagent-tab-conversation': 1, 'terminal-output': 1, 'background-task-command': 1, 'entity-pill': 1, 'attached-context-pill': 1, 'user-message-document-chip': 1, 'artifact-card': 1, 'bubble-artifact-card': 1 };
-var INTERACTIVE_CHAT_TESTIDS = toLookupMap('permissions-selector-trigger|plan-command-fyi-alert|changed-files-card-header|worked-for-collapsible|tool-group-collapsible|step-plan-chip|thinking-collapsible-trigger');
+var INTERACTIVE_CHAT_TESTIDS = toLookupMap('permissions-selector-trigger|plan-command-fyi-alert|changed-files-card-header|worked-for-collapsible|tool-group-collapsible|step-plan-chip|thinking-collapsible-trigger|queued-messages-title|queued-messages-status');
 var USER_CONTENT_BOUNDARY = {
 testids: toLookupMap('conversation-list-sidebar|conversation-row-sidebar|project-header|workspace-switcher|home-greeting|conversation-navigator|editor-tabs|file-tabs|file-tab|editor-tab|commentable-content|menu-option-label'),
 classes: 'tabs-container|tab-label|monaco-icon-label|editor-tabs|file-tabs'.split('|'),

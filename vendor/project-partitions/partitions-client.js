@@ -534,20 +534,40 @@
       lastSig = renderSig; host.syncScrollMargin(listEl, rootEl); syncHideStyleSheet();
     }
 
+    let renderRafIsTimer = false, vtResumeOff = null;
+    function clearVtWait() { if (vtResumeOff) { safe(vtResumeOff); vtResumeOff = null; } }
     function cancelPendingRaf() {
+      clearVtWait();
       if (!renderRaf) return;
-      const id = renderRaf; renderRaf = 0;
-      safe(() => (isFn(win?.cancelAnimationFrame) ? win.cancelAnimationFrame(id) : cancelAnimationFrame(id)));
+      const id = renderRaf, isT = renderRafIsTimer; renderRaf = 0; renderRafIsTimer = false;
+      if (isT) safe(() => clearTimeout(id));
+      else safe(() => (isFn(win?.cancelAnimationFrame) ? win.cancelAnimationFrame(id) : cancelAnimationFrame(id)));
     }
-
+    const isVtBusy = () => { const h = doc?.documentElement; return Boolean(h?.classList?.contains?.('ag-th-sw') || ga(h, 'data-ag-br-vt-freeze') === '1'); };
     function scheduleRender(immediate = false) {
       if (destroyed) return;
       if (immediate) { cancelPendingRaf(); safe(renderPartitions); return; }
+      const bus = win?.__agPrismDomBus || G.__agPrismDomBus;
+      if (isVtBusy() || bus?.isTransitionGuarded?.()) {
+        if (renderRaf) return;
+        const vt = isVtBusy();
+        const wake = () => { cancelPendingRaf(); if (!destroyed) scheduleRender(false); };
+        if (vt && isFn(doc?.addEventListener)) {
+          const onR = () => wake();
+          doc.addEventListener('ag-br:vt-resume', onR, { once: true });
+          vtResumeOff = () => doc.removeEventListener?.('ag-br:vt-resume', onR);
+        }
+        renderRafIsTimer = true;
+        renderRaf = setTimeout(wake, vt ? 900 : 200);
+        renderRaf?.unref?.();
+        return;
+      }
       if (renderRaf) return;
       let ran = 0;
       const raf = win?.requestAnimationFrame || ((fn) => setTimeout(fn, 16));
-      renderRaf = raf(() => { ran = 1; renderRaf = 0; if (!destroyed) safe(renderPartitions); });
-      if (ran) renderRaf = 0;
+      renderRafIsTimer = !win?.requestAnimationFrame;
+      renderRaf = raf(() => { ran = 1; renderRaf = 0; renderRafIsTimer = false; if (!destroyed) safe(renderPartitions); });
+      if (ran) { renderRaf = 0; renderRafIsTimer = false; }
     }
 
     function recordProjectTriggerFromEvent(target) {

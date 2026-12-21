@@ -26,6 +26,7 @@ import {
   uninstallPack,
 } from '../src/daemon/dlc-manager-service.mjs';
 import { DLC_PARADIGM_REGISTRY } from '../src/dlc/dlc-paradigm.mjs';
+import { DEFAULT_DLC_MANIFEST_TIMEOUT_MS, DEFAULT_DLC_ZIP_TIMEOUT_MS, safeTrustedFetch } from '../src/dlc/dlc-zip.mjs';
 import { PERIODIC_3D_TRUSTED_FILES, isTrustedFileDigest } from '../src/config/dlc-trust-roots.cjs';
 import { execFileSync } from 'node:child_process';
 import {
@@ -204,7 +205,7 @@ test('DLC_MANIFEST_URL constant & getThemeManifest builtin classic + installed t
     const loaded = getThemeManifest('aurora-glass', { baseDir: tmpBase });
     assert.equal(loaded.id, 'aurora-glass');
     assert.equal(loaded.builtin, false);
-    assert.deepEqual(loaded.capabilities, themeManifest.capabilities);
+    assert.deepEqual(loaded.capabilities, { ...themeManifest.capabilities, supportsWallpaper: false, supportsMascot: false });
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
@@ -1170,5 +1171,83 @@ test('Stable signed builds validate each native binary before use and share one 
     assert.ok(check > 0 && check < steps.findIndex(s => s.includes(consumer)), file);
     assert.ok(steps[check].includes("steps.signing.outputs.enabled == 'true' && !contains(github.ref_name, '-')"));
     assert.ok(steps[check].includes("$signature.Status -ne 'Valid'") && steps[check].includes('throw '));
+  }
+});
+
+test('DLC timeouts & in-flight deduplication: 6s catalog fallback, 90s ZIP default, combined AbortSignal, and shared theme-borealis download', async () => {
+  assert.equal(DEFAULT_DLC_MANIFEST_TIMEOUT_MS, 6_000);
+  assert.equal(DEFAULT_DLC_ZIP_TIMEOUT_MS, 90_000);
+  const br = BUILTIN_DLC_CATALOG.find((p) => p.id === 'theme-borealis');
+  assert.ok(br && br.version === '0.1.0-beta.1', 'BUILTIN_DLC_CATALOG must include theme-borealis 0.1.0-beta.1');
+
+  // Node 22's AbortSignal.timeout() is unref'd; keep the loop alive until abort fires in mock fetches.
+  const hangUntilAbort = (_url, init) => new Promise((_, reject) => {
+    const keepAlive = setTimeout(() => reject(new Error('timeout_did_not_abort')), 5_000);
+    init.signal?.addEventListener('abort', () => {
+      clearTimeout(keepAlive);
+      reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    }, { once: true });
+  });
+
+  // safeTrustedFetch must honor timeoutMs even when caller supplies a non-aborting AbortSignal
+  const callerAc = new AbortController();
+  await assert.rejects(
+    () => safeTrustedFetch('https://rmvdesi.github.io/obsidian-prism/dlc/manifest.json', {
+      signal: callerAc.signal,
+      timeoutMs: 500,
+      skipDnsLookup: true,
+      fetchFn: hangUntilAbort,
+    }),
+    /aborted/i
+  );
+
+  // getDlcState falls back cleanly to offline BUILTIN_DLC_CATALOG including theme-borealis when catalog stalls
+  const root = makeTempDir('prism-dlc-timeout-');
+  try {
+    const dlcDir = path.join(root, 'dlc');
+    const st = await getDlcState({
+      dlcDir,
+      showDownloadableContent: true,
+      manifestTimeoutMs: 500,
+      skipDnsLookup: true,
+      fetchFn: hangUntilAbort,
+    });
+    assert.equal(st.ok, true);
+    assert.equal(st.offline, true);
+    assert.equal(st.remoteFetched, false);
+    assert.ok(st.packs.some((p) => p.id === 'theme-borealis'));
+
+    // Concurrent installRemotePack('theme-borealis') calls share a single in-flight fetch
+    let fetchCalls = 0;
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const fakeMeta = {
+      id: 'theme-borealis',
+      kind: 'theme',
+      version: '0.1.0-beta.1',
+      url: 'https://github.com/RMvdesi/prism-borealis-console/releases/download/v0.1.0-beta.1/theme-borealis-v0.1.0-beta.1.zip',
+      sha256: 'a'.repeat(64),
+      sizeBytes: 4,
+    };
+    const opts = {
+      dlcDir,
+      packMeta: fakeMeta,
+      skipDnsLookup: true,
+      fetchFn: async () => {
+        fetchCalls += 1;
+        await gate;
+        return new Response(Buffer.from('fail'), { status: 200, headers: { 'Content-Length': '4' } });
+      },
+    };
+    const p1 = installRemotePack('theme-borealis', opts);
+    const p2 = installRemotePack('theme-borealis', opts);
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.equal(fetchCalls, 1, 'concurrent installRemotePack must reuse one in-flight download');
+    assert.equal(r1.error, 'sha256_mismatch');
+    assert.equal(r2.error, 'sha256_mismatch');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

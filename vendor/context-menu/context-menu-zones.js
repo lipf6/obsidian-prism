@@ -255,13 +255,17 @@
     return null;
   }
 
+  function fireInputEv(ed, win, data) {
+    const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
+    if (Ev && typeof ed?.dispatchEvent === 'function') ed.dispatchEvent(new Ev('input', data !== undefined ? { bubbles: true, data } : { bubbles: true }));
+  }
+
   function setFieldVal(win, ed, nv, pos) {
     const pr = ed.tagName === 'TEXTAREA' ? win?.HTMLTextAreaElement?.prototype : win?.HTMLInputElement?.prototype;
     const desc = pr ? Object.getOwnPropertyDescriptor(pr, 'value') : null;
     if (desc && typeof desc.set === 'function') desc.set.call(ed, nv); else ed.value = nv;
     try { if (typeof ed.setSelectionRange === 'function') ed.setSelectionRange(pos, pos); } catch {}
-    const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
-    if (Ev && typeof ed.dispatchEvent === 'function') ed.dispatchEvent(new Ev('input', { bubbles: true, data: nv }));
+    fireInputEv(ed, win, nv);
   }
 
   function dispatchLexPaste(win, ed, fillFn) {
@@ -274,6 +278,24 @@
     if (!ev.clipboardData) { try { Object.defineProperty(ev, 'clipboardData', { value: dt, configurable: true }); } catch {} }
     ed.dispatchEvent?.(ev);
     return Boolean(ev.defaultPrevented || ed.getAttribute?.('data-lexical-editor') === 'true');
+  }
+
+  // DOM Ranges are live. Snapshot their endpoints before awaiting clipboard permission or data.
+  function capturePasteTarget(ed, doc, win) {
+    const field = typeof ed?.value === 'string';
+    const position = () => {
+      if (field) return [ed.value, ed.selectionStart, ed.selectionEnd];
+      const sel = doc?.getSelection?.() || win?.getSelection?.();
+      const r = sel?.rangeCount ? sel.getRangeAt?.(0) : null;
+      return r ? [ed.textContent, r.startContainer, r.startOffset, r.endContainer, r.endOffset]
+        : [ed.textContent, sel?.anchorNode, sel?.anchorOffset, sel?.focusNode, sel?.focusOffset];
+    };
+    const before = position(), active = doc?.activeElement;
+    return () => {
+      if (ed.isConnected === false || (doc?.activeElement !== active && doc?.activeElement !== ed)) return false;
+      const after = position();
+      return before.every((value, i) => value === after[i]);
+    };
   }
 
   function pastePlainIntoComposer(editor, text, env = {}, savedRange = null) {
@@ -300,8 +322,7 @@
       const b = typeof editor.selectionEnd === 'number' ? editor.selectionEnd : a;
       if (typeof editor.setRangeText === 'function') {
         editor.setRangeText(s, a, b, 'end');
-        const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
-        if (Ev && typeof editor.dispatchEvent === 'function') editor.dispatchEvent(new Ev('input', { bubbles: true }));
+        fireInputEv(editor, win);
       } else {
         const cur = String(editor.value || '');
         setFieldVal(win, editor, cur.slice(0, a) + s + cur.slice(b), a + s.length);
@@ -320,8 +341,7 @@
     if (dispatchLexPaste(win, editor, (dt) => dt.setData?.('text/plain', s))) return true;
     try { if (typeof doc?.execCommand === 'function' && doc.execCommand('insertText', false, s)) return true; } catch {}
     editor.textContent = String(editor.textContent || '') + s;
-    const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
-    if (Ev && typeof editor.dispatchEvent === 'function') editor.dispatchEvent(new Ev('input', { bubbles: true, data: s }));
+    fireInputEv(editor, win, s);
     return true;
   }
 
@@ -363,7 +383,14 @@
     return pastePlainIntoComposer(ed, quote, env);
   }
 
-  async function writeClipboard(win, text) { try { await win?.navigator?.clipboard?.writeText?.(String(text || '')); return true; } catch { return false; } }
+  async function writeClipboard(win, text) {
+    try {
+      const cb = win?.navigator?.clipboard;
+      if (typeof cb?.writeText !== 'function') return false;
+      await cb.writeText(String(text || ''));
+      return true;
+    } catch { return false; }
+  }
   async function copyWithToast(win, text, env, okMsg, failMsg) {
     const val = String(text || '');
     if (!val) { env?.onToast?.(failMsg || 'Empty', 'warn'); return false; }
@@ -383,7 +410,8 @@
     const btwTrigger = env.triggerBtw || win?.__agPrismContextMenuBtw?.triggerBtw || (() => {});
     const artApi = win?.__agPrismArtifactPolish || G.__agPrismArtifactPolish || null;
     const actMod = win?.__agPrismContextMenuActions || G.__agPrismContextMenuActions || null;
-    const actDeps = { doc, win, env, t, copyWithToast, quoteToComposer, openTurnAllDiffs, draftDom: getDraftDom(win, env), strictFocus: getStrictFocus(win, env) };
+    const copyToast = (text, okKey = 'copied') => copyWithToast(win, text, env, t(okKey), t('copyFailedToast'));
+    const actDeps = { doc, win, env, t, copyWithToast, writeClipboard, quoteToComposer, openTurnAllDiffs, draftDom: getDraftDom(win, env), strictFocus: getStrictFocus(win, env) };
     const copyPayload = ctx.selectedText || ctx.codeText || ctx.uri || ctx.filePath || ctx.href || ctx.messageText || ctx.tabTitle || ctx.title || ctx.previewText || '';
     const qa = [];
     const items = [];
@@ -391,25 +419,25 @@
 
     if (ctx.zone === 'conversation') {
       if (ctx.kind !== 'image' && !isFlatKind) {
-        qa.push({ id: 'copy', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, copyPayload, env, t('copied'), t('copyFailedToast')) });
+        qa.push({ id: 'copy', icon: 'copy', label: t('railCopy'), run: () => copyToast(copyPayload) });
       }
       if (ctx.kind === 'diff-chip') {
         items.push(...(actMod?.buildDiffChipFlatMenu ? actMod.buildDiffChipFlatMenu(ctx, actDeps) : [
           { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) },
           { id: 'toggleDiff', label: ctx.isExpanded ? t('collapseDiff') : t('expandDiff'), run: () => ctx.node?.click?.() },
-          { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
+          { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyToast(ctx.uri) },
           { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
         ]));
       } else if (ctx.kind === 'file-chip') {
         items.push(...(actMod?.buildFileChipFlatMenu ? actMod.buildFileChipFlatMenu(ctx, actDeps) : [
           { id: 'openInSidebar', label: t('openInSidebar'), run: () => ctx.node?.click?.() },
-          { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
+          { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyToast(ctx.uri) },
           { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
           { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) },
         ]));
       } else if (ctx.kind === 'link') {
         const safeL = actMod?.safeHttpUrl ? actMod.safeHttpUrl(ctx.href) : (/^https?:\/\//i.test(str(ctx.href)) ? str(ctx.href) : '');
-        if (safeL) items.push(...(actMod?.buildWebLinkFlatMenu ? actMod.buildWebLinkFlatMenu(ctx, actDeps) : [{ id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => win?.open?.(safeL, '_blank', 'noopener,noreferrer') }, { id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyWithToast(win, safeL, env, t('copied'), t('copyFailedToast')) }]));
+        if (safeL) items.push(...(actMod?.buildWebLinkFlatMenu ? actMod.buildWebLinkFlatMenu(ctx, actDeps) : [{ id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => win?.open?.(safeL, '_blank', 'noopener,noreferrer') }, { id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyToast(safeL) }]));
       } else if (ctx.kind === 'image') {
         items.push(
           { id: 'copyImage', icon: 'copy', label: t('copyImage'), run: () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang, onToast: env.onToast }) },
@@ -442,7 +470,7 @@
             id: 'shareCard', label: t('shareCard'),
             submenu: [
               { id: 'openShareCard', label: t('shareCard'), run: () => share?.openShareCardModal?.({ doc, win, portal, turns: ctx.turns, lang, onToast: env.onToast }) },
-              { id: 'exportMarkdown', label: t('exportMarkdown'), run: () => copyWithToast(win, share?.exportTurnsToMarkdown?.(ctx.turns, { lang }) || copyPayload, env, t('exportedMdToast'), t('copyFailedToast')) },
+              { id: 'exportMarkdown', label: t('exportMarkdown'), run: () => copyToast(share?.exportTurnsToMarkdown?.(ctx.turns, { lang }) || copyPayload, 'exportedMdToast') },
             ],
           });
         }
@@ -452,6 +480,8 @@
     } else if (ctx.zone === 'composer') {
       const ed = ctx.editor;
       const pasteFromClip = async () => {
+        if (!ed || ed.isConnected === false) return false;
+        const unchanged = capturePasteTarget(ed, doc, win);
         const cb = win?.navigator?.clipboard;
         const dd = getDraftDom(win, env);
         let handled = false;
@@ -463,6 +493,7 @@
               if (imgTp && typeof item.getType === 'function') {
                 const blob = await item.getType(imgTp);
                 if (blob) {
+                  if (!unchanged()) return false;
                   const ext = (imgTp.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '') || 'png';
                   const FileCtor = win?.File || (typeof File === 'function' ? File : null);
                   const file = FileCtor ? new FileCtor([blob], 'paste.' + ext, { type: imgTp }) : blob;
@@ -476,13 +507,13 @@
               if (item?.types?.includes?.('text/plain') && typeof item.getType === 'function') {
                 const tb = await item.getType('text/plain');
                 const s = typeof tb?.text === 'function' ? await tb.text() : '';
-                if (s) return pastePlainIntoComposer(ed, s, env, ctx.savedRange);
+                if (s) return unchanged() && pastePlainIntoComposer(ed, s, env, ctx.savedRange);
               }
             }
           } catch {}
         }
         const s = await cb?.readText?.().catch(() => '');
-        if (s) return pastePlainIntoComposer(ed, s, env, ctx.savedRange);
+        if (s) return unchanged() && pastePlainIntoComposer(ed, s, env, ctx.savedRange);
         env?.onToast?.(t('diffEmptyClipboard'), 'warn');
         return false;
       };
@@ -513,15 +544,14 @@
                 }
               } catch {}
               ed.textContent = '';
-              const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
-              if (Ev && typeof ed.dispatchEvent === 'function') ed.dispatchEvent(new Ev('input', { bubbles: true, data: '' }));
+              fireInputEv(ed, win, '');
             }
             return true;
           },
         }
       );
     } else if (ctx.zone === 'aux') {
-      actMod?.buildAuxZoneMenu?.(ctx, qa, items, { ...actDeps, share, portal, btwTrigger, artApi, copyPayload, writeClipboard, lang });
+      actMod?.buildAuxZoneMenu?.(ctx, qa, items, { ...actDeps, share, portal, btwTrigger, artApi, copyPayload, lang });
     }
 
     const quickActions = qa.slice(0, 4), qaSet = new Set(quickActions.map((q) => q.id)), maxItems = isFlatKind && !quickActions.length ? 8 : (ctx.kind === 'aux-image' ? 6 : 5);

@@ -8,6 +8,8 @@ import { PKG_VERSION, SIDEBAR_BINDING } from './constants.mjs';
 import { detectActiveThemeFromConfig } from './wallpaper-theme-rpc.mjs';
 import registry from '../channels/registry.cjs';
 import { getSharedLlmProfilesService, refreshLegacyLlmState } from './prism-dock-actions.mjs';
+import { startPrismMasterSignal } from './theme-interop.mjs';
+import { isAutomatedTestRuntime } from './pid-lock.mjs';
 
 async function disposeService(service) {
   const dispose = service?.dispose || service?.close || service?.stop;
@@ -67,6 +69,7 @@ export class ChannelServiceManager {
     this._codexMediaServicePromise = null;
     this._codexMediaStopped = false;
     this._disposing = false;
+    this._themeMasterSignal = null;
   }
 
   setRootDir(dir) {
@@ -102,6 +105,9 @@ export class ChannelServiceManager {
     if (this._rootDir) {
       try { refreshLegacyLlmState({ channelServices: this }, this._rootDir); } catch {}
     }
+    if (!isAutomatedTestRuntime()) {
+      this._themeMasterSignal ||= startPrismMasterSignal(() => this._getCdp?.()?.readConfig?.()?.themeId);
+    }
   }
 
   markStopping() {
@@ -113,6 +119,8 @@ export class ChannelServiceManager {
     this._promptEnhancerStopped = true;
     this._composerDraftsStopped = true;
     this._codexMediaStopped = true;
+    this._themeMasterSignal?.stop();
+    this._themeMasterSignal = null;
   }
 
   getSidebarServerMeta() {
@@ -201,7 +209,12 @@ export class ChannelServiceManager {
     } catch {}
   }
 
+  mirrorBorealisPreset(preset) {
+    return this._themeMasterSignal?.writePreset(preset);
+  }
+
   syncOptionalServices(cfg) {
+    this._themeMasterSignal?.refresh(cfg?.themeId);
     const aiEnabled = registry.shouldEnableSuggester(cfg);
     this._thoughtStopped = !aiEnabled || cfg.thoughtTranslate === 'off' || cfg.thoughtTranslate === false;
     this._suggesterStopped = !aiEnabled;

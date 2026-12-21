@@ -58,6 +58,9 @@ notices are preserved in full in `THIRD_PARTY_NOTICES.md`:
   - yiheng8023/antigravity-chinese v3.3.63 (https://github.com/yiheng8023/antigravity-chinese)
     Copyright (c) 2026 Antigravity Chinese Localization Contributors — MIT License (compatible with GPL-3.0-only),
     dictionary & DOM translation reference re-architected into pure CDP Channel 4 in `vendor/host-i18n/`
+  - Apollyonin/astra-theme-antigravity (https://github.com/Apollyonin/astra-theme-antigravity)
+    Copyright (c) 2026 Apollyonin — MIT License (compatible with GPL-3.0-only),
+    README preview artwork cropped into conditional gallery covers `assets/covers/astra-{dark,light}.webp`
 
 Design & interaction inspiration is also gratefully credited to:
   - Nwflower/dsh-claude-style

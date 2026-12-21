@@ -13,7 +13,7 @@ import { buildZip } from '../scripts/build-common.mjs';
 import { formatDockHumanError } from '../src/daemon/dock-human-errors.mjs';
 import { AGY_DOCK_MANAGED_HIDE_CSS } from '../scripts/build-agy-dock-zip.mjs';
 import { PRISM_DOCK_BINDING, PRISM_DOCK_MAX_PAYLOAD_BYTES, PROMPT_ENHANCER_BINDING, PROMPT_ENHANCER_MAX_PAYLOAD_BYTES, WALLPAPER_BINDING } from '../src/daemon/constants.mjs';
-import { executePrismDockAction, handlePrismDockBinding } from '../src/daemon/prism-dock-rpc.mjs';
+import { executePrismDockAction, handlePrismDockBinding, refreshLlmCacheFromLegacy } from '../src/daemon/prism-dock-rpc.mjs';
 import { RpcDispatcher } from '../src/daemon/rpc-dispatcher.mjs';
 import { createLlmProfilesService } from '../src/daemon/llm-profiles-service.mjs';
 import { DLC_MANIFEST_URL, isTrustedDlcUrl, installRemotePack } from '../src/daemon/dlc-manager-service.mjs';
@@ -2043,6 +2043,71 @@ test('Wave 3B-1: dock-i18n-pack RPC whitelist/merge & prompt-enhancer-prefs-save
     assert.equal(reloadLlmCalls, 1, 'prompt-enhancer-prefs-save must trigger reloadLlmConfig');
     assert.ok(callerEvals.some((e) => e.includes('__agPrismPromptEnhancer?.sync?.()')), 'Caller frame must receive REFRESH_LEGACY_AI');
     assert.ok(peerEvals.some((e) => e.includes('__agPrismPromptEnhancer?.sync?.()') && e.includes("activeTab === 'ai'")), 'Peer frame must receive REFRESH_LEGACY_AI + REFRESH_DOCK_AI');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('refreshLlmCacheFromLegacy logs redacted warnings on proxy sync throw or invalid proxy URL without crashing', () => {
+  const tmpDir = makeTempDir('prism-proxy-warn-');
+  const prevWarn = console.warn;
+  try {
+    const blockerFile = path.join(tmpDir, 'not-a-dir');
+    fs.writeFileSync(blockerFile, 'x', 'utf8');
+    const badThoughtFile = path.join(blockerFile, 'obsidian-prism-thought.json');
+
+    const logged = [];
+    const rpcWithLogger = { logger: { log: (m) => logged.push(String(m)) } };
+    assert.doesNotThrow(() => {
+      refreshLlmCacheFromLegacy(rpcWithLogger, undefined, { proxyMode: 'direct' }, badThoughtFile);
+    });
+    assert.equal(logged.length, 1);
+    assert.match(logged[0], /^\[!\] network proxy sync failed:/);
+    if (blockerFile.toLowerCase().startsWith(os.homedir().toLowerCase())) {
+      assert.equal(logged[0].toLowerCase().includes(os.homedir().toLowerCase()), false);
+      assert.ok(logged[0].includes('<USER_HOME>'));
+    }
+
+    const warned = [];
+    console.warn = (...args) => warned.push(args.join(' '));
+    assert.doesNotThrow(() => {
+      refreshLlmCacheFromLegacy({}, undefined, { proxyMode: 'custom', customProxyUrl: 'ftp://bad-proxy.example:21' }, path.join(tmpDir, 'thought.json'));
+    });
+    assert.equal(warned.length, 1);
+    assert.match(warned[0], /^\[!\] network proxy sync skipped:/);
+  } finally {
+    console.warn = prevWarn;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('mascot-stage-open RPC rejects Borealis with theme_unsupported without mutating config or evaluating stage bundle', async () => {
+  const tmpDir = makeTempDir('prism-mascot-stage-borealis-');
+  try {
+    const cfg = { ...cdp.DEFAULT_CONFIG, themeId: 'borealis', mascot: 'crab' };
+    fs.writeFileSync(path.join(tmpDir, 'config.json'), JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+    let evalCount = 0;
+    const res = await executePrismDockAction('mascot-stage-open', {}, {
+      baseDir: tmpDir,
+      configDir: tmpDir,
+      getCdp: () => ({
+        ...cdp,
+        readConfig: () => ({ ...cfg }),
+        buildMascotStageBundleExpression: () => { throw new Error('must not build stage bundle under borealis'); },
+      }),
+      entry: {
+        session: {
+          closed: false,
+          async evaluate() { evalCount += 1; return { ok: true }; },
+        },
+      },
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'theme_unsupported');
+    assert.equal(res.themeId, 'borealis');
+    assert.equal(evalCount, 0);
+    const after = JSON.parse(fs.readFileSync(path.join(tmpDir, 'config.json'), 'utf8'));
+    assert.equal(after.mascot, 'crab', 'config.mascot must remain untouched');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -4,6 +4,24 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createDirectoryBudget, iterateDirectorySync, readBoundedRegularFileSync } = require('../utils/fs-safe.cjs');
+const { MAX_SYNC_TREE_ENTRIES, MAX_SYNC_TREE_DEPTH } = require('../utils/sync-manifest.cjs');
+
+const MAX_SYNC_FILE_BYTES = 64 * 1024 * 1024;
+const MAX_SYNC_TOTAL_BYTES = 128 * 1024 * 1024;
+
+function createSyncStage() {
+  const files = new Map();
+  let remainingBytes = MAX_SYNC_TOTAL_BYTES;
+  const visit = createDirectoryBudget(MAX_SYNC_TREE_ENTRIES, MAX_SYNC_TREE_DEPTH);
+  function add(rel, source) {
+    if (files.has(rel)) return;
+    const bytes = readBoundedRegularFileSync(source, Math.min(MAX_SYNC_FILE_BYTES, remainingBytes));
+    remainingBytes -= bytes.length;
+    files.set(rel, bytes);
+  }
+  return { files, visit, add };
+}
 const {
   ATOMIC_UPGRADE_RETRY_BACKOFFS_MS,
   DEFAULT_OBSOLETE_PATHS,
@@ -92,7 +110,7 @@ function collectSafeFileIntoStage({
   realSourceRoot,
   realTargetRoot,
   protectedPaths,
-  stagedMap,
+  stage,
   strictSymlinkThrow = false,
   assertNotSymlink = null,
 }) {
@@ -182,7 +200,7 @@ function collectSafeFileIntoStage({
     existingParent = up;
   }
 
-  stagedMap.set(posixRel, fs.readFileSync(src));
+  stage.add(posixRel, src);
   return 'staged';
 }
 
@@ -193,7 +211,7 @@ function collectSafeSubDirIntoStage({
   realSourceRoot,
   realTargetRoot,
   protectedPaths,
-  stagedMap,
+  stage,
   strictSymlinkThrow = false,
   assertNotSymlink = null,
 }) {
@@ -246,7 +264,9 @@ function collectSafeSubDirIntoStage({
     if (!err || err.code !== 'ENOENT') return;
   }
 
-  for (const ent of fs.readdirSync(sDir, { withFileTypes: true })) {
+  const depth = posixSub.split('/').length;
+  for (const ent of iterateDirectorySync(sDir)) {
+    stage.visit(depth);
     const childRel = `${posixSub}/${ent.name}`;
     if (shouldExcludeSyncRelPath(childRel)) continue;
     const childSrc = path.join(sDir, ent.name);
@@ -272,7 +292,7 @@ function collectSafeSubDirIntoStage({
         realSourceRoot,
         realTargetRoot,
         protectedPaths,
-        stagedMap,
+        stage,
         strictSymlinkThrow,
         assertNotSymlink,
       });
@@ -284,7 +304,7 @@ function collectSafeSubDirIntoStage({
         realSourceRoot,
         realTargetRoot,
         protectedPaths,
-        stagedMap,
+        stage,
         strictSymlinkThrow,
         assertNotSymlink,
       });
@@ -324,7 +344,7 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
   }
   if (normalizeCmpPath(realRepoRoot) === normalizeCmpPath(realPluginRoot)) return 0;
 
-  const repoManifest = readInstallManifestFromDir(repoRoot);
+  const repoManifest = readInstallManifestFromDir(repoRoot, { requireSafeRead: true });
   const protectedPaths = mergeProtectedUserPaths(repoManifest?.protectedUserPaths);
 
   let resolvedFiles = null;
@@ -347,13 +367,15 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
     }
   } catch {}
 
-  const stagedMap = new Map();
+  const stage = createSyncStage();
+  const { files: stagedMap } = stage;
   const files =
     resolvedFiles ||
     (Array.isArray(syncFilesList) && syncFilesList.length > 0
       ? syncFilesList
       : ['cdp.js', 'style.css', 'ui-runtime.js', 'tools/install-plugin.cjs', 'README.en.md', 'CHANGELOG.md', 'workbench/app.js']);
   for (const rel of files) {
+    stage.visit(String(rel).split(/[\\/]/).length - 1);
     collectSafeFileIntoStage({
       rel,
       sourceRoot: repoRoot,
@@ -361,7 +383,7 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
       realSourceRoot: realRepoRoot,
       realTargetRoot: realPluginRoot,
       protectedPaths,
-      stagedMap,
+      stage,
       strictSymlinkThrow: false,
     });
   }
@@ -381,6 +403,7 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
   });
 
   for (const sub of syncSubdirs) {
+    stage.visit(sub.split('/').length - 1);
     collectSafeSubDirIntoStage({
       sub,
       sourceRoot: repoRoot,
@@ -388,7 +411,7 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
       realSourceRoot: realRepoRoot,
       realTargetRoot: realPluginRoot,
       protectedPaths,
-      stagedMap,
+      stage,
       strictSymlinkThrow: false,
     });
   }
@@ -403,7 +426,9 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
       let identical = true;
       for (const [rel, data] of stagedMap) {
         try {
-          if (data.equals(fs.readFileSync(path.join(pluginRoot, rel)))) continue;
+          const destination = path.join(pluginRoot, rel);
+          if (fs.lstatSync(destination).size === data.length
+            && data.equals(readBoundedRegularFileSync(destination, data.length))) continue;
         } catch (err) {
           if (err.code !== 'ENOENT') throw err;
         }
@@ -441,7 +466,7 @@ function copyUpdatedRuntimeFromRepo(repoDir, pluginDir, syncFilesList, opts = nu
 function clearReadOnlyRegularFile(filePath) {
   try {
     const st = fs.lstatSync(filePath);
-    if (st.isSymbolicLink() || !st.isFile()) return;
+    if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) return;
     if (process.platform === 'win32') fs.chmodSync(filePath, 0o666);
     else if ((st.mode & 0o200) === 0) fs.chmodSync(filePath, (st.mode & 0o777) | 0o200);
   } catch {}
@@ -501,31 +526,53 @@ function hasUserOwnedAssetsInDir(targetDir, userAssetPaths = USER_OWNED_ASSET_PA
     const candidate = path.join(absTarget, ...clean.split('/'));
     try {
       const st = fs.lstatSync(candidate);
-      if (!st.isSymbolicLink() && (st.isFile() || (st.isDirectory() && fs.readdirSync(candidate).length > 0))) return true;
+      if (!st.isSymbolicLink() && (st.isFile() || (st.isDirectory() && !isEmptyDirectory(candidate)))) return true;
     } catch {}
   }
   return false;
 }
 
+function isEmptyDirectory(dir) {
+  const entries = iterateDirectorySync(dir);
+  try {
+    return entries.next().done;
+  } finally {
+    entries.return();
+  }
+}
+
 function removeManagedFilesKeepingUserAssets(targetDir, userAssetPaths = USER_OWNED_ASSET_PATHS) {
-  const walk = (curDir, prefix) => {
-    let entries = [];
-    try { entries = fs.readdirSync(curDir, { withFileTypes: true }); } catch { return; }
-    for (const ent of entries) {
+  const visit = createDirectoryBudget(MAX_SYNC_TREE_ENTRIES, MAX_SYNC_TREE_DEPTH);
+  const removals = [];
+  const walk = (curDir, prefix, depth) => {
+    for (const ent of iterateDirectorySync(curDir)) {
+      visit(depth);
       const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
       if (isProtectedUserPath(rel, userAssetPaths)) continue;
       const full = path.join(curDir, ent.name);
-      try {
-        const st = fs.lstatSync(full);
-        if (st.isSymbolicLink() || st.isFile()) { clearReadOnlyRegularFile(full); fs.unlinkSync(full); }
-        else if (st.isDirectory()) {
-          walk(full, rel);
-          if (fs.readdirSync(full).length === 0) fs.rmdirSync(full);
-        }
-      } catch {}
+      const st = fs.lstatSync(full);
+      if (st.isDirectory() && !st.isSymbolicLink()) {
+        walk(full, rel, depth + 1);
+        removals.push({ full, directory: true });
+      } else if (st.isSymbolicLink() || st.isFile()) {
+        removals.push({ full, directory: false });
+      }
     }
   };
-  walk(path.resolve(targetDir), '');
+  const root = path.resolve(targetDir);
+  if (!fs.lstatSync(root).isDirectory()) return;
+  walk(root, '', 0);
+  for (const { full, directory } of removals) {
+    const parent = path.dirname(full);
+    if (parent !== root && hasSymlinkSegment(root, parent)) continue;
+    try {
+      if (directory) fs.rmdirSync(full);
+      else {
+        clearReadOnlyRegularFile(full);
+        fs.unlinkSync(full);
+      }
+    } catch {}
+  }
 }
 
 function syncPluginDirWithManifest({
@@ -549,12 +596,14 @@ function syncPluginDirWithManifest({
     return { copiedFiles: 0, missingOptional: [], atomicResult: null };
   }
 
-  const srcManifest = readInstallManifestFromDir(sourceRoot);
+  const srcManifest = readInstallManifestFromDir(sourceRoot, { requireSafeRead: true });
   const protectedPaths = mergeProtectedUserPaths(srcManifest?.protectedUserPaths);
-  const stagedMap = new Map();
+  const stage = createSyncStage();
+  const { files: stagedMap } = stage;
   const missingOptional = [];
 
   for (const rel of Array.isArray(rootFiles) ? rootFiles : []) {
+    stage.visit(String(rel).split(/[\\/]/).length - 1);
     const status = collectSafeFileIntoStage({
       rel,
       sourceRoot,
@@ -562,7 +611,7 @@ function syncPluginDirWithManifest({
       realSourceRoot,
       realTargetRoot,
       protectedPaths,
-      stagedMap,
+      stage,
       strictSymlinkThrow: true,
       assertNotSymlink,
     });
@@ -570,6 +619,7 @@ function syncPluginDirWithManifest({
   }
 
   for (const dirName of Array.isArray(dirs) ? dirs : []) {
+    stage.visit(String(dirName).split(/[\\/]/).length - 1);
     collectSafeSubDirIntoStage({
       sub: dirName,
       sourceRoot,
@@ -577,7 +627,7 @@ function syncPluginDirWithManifest({
       realSourceRoot,
       realTargetRoot,
       protectedPaths,
-      stagedMap,
+      stage,
       strictSymlinkThrow: true,
       assertNotSymlink,
     });
@@ -592,7 +642,7 @@ function syncPluginDirWithManifest({
       realSourceRoot,
       realTargetRoot,
       protectedPaths,
-      stagedMap,
+      stage,
       strictSymlinkThrow: true,
       assertNotSymlink,
     });

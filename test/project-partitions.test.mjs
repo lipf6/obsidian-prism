@@ -1989,3 +1989,53 @@ test('readConversationsByProject prefers direct projectId over shared workspace 
     globalThis.document = origD;
   }
 });
+
+test('readProjects excludes internal sidecar and outside-of-project entries, and renderSig tracks collapsed partition counts', () => {
+  const projects = [
+    { id: 'proj-real', name: 'RealApp', isWorkspaceOnly: false, projectResources: { resources: [] } },
+    { id: 'sidecar-1', name: 'obsidian-prism/daemon', sidecar: { sidecarId: 'obsidian-prism/daemon' }, projectResources: { resources: [] } },
+    { id: 'outside-of-project', name: 'Outside of Project' },
+  ];
+  const dom = createPartitionsMiniDom({ projects, summaries: {} });
+  const origW = globalThis.window;
+  const origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  let ctrl = null;
+  try {
+    ctrl = partitionsFactory.mountProjectPartitions({
+      root: dom.win,
+      doc: dom.doc,
+      config: { projectPartitions: 'on', language: 'zh-CN' },
+    });
+    const partA = ctrl.createPartition('A').partition.id;
+    ctrl.assignProjectToPartition('proj-real', partA);
+    ctrl.renderPartitions();
+    const secBadge = dom.sidebar.querySelector('.ag-prism-part-sec-count');
+    assert.equal(secBadge?.textContent, '1');
+
+    dom.projectsHeader.setAttribute('data-title', 'Projects');
+    const h2 = dom.doc.createElement('h2');
+    const btn = dom.doc.createElement('button');
+    const sp = dom.doc.createElement('span');
+    sp.className = 'truncate';
+    sp.textContent = 'Projects';
+    btn.appendChild(sp);
+    h2.appendChild(btn);
+    dom.projectsHeader.appendChild(h2);
+    ctrl.renderPartitions();
+    assert.equal(dom.projectsHeader.querySelector('.ag-pp-nat-count')?.textContent, '0', 'unassigned badge must exclude sidecar and outside-of-project entries');
+
+    const pMap1 = new Map([[partA, [{ id: 'proj-real', name: 'RealApp' }]]]);
+    const pMap2 = new Map([[partA, []]]);
+    const baseArgs = { enabled: true, lang: 'zh-CN', nowLabel: 'now', state: { partitions: [{ id: partA, name: 'A', collapsed: true }], expandedProjects: {} }, activeCid: '', projects: [{ id: 'proj-real' }], convsByProject: new Map(), showAllConvsFor: new Set(), maxVisibleConvs: 8, formatRelativeTime: () => '' };
+    assert.notEqual(
+      partitionsHost.buildPartitionsRenderSig({ ...baseArgs, projectsByPart: pMap1 }),
+      partitionsHost.buildPartitionsRenderSig({ ...baseArgs, projectsByPart: pMap2 })
+    );
+  } finally {
+    ctrl?.destroy?.();
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});

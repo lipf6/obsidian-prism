@@ -201,7 +201,18 @@ export function registerDaemonShutdownSignals(daemon, opts = {}) {
     if (shuttingDown) return shutdownPromise;
     shuttingDown = true;
     shutdownPromise = Promise.resolve()
-      .then(() => daemon.stop(false))
+      .then(() => {
+        let timer = null;
+        return Promise.race([
+          Promise.resolve(daemon.stop(true)),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, 1800);
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
+      })
       .catch(() => {})
       .finally(() => {
         exitFn(0);

@@ -54,7 +54,7 @@ const isValidSnap=(cid,snap,prev)=>{
   return!(snap?.speed&&iN(snapTs)&&iN(prevTs)&&snapTs<prevTs);
 };
 const QCL=/claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|(?:^|[-_\s])3p(?:$|[-_\s])|third[-_\s]?party/i;
-const QGM=/gemini|google|neon|carbon|hydrogen|argon|orchestrator|wtu|pro|flash/i;
+const QGM=/gemini|google|neon|carbon|hydrogen|argon|helium|orchestrator|wtu|pro|flash/i;
 const qPK=g=>{const m=t=>QCL.test(t)?"claude":QGM.test(t)?"gemini":"";return m([g.id,g.groupId,g.name,g.label,g.displayName,g.windows?.["5h"]?.id,g.windows?.weekly?.id].filter(Boolean).join(" "))||(g.description?m(g.description):"")||(""+(g.id||"")).trim()};
 const uWin=w=>!!(w&&w.available===true&&w.disabled!==true&&(w.remaining!=null||w.amount!=null));
 const pWin=(a,b)=>{const ao=uWin(a),bo=uWin(b);if(!bo)return a||b;if(!ao)return b;const ar=tsMs(a.resetAt),br=tsMs(b.resetAt);if(iN(ar)&&iN(br)&&ar!==br)return br>ar?b:a;return b.remaining!=null&&(a.remaining==null||b.remaining<=a.remaining)?b:a};

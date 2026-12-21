@@ -11,7 +11,7 @@
   var GRP_K = ['nonmetal', 'noble', 'alkali', 'alkaline', 'metalloid', 'halogen', 'post-transition', 'transition', 'lanthanoid', 'actinoid'];
   var EFF_K = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
   var AUX_K = ['orchestrator', 'flash', 'claude-opus', 'claude-sonnet', 'gpt-oss', 'blind'];
-  var EL_K = ['1', '6', '10', '18', 'fallback'];
+  var EL_K = ['1', '2', '6', '10', '18', 'fallback'];
 
   function mkMap(ks, vs) {
     var o = {};
@@ -24,7 +24,7 @@
       groups: mkMap(GRP_K, groups),
       eff: mkMap(EFF_K, eff.split('|')),
       elTag: mkMap(EL_K, elTag),
-      elLore: { 1: elLore[0], 6: elLore[1], 10: elLore[2], 18: elLore[3] },
+      elLore: { 1: elLore[0], 2: elLore[1], 6: elLore[2], 10: elLore[3], 18: elLore[4] },
       elScenes: mkMap(EL_K, elScenes.map(function (s) { return s.split('|'); })),
       auxTag: mkMap(AUX_K, auxTag),
       auxScenes: mkMap(AUX_K, auxScenes.map(function (s) { return s.split('|'); })),
@@ -45,6 +45,7 @@
       '关闭|极低|低思考|中思考|高思考|超高|极高',
       [
         '第 1 族非金属 · 轻量高吞吐并发推理',
+        '第 18 族稀有气体 · 501.6nm 翡翠青碧高速执行核',
         '第 14 族碳基 · 深度推理与复杂工程主力',
         '第 18 族稀有气体 · 低延迟多模态与前端',
         '第 18 族稀有气体 · 视觉质检与均衡分析',
@@ -52,11 +53,12 @@
       ],
       [
         '第 1 族 · 非金属 · 轻量高速推理',
+        '第 18 族 · 稀有气体 · 高速高效执行任务核',
         '第 14 族 · 碳基 · 深度推理与工程主力',
         '第 18 族 · 稀有气体 · 低延迟多模态响应',
         '第 18 族 · 稀有气体 · 视觉与均衡分析',
       ],
-      ['快速检索|长上下文|高并发', '深度推理|架构设计|代码生成', '流式编码|多模态|前端界面', '视觉验证|代码审校|精密分析', '通用推理|代码生成|长上下文'],
+      ['快速检索|长上下文|高并发', '高速执行|512K 并发|敏捷迭代', '深度推理|架构设计|代码生成', '流式编码|多模态|前端界面', '视觉验证|代码审校|精密分析', '通用推理|代码生成|长上下文'],
       [
         '双核编排开关 · 主核规划与轻量分派',
         '轻量低延迟核 · 代码检索与快速分诊',
@@ -72,6 +74,7 @@
       '關閉|極低|低思考|中思考|高思考|超高|極高',
       [
         '第 1 族非金屬 · 輕量高吞吐並發推理',
+        '第 18 族稀有氣體 · 501.6nm 翡翠青碧高速執行核',
         '第 14 族碳基 · 深度推理與複雜工程主力',
         '第 18 族稀有氣體 · 低延遲多模態與前端',
         '第 18 族稀有氣體 · 視覺質檢與均衡分析',
@@ -79,11 +82,12 @@
       ],
       [
         '第 1 族 · 非金屬 · 輕量高速推理',
+        '第 18 族 · 稀有氣體 · 高速高效執行任務核',
         '第 14 族 · 碳基 · 深度推理與工程主力',
         '第 18 族 · 稀有氣體 · 低延遲多模態回應',
         '第 18 族 · 稀有氣體 · 視覺與均衡分析',
       ],
-      ['快速檢索|長上下文|高並發', '深度推理|架構設計|程式生成', '串流編碼|多模態|前端介面', '視覺驗證|程式審校|精密分析', '通用推理|程式生成|長上下文'],
+      ['快速檢索|長上下文|高並發', '高速執行|512K 並發|敏捷迭代', '深度推理|架構設計|程式生成', '串流編碼|多模態|前端介面', '視覺驗證|程式審校|精密分析', '通用推理|程式生成|長上下文'],
       [
         '雙核編排開關 · 主核規劃與輕量分派',
         '輕量低延遲核 · 程式碼檢索與快速分診',
@@ -99,6 +103,7 @@
       'Off|Minimal|Low|Medium|High|Extra|Max',
       [
         'Group 1 Nonmetal · Lightweight High-Throughput Reasoning',
+        'Group 18 Noble Gas · Speed & Efficiency Execution Core',
         'Group 14 Carbon · Deep Synthesis & Architecture',
         'Group 18 Noble Gas · Low-Latency Multimodal & UI',
         'Group 18 Noble Gas · Visual QA & Balanced Precision',
@@ -106,11 +111,12 @@
       ],
       [
         'Group 1 · Nonmetal · Lightweight High-Throughput Reasoning',
+        'Group 18 · Noble Gas · Speed & Efficiency Execution',
         'Group 14 · Carbon · Deep Synthesis & Engineering',
         'Group 18 · Noble Gas · Low-Latency Multimodal',
         'Group 18 · Noble Gas · Balanced Precision & Visual QA',
       ],
-      ['Fast Search|Long Context|Parallel', 'Reasoning|Architecture|Code Gen', 'Live Coding|Multimodal|UI', 'Visual QA|Audit|Precision', 'Reasoning|Code Gen|Long Ctx'],
+      ['Fast Search|Long Context|Parallel', 'Fast Exec|512K Fast|Agile Flow', 'Reasoning|Architecture|Code Gen', 'Live Coding|Multimodal|UI', 'Visual QA|Audit|Precision', 'Reasoning|Code Gen|Long Ctx'],
       [
         'Dual-Mode Switch · Planner + Lightweight Offload',
         'Low-Latency Model · Rapid Code Search & Triage',
@@ -126,6 +132,7 @@
       'オフ|極低|低|中|高|超高|最大',
       [
         '第 1 族非金属 · 軽量・高スループット並列推論',
+        '第 18 族希ガス · 高速・高効率な実行タスク核',
         '第 14 族炭素 · 深層統合と複雑設計主力',
         '第 18 族希ガス · 低遅延マルチモーダルと UI',
         '第 18 族希ガス · 視覚品質検証と均衡分析',
@@ -133,11 +140,12 @@
       ],
       [
         '第 1 族 · 非金属 · 軽量・高スループット推論',
+        '第 18 族 · 希ガス · 高速・高効率実行コア',
         '第 14 族 · 炭素 · 深層統合と設計主力',
         '第 18 族 · 希ガス · 低遅延マルチモーダル応答',
         '第 18 族 · 希ガス · 均衡精度と視覚検証',
       ],
-      ['高速検索|長文脈|並列処理', '深層推論|設計|コード生成', 'ライブ実装|多モーダル|UI', '視覚検証|監査|精密分析', '汎用推論|コード生成|長文脈'],
+      ['高速検索|長文脈|並列処理', '高速実行|512K 並列|俊敏反復', '深層推論|設計|コード生成', 'ライブ実装|多モーダル|UI', '視覚検証|監査|精密分析', '汎用推論|コード生成|長文脈'],
       [
         'デュアル切替スイッチ · 主計画 + 軽量オフロード',
         '低遅延モデル · 高速コード検索と仕分け',
@@ -153,6 +161,7 @@
       '끔|최소|낮음|보통|높음|초고|최대',
       [
         '1족 비금속 · 경량 고속 병렬 추론',
+        '18족 비활성 기체 · 고속 고효율 실행 코어',
         '14족 탄소 · 심층 통합 및 아키텍처 주력',
         '18족 비활성 기체 · 저지연 멀티모달 및 UI',
         '18족 비활성 기체 · 시각 품질 검증 및 정밀 분석',
@@ -160,11 +169,12 @@
       ],
       [
         '1족 · 비금속 · 경량 고속 추론',
+        '18족 · 비활성 기체 · 빠르고 효율적인 실행',
         '14족 · 탄소 · 심층 통합 및 설계 주력',
         '18족 · 비활성 기체 · 저지연 멀티모달',
         '18족 · 비활성 기체 · 균형 정밀도 및 시각 검증',
       ],
-      ['고속 검색|장문맥|병렬', '심층 추론|설계|코드 생성', '실시간 코딩|멀티모달|UI', '시각 검증|감사|정밀 분석', '범용 추론|코드 생성|장문맥'],
+      ['고속 검색|장문맥|병렬', '고속 실행|512K 문맥|신속 반복', '심층 추론|설계|코드 생성', '실시간 코딩|멀티모달|UI', '시각 검증|감사|정밀 분석', '범용 추론|코드 생성|장문맥'],
       [
         '듀얼 모드 스위치 · 플래너 + 경량 오프로드',
         '저지연 모델 · 빠른 코드 탐색 및 분류',
@@ -180,6 +190,7 @@
       'Apag.|Mín.|Bajo|Medio|Alto|Extra|Máx.',
       [
         'Grupo 1 No metal · Razonamiento ágil de alto rendimiento',
+        'Grupo 18 Gas noble · Ejecución rápida y eficiente',
         'Grupo 14 Carbono · Síntesis profunda y arquitectura',
         'Grupo 18 Gas noble · Multimodal de baja latencia e interfaces',
         'Grupo 18 Gas noble · Control visual y precisión equilibrada',
@@ -187,11 +198,12 @@
       ],
       [
         'Grupo 1 · No metal · Razonamiento ágil de alto rendimiento',
+        'Grupo 18 · Gas noble · Velocidad y eficiencia',
         'Grupo 14 · Carbono · Síntesis profunda e ingeniería',
         'Grupo 18 · Gas noble · Multimodal de baja latencia',
         'Grupo 18 · Gas noble · Precisión equilibrada y control visual',
       ],
-      ['Búsqueda rápida|Contexto largo|Paralelo', 'Razonamiento|Arquitectura|Código', 'Código fluido|Multimodal|UI', 'Control visual|Auditoría|Precisión', 'Razonamiento|Código|Contexto largo'],
+      ['Búsqueda rápida|Contexto largo|Paralelo', 'Ejecución ágil|512K Rápido|Iteración', 'Razonamiento|Arquitectura|Código', 'Código fluido|Multimodal|UI', 'Control visual|Auditoría|Precisión', 'Razonamiento|Código|Contexto largo'],
       [
         'Selector dual · Planificador + descarga ligera',
         'Modelo de baja latencia · Exploración y triaje rápido',
@@ -207,6 +219,7 @@
       'Arrêt|Min.|Bas|Moyen|Haut|Extra|Max',
       [
         'Groupe 1 Non-métal · Raisonnement agile à haut débit',
+        'Groupe 18 Gaz noble · Exécution rapide et efficace',
         'Groupe 14 Carbone · Synthèse profonde et architecture',
         'Groupe 18 Gaz noble · Multimodal faible latence et UI',
         'Groupe 18 Gaz noble · QA visuelle et précision équilibrée',
@@ -214,11 +227,12 @@
       ],
       [
         'Groupe 1 · Non-métal · Raisonnement agile à haut débit',
+        'Groupe 18 · Gaz noble · Rapidité et efficacité',
         'Groupe 14 · Carbone · Synthèse profonde et ingénierie',
         'Groupe 18 · Gaz noble · Multimodal faible latence',
         'Groupe 18 · Gaz noble · Précision équilibrée et QA visuelle',
       ],
-      ['Recherche rapide|Long contexte|Parallèle', 'Raisonnement|Architecture|Code', 'Code fluide|Multimodal|UI', 'QA visuelle|Audit|Précision', 'Raisonnement|Code|Long contexte'],
+      ['Recherche rapide|Long contexte|Parallèle', 'Exécution vive|512K Rapide|Itération', 'Raisonnement|Architecture|Code', 'Code fluide|Multimodal|UI', 'QA visuelle|Audit|Précision', 'Raisonnement|Code|Long contexte'],
       [
         'Sélecteur double · Planificateur + décharge légère',
         'Modèle faible latence · Exploration et tri rapide',
@@ -234,6 +248,7 @@
       'Aus|Min.|Niedrig|Mittel|Hoch|Extra|Max',
       [
         'Gruppe 1 Nichtmetall · Flinkes Schlussfolgern mit hohem Durchsatz',
+        'Gruppe 18 Edelgas · Schneller, effizienter Ausführungskern',
         'Gruppe 14 Kohlenstoff · Tiefensynthese & Architektur',
         'Gruppe 18 Edelgas · Multimodal mit geringer Latenz & UI',
         'Gruppe 18 Edelgas · Visuelle QS & ausgewogene Präzision',
@@ -241,11 +256,12 @@
       ],
       [
         'Gruppe 1 · Nichtmetall · Flinkes Schlussfolgern mit hohem Durchsatz',
+        'Gruppe 18 · Edelgas · Tempo und Effizienz',
         'Gruppe 14 · Kohlenstoff · Tiefensynthese & Engineering',
         'Gruppe 18 · Edelgas · Multimodal mit geringer Latenz',
         'Gruppe 18 · Edelgas · Ausgewogene Präzision & Sichtprüfung',
       ],
-      ['Schnellsuche|Langer Kontext|Parallel', 'Schlussfolgern|Architektur|Code', 'Live-Coding|Multimodal|UI', 'Sichtprüfung|Audit|Präzision', 'Schlussfolgern|Code|Langkontext'],
+      ['Schnellsuche|Langer Kontext|Parallel', 'Schnelle Ausf.|512K Kontext|Agil', 'Schlussfolgern|Architektur|Code', 'Live-Coding|Multimodal|UI', 'Sichtprüfung|Audit|Präzision', 'Schlussfolgern|Code|Langkontext'],
       [
         'Dual-Umschalter · Planer + leichte Auslagerung',
         'Modell mit geringer Latenz · Schnelle Code-Suche & Triage',
@@ -261,6 +277,7 @@
       'Kapalı|Min|Düşük|Orta|Yüksek|Ekstra|Maks',
       [
         'Grup 1 Ametal · Çevik yüksek verimli akıl yürütme',
+        'Grup 18 Soygaz · Hızlı ve verimli yürütme çekirdeği',
         'Grup 14 Karbon · Derin sentez ve mimari',
         'Grup 18 Soygaz · Düşük gecikmeli çok modlu ve arayüz',
         'Grup 18 Soygaz · Görsel kalite kontrol ve dengeli hassasiyet',
@@ -268,11 +285,12 @@
       ],
       [
         'Grup 1 · Ametal · Çevik yüksek verimli akıl yürütme',
+        'Grup 18 · Soygaz · Hızlı ve verimli yürütme',
         'Grup 14 · Karbon · Derin sentez ve mühendislik',
         'Grup 18 · Soygaz · Düşük gecikmeli çok modlu yanıt',
         'Grup 18 · Soygaz · Dengeli hassasiyet ve görsel kontrol',
       ],
-      ['Hızlı Arama|Uzun Bağlam|Paralel', 'Akıl Yürütme|Mimari|Kod', 'Canlı Kod|Çok Modlu|Arayüz', 'Görsel KK|Denetim|Hassasiyet', 'Akıl Yürütme|Kod|Uzun Bağlam'],
+      ['Hızlı Arama|Uzun Bağlam|Paralel', 'Hızlı Yürütme|512K Bağlam|Çevik Akış', 'Akıl Yürütme|Mimari|Kod', 'Canlı Kod|Çok Modlu|Arayüz', 'Görsel KK|Denetim|Hassasiyet', 'Akıl Yürütme|Kod|Uzun Bağlam'],
       [
         'Çift Mod Anahtarı · Planlayıcı + hafif aktarım',
         'Düşük Gecikmeli Model · Hızlı kod tarama ve sınıflandırma',
@@ -288,6 +306,7 @@
       'Tắt|Tối thiểu|Thấp|Vừa|Cao|Rất cao|Tối đa',
       [
         'Nhóm 1 Phi kim · Suy luận nhanh thông lượng cao',
+        'Nhóm 18 Khí hiếm · Lõi thực thi nhanh và hiệu quả',
         'Nhóm 14 Cacbon · Tổng hợp sâu & kiến trúc',
         'Nhóm 18 Khí hiếm · Đa phương thức độ trễ thấp & UI',
         'Nhóm 18 Khí hiếm · Kiểm định thị giác & độ chính xác cân bằng',
@@ -295,11 +314,12 @@
       ],
       [
         'Nhóm 1 · Phi kim · Suy luận nhanh thông lượng cao',
+        'Nhóm 18 · Khí hiếm · Tốc độ & hiệu quả thực thi',
         'Nhóm 14 · Cacbon · Tổng hợp sâu & kỹ thuật',
         'Nhóm 18 · Khí hiếm · Phản hồi đa phương thức độ trễ thấp',
         'Nhóm 18 · Khí hiếm · Độ chính xác cân bằng & kiểm tra thị giác',
       ],
-      ['Tìm nhanh|Ngữ cảnh dài|Song song', 'Suy luận|Kiến trúc|Lập trình', 'Code trực tiếp|Đa phương thức|UI', 'Kiểm tra ảnh|Kiểm định|Chính xác', 'Suy luận|Lập trình|Ngữ cảnh dài'],
+      ['Tìm nhanh|Ngữ cảnh dài|Song song', 'Thực thi nhanh|512K Nhanh|Lặp gọn', 'Suy luận|Kiến trúc|Lập trình', 'Code trực tiếp|Đa phương thức|UI', 'Kiểm tra ảnh|Kiểm định|Chính xác', 'Suy luận|Lập trình|Ngữ cảnh dài'],
       [
         'Công tắc kép · Bộ lập kế hoạch + chạy nền nhẹ',
         'Mô hình độ trễ thấp · Tìm mã & phân loại log nhanh',
@@ -315,6 +335,7 @@
       'Deslig.|Mín.|Baixo|Médio|Alto|Extra|Máx.',
       [
         'Grupo 1 Não metal · Raciocínio ágil de alta vazão',
+        'Grupo 18 Gás nobre · Execução rápida e eficiente',
         'Grupo 14 Carbono · Síntese profunda e arquitetura',
         'Grupo 18 Gás nobre · Multimodal e UI de baixa latência',
         'Grupo 18 Gás nobre · Inspeção visual e precisão equilibrada',
@@ -322,11 +343,12 @@
       ],
       [
         'Grupo 1 · Não metal · Raciocínio ágil de alta vazão',
+        'Grupo 18 · Gás nobre · Velocidade e eficiência',
         'Grupo 14 · Carbono · Síntese profunda e engenharia',
         'Grupo 18 · Gás nobre · Resposta multimodal de baixa latência',
         'Grupo 18 · Gás nobre · Precisão equilibrada e controle visual',
       ],
-      ['Busca rápida|Longo contexto|Paralelo', 'Raciocínio|Arquitetura|Código', 'Código ao vivo|Multimodal|UI', 'QA visual|Auditoria|Precisão', 'Raciocínio|Código|Longo contexto'],
+      ['Busca rápida|Longo contexto|Paralelo', 'Execução Ágil|512K Rápido|Iteração', 'Raciocínio|Arquitetura|Código', 'Código ao vivo|Multimodal|UI', 'QA visual|Auditoria|Precisão', 'Raciocínio|Código|Longo contexto'],
       [
         'Alternador Dual · Planejador + delegação leve',
         'Modelo de baixa latência · Busca rápida e triagem',
@@ -361,7 +383,7 @@
       GRP_K.map(function (k) { return p.groups[k]; }).join('|'),
       EFF_K.map(function (k) { return p.eff[k]; }).join('|'),
       EL_K.map(function (k) { return p.elTag[k]; }).join('|'),
-      [1, 6, 10, 18].map(function (k) { return p.elLore[k]; }).join('|'),
+      [1, 2, 6, 10, 18].map(function (k) { return p.elLore[k]; }).join('|'),
       EL_K.map(function (k) { return p.elScenes[k].join('~'); }).join('|'),
       AUX_K.map(function (k) { return p.auxTag[k]; }).join('|'),
       AUX_K.map(function (k) { return p.auxScenes[k].join('~'); }).join('|'),
@@ -372,9 +394,9 @@
       : ',M={}';
     return (
       '(function(g){var D=' + esc + '.split("\\n"),m=function(k,v){var o={};k.split(",").forEach(function(x,i){o[x]=v[i];});return o;},' +
-      'eK="1,6,10,18,fallback",aK="orchestrator,flash,claude-opus,claude-sonnet,gpt-oss,blind",l4=D[3].split("|"),' +
+      'eK="1,2,6,10,18,fallback",aK="orchestrator,flash,claude-opus,claude-sonnet,gpt-oss,blind",l5=D[3].split("|"),' +
       'P={groups:m("nonmetal,noble,alkali,alkaline,metalloid,halogen,post-transition,transition,lanthanoid,actinoid",D[0].split("|")),' +
-      'eff:m("off,minimal,low,medium,high,xhigh,max",D[1].split("|")),elTag:m(eK,D[2].split("|")),elLore:{1:l4[0],6:l4[1],10:l4[2],18:l4[3]},' +
+      'eff:m("off,minimal,low,medium,high,xhigh,max",D[1].split("|")),elTag:m(eK,D[2].split("|")),elLore:{1:l5[0],2:l5[1],6:l5[2],10:l5[3],18:l5[4]},' +
       'elScenes:m(eK,D[4].split("|").map(function(s){return s.split("~");})),auxTag:m(aK,D[5].split("|")),' +
       'auxScenes:m(aK,D[6].split("|").map(function(s){return s.split("~");}))}' + twPart + ',' +
       'L=' + JSON.stringify(target) + ',O={};O[L]=P;var A={PACKS:O,toZhTwElement:function(z){return M[z]||z;},getPack:function(l){return O[l]||null;}};' +

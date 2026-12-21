@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
@@ -464,4 +465,243 @@ test('P1-B4 & w155 P2: MASCOT_BOND_REMOVE_EXPRESSION disposes before delete, and
   const liveOffRes = vm.runInNewContext(fullExpr, liveOffEnv.sandbox);
   assert.deepEqual({ ...liveOffRes }, { ok: true, status: 'off', skippedByLiveCfg: true });
   assert.equal(codexDisposed, 1);
+});
+
+test('mascot-bond-store persists atomically, sanitizes allowlist, merges monotonically, rejects symlinks, and aligns PURGE_DATA_FILES', async () => {
+  const {
+    MASCOT_BOND_FILENAME,
+    readMascotBondSync,
+    syncMascotBondSync,
+  } = await import('../src/daemon/mascot-bond-store.mjs');
+  const { executePrismDockAction } = await import('../src/daemon/prism-dock-rpc.mjs');
+  const { PURGE_DATA_FILES } = require('../src/platform/install-manifest.cjs');
+  const cdp = require('../cdp.js');
+  const removeMod = require('../remove.js');
+
+  assert.equal(MASCOT_BOND_FILENAME, 'obsidian-prism-mascot-bond.json');
+  assert.ok(PURGE_DATA_FILES.includes(MASCOT_BOND_FILENAME));
+  assert.ok(cdp.PURGE_DATA_FILES.includes(MASCOT_BOND_FILENAME));
+  assert.ok(removeMod.PURGE_EXACT_FILES.includes(MASCOT_BOND_FILENAME));
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'op-mascot-bond-'));
+  const bondFile = path.join(tmpDir, MASCOT_BOND_FILENAME);
+  try {
+    // 1. Missing file returns clean empty snapshot
+    const r0 = readMascotBondSync({ bondFile });
+    assert.equal(r0.ok, true);
+    assert.equal(r0.exists, false);
+    assert.equal(r0.snapshot.pets.cat.xp, 0);
+    assert.deepEqual(r0.snapshot.codex, {});
+
+    // 2. Sanitization: allowlist species/codex, clamp bounds, restrict chroma_cat to ['cat'], ignore unknown/proto keys
+    const dirtyPayload = JSON.parse(JSON.stringify({
+      v: 99,
+      pets: { clawd: { xp: 99999999 }, cat: { xp: 24.9 }, dragon: { xp: -10 }, whale: { xp: 'bad' }, rogue: { xp: 500 } },
+      codex: {
+        poke: { n: 3, p: ['crab', 'cat', 'dragon', 'cat', 'evil'] },
+        chroma_cat: { n: 2, p: ['clawd', 'cat'] },
+        evil_entry: { n: 99, p: ['cat'] },
+        __proto__: { n: 99, p: ['cat'] },
+      },
+      chroma: true,
+      chromaUpdatedAt: 1000,
+    }));
+    const s1 = syncMascotBondSync(dirtyPayload, { bondFile });
+    assert.equal(s1.ok, true);
+    assert.equal(s1.written, true);
+    assert.equal(s1.snapshot.pets.clawd.xp, 1000000);
+    assert.equal(s1.snapshot.pets.cat.xp, 24);
+    assert.equal(s1.snapshot.pets.dragon.xp, 0);
+    assert.equal(s1.snapshot.pets.whale.xp, 0);
+    assert.equal('rogue' in s1.snapshot.pets, false);
+    assert.deepEqual(s1.snapshot.codex.poke, { n: 3, p: ['clawd', 'cat', 'dragon'] });
+    assert.deepEqual(s1.snapshot.codex.chroma_cat, { n: 2, p: ['cat'] });
+    assert.equal('evil_entry' in s1.snapshot.codex, false);
+    assert.equal(s1.snapshot.chroma, true);
+
+    // 3. Empty/smaller snapshot must NEVER overwrite existing valid progress (written: false)
+    const sEmpty = syncMascotBondSync({ v: 1, pets: { clawd: { xp: 0 }, cat: { xp: 0 } }, codex: {} }, { bondFile });
+    assert.equal(sEmpty.ok, true);
+    assert.equal(sEmpty.written, false);
+    assert.equal(sEmpty.snapshot.pets.clawd.xp, 1000000);
+    assert.equal(sEmpty.snapshot.pets.cat.xp, 24);
+    assert.equal(sEmpty.snapshot.codex.poke.n, 3);
+
+    // 4. Monotonic merge + timestamp-aware chroma toggle + RPC roundtrip
+    const rpcSync = await executePrismDockAction(
+      'mascot-bond-sync',
+      {
+        snapshot: {
+          pets: { cat: { xp: 45 }, whale: { xp: 12 } },
+          codex: { poke: { n: 2, p: ['whale'] }, pet: { n: 1, p: ['cat'] } },
+          chroma: false,
+          chromaUpdatedAt: 2000,
+        },
+      },
+      { mascotBondFile: bondFile, configDir: tmpDir }
+    );
+    assert.equal(rpcSync.ok, true);
+    assert.equal(rpcSync.written, true);
+    assert.equal(rpcSync.snapshot.pets.cat.xp, 45);
+    assert.equal(rpcSync.snapshot.pets.whale.xp, 12);
+    assert.deepEqual(rpcSync.snapshot.codex.poke, { n: 3, p: ['clawd', 'cat', 'dragon', 'whale'] });
+    assert.deepEqual(rpcSync.snapshot.codex.pet, { n: 1, p: ['cat'] });
+    assert.equal(rpcSync.snapshot.chroma, false);
+
+    const rpcLoad = await executePrismDockAction('mascot-bond-load', {}, { mascotBondFile: bondFile, configDir: tmpDir });
+    assert.equal(rpcLoad.ok, true);
+    assert.equal(rpcLoad.exists, true);
+    assert.equal(rpcLoad.snapshot.pets.cat.xp, 45);
+    assert.equal(rpcLoad.snapshot.chroma, false);
+
+    // 5. Corrupted file is handled gracefully and repaired on next sync
+    fs.writeFileSync(bondFile, '{corrupted-json', 'utf8');
+    const rCorrupt = readMascotBondSync({ bondFile });
+    assert.equal(rCorrupt.ok, true);
+    assert.equal(rCorrupt.corrupted, true);
+    assert.equal(rCorrupt.snapshot.pets.cat.xp, 0);
+
+    // 6. Symlink rejection
+    const realTarget = path.join(tmpDir, 'real-target.json');
+    const linkBond = path.join(tmpDir, 'link-bond.json');
+    fs.writeFileSync(realTarget, '{}', 'utf8');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(realTarget, linkBond);
+      symlinkCreated = true;
+    } catch {}
+    if (symlinkCreated) {
+      assert.throws(() => readMascotBondSync({ bondFile: linkBond }), /symbolic link/i);
+      assert.throws(() => syncMascotBondSync({ pets: { cat: { xp: 10 } } }, { bondFile: linkBond }), /symbolic link/i);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('mascot-bond-core migrates localStorage to disk and recovers progress across ephemeral-port restarts without double counting', async () => {
+  const { MASCOT_BOND_FILENAME } = await import('../src/daemon/mascot-bond-store.mjs');
+  const { executePrismDockAction } = await import('../src/daemon/prism-dock-rpc.mjs');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'op-mascot-restart-'));
+  const bondFile = path.join(tmpDir, MASCOT_BOND_FILENAME);
+  const makeMockWin = (storage, bridgeCall) => {
+    const winListeners = new Map();
+    const events = [];
+    return {
+      events,
+      winListeners,
+      localStorage: storage,
+      CustomEvent: globalThis.CustomEvent,
+      __agPrismDockBridge: { call: bridgeCall },
+      addEventListener(t, f) {
+        if (!winListeners.has(t)) winListeners.set(t, new Set());
+        winListeners.get(t).add(f);
+      },
+      removeEventListener(t, f) {
+        winListeners.get(t)?.delete(f);
+      },
+      dispatchEvent(ev) {
+        events.push(ev);
+      },
+    };
+  };
+
+  try {
+    const rpcCall = (action, payload) => executePrismDockAction(action, payload, { mascotBondFile: bondFile, configDir: tmpDir });
+
+    // Session 1 (Port A): pre-existing localStorage progress migrates to disk on first hydrate, plus Chroma Cat unlock flushes on beforeunload
+    const portAStorage = createMemStorage({
+      [bond.STORAGE_KEY]: JSON.stringify({
+        v: 1,
+        pets: { clawd: { xp: 0 }, cat: { xp: 20 }, dragon: { xp: 0 }, whale: { xp: 0 } },
+        codex: { poke: { n: 5, p: ['cat'] } },
+      }),
+    });
+    const pendingPortASyncs = [];
+    const winA = makeMockWin(portAStorage, (act, pay) => {
+      const p = rpcCall(act, pay);
+      pendingPortASyncs.push(p);
+      return p;
+    });
+    const hA = await bond.hydrateFromDisk(winA, { storage: portAStorage });
+    await Promise.all(pendingPortASyncs.splice(0));
+    assert.equal(hA.ok, true);
+    assert.equal(fs.existsSync(bondFile), true, 'First-run hydration must migrate existing localStorage to disk');
+
+    const actors = [{ id: 'cat', kind: 'cat', sym: null, symUntil: 0 }, { id: 'clawd', kind: 'clawd', sym: null, symUntil: 0 }];
+    const rigA = bond.mountRigBond(winA, {
+      storage: portAStorage,
+      nowFn: () => 5000,
+      mains: () => actors,
+      workers: () => actors,
+      tower: () => [],
+      ent: () => null,
+      isMini: () => false,
+    });
+    rigA.ri('chromaAwaken', null, 5000);
+    for (const fn of winA.winListeners.get('beforeunload') || []) fn();
+    await Promise.all(pendingPortASyncs.splice(0));
+    rigA.dispose();
+    assert.equal(winA.winListeners.get('beforeunload').size, 0);
+
+    // Session 2 (Port B): brand-new empty localStorage (simulating Antigravity restart onto a new random localhost port)
+    const portBStorage = createMemStorage();
+    let releaseLoad;
+    const loadGate = new Promise((resolve) => { releaseLoad = resolve; });
+    const pendingPortBSyncs = [];
+    const winB = makeMockWin(portBStorage, (act, pay) => {
+      if (act === 'mascot-bond-load') return loadGate.then(() => rpcCall(act, pay));
+      const p = rpcCall(act, pay);
+      pendingPortBSyncs.push(p);
+      return p;
+    });
+
+    // Mount store on Port B before load resolves, and earn a pre-hydrate interaction (+6 XP pet on clawd)
+    const storeB = bond.createBondStore(winB, { storage: portBStorage, nowFn: () => 9000 });
+    storeB.record('pet', 'clawd', 9000);
+    assert.equal(storeB.getSnapshot().pets.clawd.xp, 6);
+
+    // Release delayed load response & wait for hydration + disk sync
+    releaseLoad();
+    const hB = await bond.hydrateFromDisk(winB, { storage: portBStorage, force: true });
+    await Promise.all(pendingPortBSyncs.splice(0));
+    assert.equal(hB.ok, true);
+    assert.equal(hB.hydrated, true);
+
+    // Session 1 progress + chroma + Session 2 pre-hydrate delta all preserved
+    assert.equal(portBStorage.getItem('__op_chroma_v1'), '1');
+    const snapB = bond.readSnapshot(winB, { storage: portBStorage });
+    assert.equal(snapB.pets.cat.xp, 35); // 20 (migrated) + 15 (chroma_cat)
+    assert.equal(snapB.pets.clawd.xp, 6); // pre-hydrate pet
+    assert.equal(snapB.codex.poke?.n, 5);
+    assert.equal(snapB.codex.chroma_cat?.n, 1);
+    assert.equal(snapB.codex.pet?.n, 1);
+    assert.ok(winB.events.some((ev) => ev?.type === bond.EVENT_NAME && ev?.detail?.hydrated === true));
+
+    // Zero double-count: flushing or recording another interaction must NOT re-add pre-hydrate delta
+    assert.equal(storeB.flush(), false);
+    storeB.record('send_salute', 'clawd', 9500);
+    storeB.flush();
+    await Promise.all(pendingPortBSyncs.splice(0));
+    const afterB = bond.readSnapshot(winB, { storage: portBStorage });
+    assert.equal(afterB.pets.clawd.xp, 10); // 6 + 4, NOT 16
+    assert.equal(afterB.codex.pet?.n, 1);   // 1, NOT 2
+    assert.equal(afterB.codex.send_salute?.n, 1);
+    storeB.dispose();
+
+    // Verify disk has the final merged state
+    const finalDisk = await rpcCall('mascot-bond-load', {});
+    assert.equal(finalDisk.snapshot.pets.cat.xp, 35);
+    assert.equal(finalDisk.snapshot.pets.clawd.xp, 10);
+    assert.equal(finalDisk.snapshot.chroma, true);
+
+    // Verify bridge-pending retry timer is cleaned up by bond.dispose()
+    const pendingWin = { __agPrismDockCall() {} };
+    const pendingRes = await bond.hydrateFromDisk(pendingWin, { storage: createMemStorage() });
+    assert.deepEqual(pendingRes, { ok: false, status: 'bridge-pending' });
+  } finally {
+    bond.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

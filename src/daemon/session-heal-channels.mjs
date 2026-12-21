@@ -160,7 +160,7 @@ export function planChannelsForHeal(orch, entry, cfg, probe, now) {
         (expectedScriptSig && !isAlwaysOnTrackable && id !== 'thought' && f.scriptSigField && entry[f.scriptSigField] !== expectedScriptSig)
     );
     const missingMount = !isProbeChannelHealthy(spec, probe) || (spec.tracksSkippedNonHost || id === 'thought' ? !entry[f.mountedField] : false);
-    const sigStale = Boolean(id === 'hostPerf' && expectedSig && f.sigField && entry[f.sigField] !== expectedSig);
+    const sigStale = Boolean((id === 'hostPerf' || id === 'themePack') && expectedSig && f.sigField && entry[f.sigField] !== expectedSig);
     const extraNeed = id === 'homeStudio' && Boolean(probe.needsHomeStudioChannel);
     const needsHeal =
       available &&

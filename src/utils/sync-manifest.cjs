@@ -3,6 +3,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { createDirectoryBudget, iterateDirectorySync } = require('./fs-safe.cjs');
+
+const MAX_SYNC_TREE_ENTRIES = 8192;
+const MAX_SYNC_TREE_DEPTH = 16;
 
 const DEFAULT_SYNC_SUBDIRS = Object.freeze(['assets', 'src', 'vendor', 'sidecars']);
 const EXCLUDED_SYNC_PREFIXES = Object.freeze(['assets/screenshots']);
@@ -107,7 +111,9 @@ function collectManagedSubdirFiles(rootDir, subDir = 'src', opts = null) {
       (ext) => String(ext).toLowerCase()
     )
   );
-  const maxDepth = Number.isInteger(opts?.maxDepth) && opts.maxDepth > 0 ? opts.maxDepth : 16;
+  const maxDepth = Number.isInteger(opts?.maxDepth) && opts.maxDepth > 0
+    ? Math.min(opts.maxDepth, MAX_SYNC_TREE_DEPTH) : MAX_SYNC_TREE_DEPTH;
+  const visit = createDirectoryBudget(MAX_SYNC_TREE_ENTRIES, maxDepth);
 
   const absRoot = path.resolve(rootDir);
   let realRoot;
@@ -134,14 +140,8 @@ function collectManagedSubdirFiles(rootDir, subDir = 'src', opts = null) {
   const seen = new Set();
 
   const walk = (curAbs, curRel, depth) => {
-    if (depth > maxDepth) return;
-    let entries = [];
-    try {
-      entries = fs.readdirSync(curAbs, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const ent of entries) {
+    for (const ent of iterateDirectorySync(curAbs)) {
+      visit(depth);
       const name = ent.name;
       if (!name || name.startsWith('.') || ent.isSymbolicLink()) continue;
       const nextRel = `${curRel}/${name}`;
@@ -182,6 +182,8 @@ function collectManagedSubdirFiles(rootDir, subDir = 'src', opts = null) {
 
 module.exports = {
   DEFAULT_SYNC_SUBDIRS,
+  MAX_SYNC_TREE_ENTRIES,
+  MAX_SYNC_TREE_DEPTH,
   EXCLUDED_SYNC_PREFIXES,
   EXCLUDED_SYNC_NAMES,
   SYNC_SRC_ALLOWED_EXTS,

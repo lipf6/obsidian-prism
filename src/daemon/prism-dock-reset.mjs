@@ -14,6 +14,7 @@ const {
   reconcileConfigAliases,
   validateConfigEntry,
 } = require('../config/schema.cjs');
+const { isTrustedWindowsGeminiRootJunction } = require('../utils/fs-safe.cjs');
 
 const RESET_SNAPSHOTS = new Map();
 const SENSITIVE_KEY = /(?:key|token|secret|password|auth)/i;
@@ -26,7 +27,7 @@ export function assertExportAncestorsNoSymlink(targetDir, { platform = process.p
   const root = pathImpl.parse(resolved).root;
   let cur = resolved;
   while (cur && cur !== root) {
-    if (isDarwinSystemRootSymlink(cur, { platform, fsImpl })) {
+    if (isDarwinSystemRootSymlink(cur, { platform, fsImpl }) || isTrustedWindowsGeminiRootJunction(cur, { platform, fsImpl })) {
       const parent = pathImpl.dirname(cur);
       if (parent === cur) break;
       cur = parent;

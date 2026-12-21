@@ -369,4 +369,11 @@ test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdr
       r.body.includes('linear-gradient(var(--sidebar-muted),var(--sidebar-muted)) var(--sidebar)!important')
   );
   assert.ok(sidecarOv, 'Issue #446: hovered sidecar-workspace-overlay must composite --sidebar-muted over opaque --sidebar');
+
+  const hideHostSvg = flatRules.find(
+    (r) =>
+      r.selector.includes(':is(svg[data-ag-cs-orig-svg],[data-ag-cs-icon-injected] svg:not(.ag-anim-icon))') &&
+      r.body.includes('display:none!important')
+  );
+  assert.ok(hideHostSvg, 'CSS must hide non-.ag-anim-icon host SVGs inside [data-ag-cs-icon-injected] buttons even if React resets data-ag-cs-orig-svg');
 });

@@ -18,6 +18,7 @@ import { dismissStorageGuardBanners } from './storage-guard-coordinator.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import { purgeComposerDraftsFileSync } from './composer-drafts-store.mjs';
 import { handlePromptEnhancerPrefsAction } from './prism-dock-enhancer-prefs.mjs';
+import { readMascotBondSync, syncMascotBondSync } from './mascot-bond-store.mjs';
 
 const require = createRequire(import.meta.url);
 const { reconcileConfigAliases, syncMascotFeatureOnPatch } = require('../config/schema.cjs');
@@ -749,6 +750,16 @@ export async function handleDockActions(action, payload, env) {
         await ctx.rpc?.channelOrchestrator?.services?._lazyWallpaperService?.suspendSceneDlc?.();
       }
       return moduleResult(env, result, result.autoEnabledParent, true);
+    }
+    case 'mascot-bond-load': {
+      const bondOpts = typeof ctx.mascotBondFile === 'string' && ctx.mascotBondFile.trim() ? { bondFile: ctx.mascotBondFile.trim() } : {};
+      const r = readMascotBondSync(bondOpts);
+      return r.ok ? { ok: true, exists: Boolean(r.exists), snapshot: r.snapshot } : { ok: false, code: r.code || 'invalid_bond_file', error: r.error || 'Failed to read mascot bond' };
+    }
+    case 'mascot-bond-sync': {
+      const bondOpts = typeof ctx.mascotBondFile === 'string' && ctx.mascotBondFile.trim() ? { bondFile: ctx.mascotBondFile.trim() } : {};
+      const r = syncMascotBondSync(isObject(payload.snapshot) ? payload.snapshot : payload, bondOpts);
+      return r.ok ? { ok: true, snapshot: r.snapshot, written: Boolean(r.written) } : { ok: false, code: r.code || 'config_write_failed', error: r.error || 'Failed to sync mascot bond' };
     }
     default: return undefined;
   }

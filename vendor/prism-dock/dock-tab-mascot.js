@@ -61,7 +61,7 @@ const liteStage=(x,ih,syncR,onCl)=>{
 };
 function renderMascot(ct,x){
   const kit=gK(x);if(!ct||!kit)return;disp(true);if(typeof bondCln==='function'){try{bondCln();}catch{}bondCln=null;}kit.clr(ct);
-  const M=kit.mk,cur=()=>norm(gC(x).mascot);
+  const M=kit.mk,cur=()=>norm(gC(x).mascot),tc=kit.themeCaps?kit.themeCaps(x):/* CH20_ELIDE_START */{tid:'classic',mf:null,mas:true,hostLight:false}/* CH20_ELIDE_END */,tid=tc.tid,tmf=tc.mf,masSup=tc.mas;
   const rc=M(x,'div',{class:'prism-roster-chips'}),rh=M(x,'div',{class:'prism-row-desc',text:tr(x,'masRosterHint')});
   const rb=M(x,'div',{class:'prism-roster-badge','data-testid':'prism-mascot-lineup'},[M(x,'span',{class:'prism-row-label',text:tr(x,'masTavernLineup')}),rc,rh]);
   const ps='crab|masCrab|masCrabSub;minis|masMinis|masMinisSub;quad|masQuad|masQuadSub;quad-minis|masQuadMinis|masQuadMinisSub;off|masOff|masOffSub'.split(';').map((s)=>s.split('|'));
@@ -75,7 +75,7 @@ function renderMascot(ct,x){
     if(!n)rc.appendChild(M(x,'span',{class:'prism-roster-chip',text:tr(x,'masOff'),'data-mascot-role':'off'}));
     rh.hidden=std;if(rst){const md=v!=='off';rst.hidden=!md;rst.classList?.toggle?.('is-modified',md);}
   };
-  cs=ps.map(([id,tk,sk])=>M(x,'button',{type:'button',class:'prism-mascot-card',role:'radio','data-mascot-preset':id,'data-prism-key':`mascot-${id}`,'data-field-id':`mascot-${id}`,on:{click:(e)=>{e?.stopPropagation?.();syR(id);apply(x,id);}}},[geo(x,M,id),M(x,'span',{class:'prism-mascot-title',text:tr(x,tk)}),M(x,'span',{class:'prism-mascot-sub',text:tr(x,sk)})]));
+  cs=ps.map(([id,tk,sk])=>M(x,'button',{type:'button',class:'prism-mascot-card',role:'radio','data-mascot-preset':id,'data-prism-key':`mascot-${id}`,'data-field-id':`mascot-${id}`,on:{click:(e)=>{e?.stopPropagation?.();if(!masSup)return;syR(id);apply(x,id);}}},[geo(x,M,id),M(x,'span',{class:'prism-mascot-title',text:tr(x,tk)}),M(x,'span',{class:'prism-mascot-sub',text:tr(x,sk)})]));
   const gr=M(x,'div',{class:'mascot-grid',role:'radiogroup','aria-label':tr(x,'masGrpRoster'),'data-prism-key':'mascot','data-field-id':'mascot'},cs);
   syR(cur());
   const gS=kit.section(x,{id:'mascot-squad',title:tr(x,'masGrpRoster'),children:[rb,gr],attrs:{'data-prism-group':'mascot-squad','data-dock-section':'mascot-squad'}});
@@ -86,7 +86,7 @@ function renderMascot(ct,x){
   const syBtn=()=>{if(!oB)return;const on=actCln!==null;oB.textContent=tr(x,on?'masTavernClose':'masTavernOpen');oB.classList?.toggle?.('is-active',on);oB.setAttribute('aria-pressed',on?'true':'false');};
   const closeSt=()=>{disp(true);kit.clr(ih);ih.hidden=true;syBtn();};
   const openSt=async(e,b)=>{
-    e?.stopPropagation?.();if(ld)return;
+    e?.stopPropagation?.();if(!masSup||ld)return;
     if(actCln!==null){closeSt();return;}
     const bt=b||oB,gp=()=>gR(x,PK),ge=()=>gR(x,'__agStarTavernStage');
     if((!gp()?.openStage||!ge()?.createStage)&&typeof x?.callDock==='function'){ld=true;if(bt){bt.disabled=true;bt.textContent=tr(x,'masTavernOpening');}try{await x.callDock('mascot-stage-open',{});}catch{}ld=false;if(bt)bt.disabled=false;}
@@ -104,11 +104,11 @@ function renderMascot(ct,x){
   const gT=kit.section(x,{id:'mascot-tavern',title:tr(x,'masTavernTitle'),children:[aR,ih],attrs:{'data-prism-group':'mascot-tavern','data-dock-section':'mascot-tavern','data-testid':'prism-mascot-tavern-card'}});
   const fmtBond=(sm)=>{const r=tr(x,'masCodexSummary',sm);return r==='masCodexSummary'?`Lv.${sm.lv} · ${sm.done}/${sm.total}`:r;};
   const cdxSum=M(x,'div',{class:'prism-row-label prism-codex-summary',text:fmtBond(readBond(x)),'data-testid':'prism-mascot-codex-summary'});
-  const cdxBtn=M(x,'button',{type:'button',class:'btn-subtle dock-btn prism-codex-btn',text:tr(x,'masCodexBtn'),'data-dock-action':'open-mascot-codex','data-testid':'prism-mascot-codex-open',on:{click:(e)=>{e?.stopPropagation?.();const codexUi=gR(x,'__agPrismMascotCodexUi');if(typeof codexUi?.openCodex==='function')codexUi.openCodex({doc:x?.doc||ct?.ownerDocument,win:gW(x),openModal:x?.openModal,getLang:()=>x?.lang||gC(x).language||'en',uiText:(l)=>gR(x,'__agPrismDockI18n')?.packs?.[l]||null});else x?.toast?.(tr(x,'masCodexUnavailable'),'info');}}});
+  const cdxBtn=M(x,'button',{type:'button',class:'btn-subtle dock-btn prism-codex-btn',text:tr(x,'masCodexBtn'),'data-dock-action':'open-mascot-codex','data-testid':'prism-mascot-codex-open',on:{click:(e)=>{e?.stopPropagation?.();if(!masSup)return;const codexUi=gR(x,'__agPrismMascotCodexUi');if(typeof codexUi?.openCodex==='function')codexUi.openCodex({doc:x?.doc||ct?.ownerDocument,win:gW(x),openModal:x?.openModal,getLang:()=>x?.lang||gC(x).language||'en',uiText:(l)=>gR(x,'__agPrismDockI18n')?.packs?.[l]||null});else x?.toast?.(tr(x,'masCodexUnavailable'),'info');}}});
   const cdxRow=M(x,'div',{class:'ctrl-row prism-codex-card','data-prism-control':'mascotCodex','data-prism-key':'mascot-codex','data-field-id':'mascot-codex'},[M(x,'div',{class:'ctrl-label-wrap'},[cdxSum,M(x,'p',{class:'ctrl-desc',text:tr(x,'masCodexDesc')})]),M(x,'div',{class:'ctrl-action'},[cdxBtn])]);
   const gCdx=kit.section(x,{id:'mascot-codex',title:tr(x,'masCodexTitle'),children:[cdxRow],attrs:{'data-prism-group':'mascot-codex','data-dock-section':'mascot-codex','data-testid':'prism-mascot-codex-card'}});
   const wBond=gW(x);
-  if(typeof wBond?.addEventListener==='function'){
+  if(masSup&&typeof wBond?.addEventListener==='function'){
     const onBondEv=(ev)=>{cdxSum.textContent=fmtBond(readBond(x,ev?.detail?.snapshot));};
     wBond.addEventListener('ag-prism:mascot-bond-updated',onBondEv);
     let cleaned=false;
@@ -116,12 +116,17 @@ function renderMascot(ct,x){
     bondCln=rmBond;
     x?.onTabCleanup?.(rmBond);
   }
-  const db=M(x,'button',{type:'button',class:'prism-btn-danger-ghost',text:tr(x,'masDisableBtn'),'data-prism-action':'disable-mascot','data-mascot-disable':'1',on:{click:(e)=>{e?.stopPropagation?.();closeSt();const fn=x?.disableModuleWithUndo?(o)=>x.disableModuleWithUndo(o):/* CH20_ELIDE_START */(o)=>gB(x)?.disableModuleWithUndo?.({ctx:x,...o})/* CH20_ELIDE_END */;void fn({moduleId:'mascot',moduleLabel:tr(x,'tabMascot'),fallbackTab:x?.state?.lastCoreTab||'appearance',onAfterDisable:closeSt});}}});
+  const db=M(x,'button',{type:'button',class:'prism-btn-danger-ghost',text:tr(x,'masDisableBtn'),'data-prism-action':'disable-mascot','data-mascot-disable':'1',on:{click:(e)=>{e?.stopPropagation?.();if(!masSup)return;closeSt();const fn=x?.disableModuleWithUndo?(o)=>x.disableModuleWithUndo(o):/* CH20_ELIDE_START */(o)=>gB(x)?.disableModuleWithUndo?.({ctx:x,...o})/* CH20_ELIDE_END */;void fn({moduleId:'mascot',moduleLabel:tr(x,'tabMascot'),fallbackTab:x?.state?.lastCoreTab||'appearance',onAfterDisable:closeSt});}}});
   const tpH=tr(x,'tpSwitchHint');
   const ft=M(x,'footer',{class:'prism-quiet-strip','data-prism-group':'mascot-footer','data-dock-section':'mascot-footer','data-prism-key':'mascot-disable','data-field-id':'mascot-disable'},[M(x,'p',{class:'prism-quiet-note',text:tr(x,'masFooterNote')+(tpH&&tpH!=='tpSwitchHint'?' · '+tpH:'')}),db]);
   const spM=gSp(x),bSnap=readBond(x),mCur=cur();
   const mSt=spM?.renderSwissStatusHeader?spM.renderSwissStatusHeader(x,{text:`${tr(x,'swStatMascotReady','Mascot Stage')} \u00b7 ${mCur==='off'?tr(x,'masOff'):tr(x,'masCrab')}`,meta:`Lv.${bSnap.lv} \u00b7 ${bSnap.done}/${bSnap.total}`,active:mCur!=='off',testId:'prism-mascot-status-bar'}):null;
   const rt=M(x,'div',{class:'prism-tab-body','data-prism-tab':'mascot'},[mSt,gS,gCdx,gT,ft].filter(Boolean));
+  if(!masSup&&typeof kit.unsupportedStage==='function'){
+    const thN=tmf?.name||(tid==='borealis'?tr(x,'appThemeBorealis','Borealis'):tid);
+    const u=kit.unsupportedStage(x,{prefix:'mascot',themeId:tid,themeName:thN,title:tr(x,'masUnsupportedTitle'),desc:tr(x,'masUnsupportedDesc'),cta:tr(x,'wpUnsupportedCta'),hostLight:tc.hostLight});
+    u.underlay.appendChild(rt);ct.appendChild(u.stage);return;
+  }
   x?.renderSlots?.(rt,'mascot');ct.appendChild(rt);
 }
 function getMascotSearchItems(x){

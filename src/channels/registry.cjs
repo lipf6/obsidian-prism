@@ -83,6 +83,7 @@ function createChannelRegistry({ builders, readConfig, teardownMap = null }) {
     bindEntry('codexFlow', builders.shouldEnableCodexFlow, builders.buildCodexFlowChannel),
     bindEntry('sideStage', builders.shouldEnableSideStage, builders.buildSideStageChannel),
     bindEntry('nativeSkin', builders.shouldEnableNativeSkin, builders.buildNativeSkinChannel),
+    bindEntry('themePack', builders.shouldEnableThemePack, builders.buildThemePackChannel),
     bindEntry('projectGit', alwaysEnabled, builders.buildProjectGitChannelExpression),
   ]);
 

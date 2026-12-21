@@ -14,6 +14,8 @@ import {
 } from '../src/dlc/dlc-manager.mjs';
 import { DLC_PARADIGM_REGISTRY, MAX_DLC_FILE_COUNT, MAX_DLC_UNCOMPRESSED_BYTES, commitValidatedDlcEntries, prepareDlcZipInstall } from '../src/dlc/dlc-paradigm.mjs';
 
+import { migrateLegacyDlcPacks, readMigrationState } from '../src/dlc/dlc-migration.mjs';
+
 const require = createRequire(import.meta.url);
 const cdp = require('../cdp.js');
 const teardowns = require('../src/channels/channel-teardowns.cjs');
@@ -250,6 +252,23 @@ test('legacy packs migrate without deleting source and remain readable when dest
     assert.equal(verifyDlcPackage(id, { pluginDir: plugin, dlcDir: blockedRoot }).ok, true);
     assert.equal(getThemeManifest(id, { pluginDir: plugin, dlcDir: blockedRoot }).id, id);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('legacy migration keeps the source and leaves no staged pack when the directory budget is exceeded', () => {
+  const root = tmp('migration-budget');
+  const legacyDlcDir = path.join(root, 'legacy');
+  const dlcDir = path.join(root, 'next');
+  const id = 'legacy-theme';
+  try {
+    const pack = installPack(legacyDlcDir, id, validManifest(id), { 'theme.css': 'body{}' });
+    fs.mkdirSync(path.join(pack, ...Array(10).fill('x')), { recursive: true });
+    assert.deepEqual(migrateLegacyDlcPacks({ legacyDlcDir, dlcDir }), { ok: true, migrated: [], skipped: [id] });
+    assert.equal(fs.readFileSync(path.join(pack, 'theme.css'), 'utf8'), 'body{}');
+    assert.deepEqual(fs.readdirSync(dlcDir), []);
+    assert.equal(readMigrationState(dlcDir).has(id), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('legacy local bridge migration refuses unrecognized native bytes and extra files', () => {

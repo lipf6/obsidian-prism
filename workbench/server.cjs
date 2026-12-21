@@ -4,17 +4,16 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-
+const themePackRoutes = require('./theme-pack-routes.cjs');
 const WORKBENCH_DIR = __dirname;
 const REPO_ROOT = path.resolve(__dirname, '..');
 const PKG_VERSION = (() => {
   try { const v = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))?.version?.trim(); if (v) return v; } catch {}
-  return '1.1.0-beta.6';
+  return '1.1.1';
 })();
 const DEFAULT_TOKENS_PATH = path.join(WORKBENCH_DIR, 'design-tokens.json');
 const SIDEBAR_STATE_MACHINE_PATH = path.join(REPO_ROOT, 'vendor', 'sidebar-studio', 'state-machine.mjs');
 const SIDEBAR_SERVICE_PATH = path.join(REPO_ROOT, 'vendor', 'sidebar-studio', 'sidebar-service.mjs');
-
 const DEFAULT_TOKENS = {
   palette: 'obsidian',
   theme: 'dark',
@@ -62,6 +61,7 @@ const PRISM_CACHE_SOURCE_PATHS = Array.from(
     path.join(REPO_ROOT, 'model-glyph-crystal.js'),
     path.join(REPO_ROOT, 'crystal-prism-core.js'),
     path.join(REPO_ROOT, 'vendor', 'omni-viewer', 'omni-client.js'),
+    ...themePackRoutes.cacheSourcePaths(REPO_ROOT),
     path.join(REPO_ROOT, 'vendor', 'omni-viewer', 'workbench-page.mjs'),
   ])
 );
@@ -154,6 +154,7 @@ function parseReplicaPrismConfig(searchParams) {
     const n = Number(amb);
     if (Number.isFinite(n)) cfg.ambientIntensity = Math.max(0, Math.min(2, n));
   }
+  themePackRoutes.applyThemeQuery(searchParams, cfg);
   return cfg;
 }
 
@@ -434,7 +435,7 @@ function createWorkbenchServer(options = {}) {
   const rootWatchers = [];
   let reloadTimer = null;
 
-  // 每实例独立随机 Token 与严格 mkdtemp 私有沙盒（绝不触碰 ~/.gemini/config）
+  // Temporary sandbox.
   const studioToken = crypto.randomBytes(24).toString('hex');
   let studioSandboxRoot = null;
   let studioService = null;
@@ -506,25 +507,9 @@ function createWorkbenchServer(options = {}) {
   };
 
   if (enableWatch) {
-    try {
-      watcher = fs.watch(WORKBENCH_DIR, { recursive: true }, (_evt, filename) => {
-        if (!filename || filename.endsWith('design-tokens.json')) return;
-        clearTimeout(reloadTimer);
-        reloadTimer = setTimeout(broadcastReload, 120);
-      });
-    } catch {
-      watcher = null;
-    }
+    try { watcher = fs.watch(WORKBENCH_DIR, { recursive: true }, (_e, fn) => { if (fn && !fn.endsWith('design-tokens.json')) { clearTimeout(reloadTimer); reloadTimer = setTimeout(broadcastReload, 120); } }); } catch { watcher = null; }
     for (const rel of ROOT_WATCH_FILES) {
-      try {
-        const w = fs.watch(path.join(REPO_ROOT, rel), () => {
-          clearTimeout(reloadTimer);
-          reloadTimer = setTimeout(broadcastReload, 140);
-        });
-        rootWatchers.push(w);
-      } catch {
-        // 忽略单个文件监听失败
-      }
+      try { rootWatchers.push(fs.watch(path.join(REPO_ROOT, rel), () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(broadcastReload, 140); })); } catch {}
     }
   }
 
@@ -546,8 +531,9 @@ function createWorkbenchServer(options = {}) {
       sendJson(res, loopSec.status, { ok: false, error: loopSec.error });
       return;
     }
+    if (themePackRoutes.handleThemeAssetRequest(req, res, { pathname, server, repoRoot: REPO_ROOT, verifyLoopbackHostAndOrigin })) return;
 
-    // ── Studio API 路由（独立回环校验 + 每实例 Token + 隔离沙盒服务） ──
+    // Studio API.
     if (pathname.startsWith('/api/studio/')) {
       const isWrite = req.method === 'POST';
       const sec = verifyStudioRequestSecurity(req, server, studioToken, isWrite);
@@ -597,7 +583,6 @@ function createWorkbenchServer(options = {}) {
               sendJson(res, mapStudioErrorStatus(rstRes), buildStudioEnvelope(svc, rstRes));
               return;
             }
-            // 可信弹窗模拟专用：按 operationId 读取一次性 WSL challenge
             const opId = body && typeof body.operationId === 'string' ? body.operationId.trim() : '';
             if (!opId) {
               sendJson(res, 400, { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'Missing operationId', retryable: false } });
@@ -744,6 +729,7 @@ function createWorkbenchServer(options = {}) {
             const ch6 = cdpMod.buildInlineDiffInjectExpression(cfg);
             if (ch6) expr = `${expr};\n${ch6}`;
           }
+          expr = themePackRoutes.appendThemePackChannel(cdpMod, cfg, expr, REPO_ROOT);
           putPrismCache(cache, cacheKey, expr);
         }
         res.writeHead(200, {

@@ -183,6 +183,55 @@ test('4. renderShareCardCanvas produces 2x Obsidian/Porcelain cards, syntax toke
   assert.ok(capped.canvas.height <= 16000);
 });
 
+test('Clipboard diff preserves matching lines across the matrix limit and reports original line numbers', () => {
+  const { computeClipboardLineDiff: diff } = loadModuleInVm().__agPrismContextMenuShareCard;
+  const lines = Array.from({ length: 10000 }, (_, i) => 'line_' + (i + 1));
+  for (const n of [346, 347, 10000]) {
+    const block = lines.slice(0, n);
+    const same = diff(block.join('\r\n'), block.join('\n'));
+    assert.equal(same.identical, true);
+    assert.equal(same.rows.length, n);
+    assert.deepEqual({ ...same.stats }, { added: 0, removed: 0 });
+  }
+  for (const [offset, count, replacements] of [[0, 1, []], [4500, 0, ['new']], [9998, 1, ['changed']], [9999, 1, []]]) {
+    const edited = lines.slice();
+    edited.splice(offset, count, ...replacements);
+    const result = diff(lines.join('\n'), edited.join('\n'));
+    assert.deepEqual({ ...result.stats }, { added: replacements.length, removed: count });
+    for (const row of result.rows) {
+      assert.equal(row.text, (row.type === 'del' ? lines : edited)[row.line - 1]);
+    }
+  }
+  const distant = lines.slice();
+  distant[1] = 'first edit';
+  distant[9998] = 'last edit';
+  const result = diff(lines.join('\n'), distant.join('\n'));
+  assert.deepEqual({ ...result.stats }, { added: 2, removed: 2 });
+  assert.equal(result.rows.filter(row => row.type === 'ctx').length, 9998);
+});
+
+test('Clipboard preview shows changes beyond row 600 without rendering the whole block', () => {
+  const { doc } = makeFakeCanvasDoc();
+  const { openClipboardDiffModal } = loadModuleInVm({ document: doc }).__agPrismContextMenuShareCard;
+  let portal;
+  doc.body.appendChild = el => { if (el.id === 'ag-prism-overlay-portal') portal = el; };
+  const lines = Array.from({ length: 700 }, (_, i) => 'line_' + (i + 1));
+  const codeText = lines.join('\n');
+  const render = clipText => {
+    openClipboardDiffModal({ doc, codeText, clipText });
+    const dialog = portal.children[0].children[0];
+    return dialog.children.find(el => el.className === 'ag-prism-diff-modal-list').children;
+  };
+  lines[699] = 'changed';
+  const rows = render(lines.join('\n'));
+  assert.ok(rows.length <= 600);
+  const visible = rows.filter(row => row.attrs['data-type'] === 'add' || row.attrs['data-type'] === 'del');
+  assert.deepEqual(visible.map(row => row.children.map(col => col.textContent)), [['700', '-', 'line_700'], ['700', '+', 'changed']]);
+  const capped = render(lines.map(line => 'new_' + line).join('\n'));
+  assert.equal(capped.length, 600);
+  assert.equal(capped.at(-1).children[0].textContent, '…');
+});
+
 test('5. computeClipboardLineDiff & saveCodeBlockToFile work with LCS and save fallback', async () => {
   const { doc } = makeFakeCanvasDoc();
   const sb = loadModuleInVm({ document: doc });

@@ -47,7 +47,7 @@
     function isMotionBlocked(cfg) {
       const rootEl = doc?.documentElement;
       if (cfg?.motionLevel === 'off') return true;
-      if (rootEl?.getAttribute?.('data-ag-cs-motion') === 'off' || rootEl?.getAttribute?.('data-ag-cs-battery-saving') === '1') return true;
+      if (rootEl?.getAttribute?.('data-ag-theme-id') === 'borealis' || rootEl?.getAttribute?.('data-ag-cs-motion') === 'off' || rootEl?.getAttribute?.('data-ag-cs-battery-saving') === '1') return true;
       if (typeof win?.__agPrismReducedMotion === 'function' && win.__agPrismReducedMotion(doc, win)) return true;
       return !cfg?.ignoreReducedMotion && Boolean(win.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     }

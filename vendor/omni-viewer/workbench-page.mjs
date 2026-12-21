@@ -305,6 +305,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     name: INIT_STATE.name || hashQs.get('title') || urlQs.get('name') || urlQs.get('title') || '',
     kind: INIT_STATE.kind || urlQs.get('kind') || 'auto',
     theme: INIT_STATE.theme || urlQs.get('theme') || 'dark',
+    themeId: INIT_STATE.themeId || urlQs.get('themeId') || '',
+    borealisPreset: INIT_STATE.borealisPreset || urlQs.get('borealisPreset') || '',
     palette: INIT_STATE.palette || urlQs.get('palette') || 'obsidian',
     lightPreset: INIT_STATE.lightPreset || urlQs.get('lightPreset') || 'crystal',
     accent: INIT_STATE.accent || urlQs.get('accent') || 'follow',
@@ -413,6 +415,10 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     htmlEl.setAttribute('data-wb-light-preset', state.lightPreset === 'alabaster' ? 'alabaster' : 'crystal');
     htmlEl.setAttribute('data-wb-accent', state.accent || 'follow');
     htmlEl.setAttribute('data-wb-corners', state.corners || 'balanced');
+    if (state.themeId) htmlEl.setAttribute('data-ag-theme-id', state.themeId);
+    else htmlEl.removeAttribute('data-ag-theme-id');
+    if (state.borealisPreset) htmlEl.setAttribute('data-ag-borealis-preset', state.borealisPreset);
+    else htmlEl.removeAttribute('data-ag-borealis-preset');
     htmlEl.setAttribute('lang', state.lang || 'zh-CN');
     if (state.embed) htmlEl.setAttribute('data-wb-embed', state.embed);
     else htmlEl.removeAttribute('data-wb-embed');
@@ -1704,6 +1710,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       let needRemount = false;
       const prevLang = state.lang;
       if (d.theme === 'light' || d.theme === 'dark') state.theme = d.theme;
+      if (typeof d.themeId === 'string') state.themeId = d.themeId;
+      if (typeof d.borealisPreset === 'string') state.borealisPreset = d.borealisPreset;
       if (d.palette) state.palette = d.palette;
       if (d.lightPreset) state.lightPreset = d.lightPreset;
       if (d.accent) state.accent = d.accent;

@@ -4,7 +4,22 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { isDarwinSystemRootSymlink } from '../../src/utils/fs-atomic.cjs';
+
+const require = createRequire(import.meta.url);
+const { isTrustedWindowsGeminiRootJunction } = require('../../src/utils/fs-safe.cjs');
+const safeBrainDirStat = (dir, { fsImpl = fs, platform = process.platform, isAsync = false } = {}) => {
+  const lst = isAsync ? fsImpl.promises.lstat(dir) : fsImpl.lstatSync(dir);
+  const unwrap = (st) => {
+    if (!st || !st.isSymbolicLink()) return st;
+    if (isTrustedWindowsGeminiRootJunction(dir, { platform, fsImpl })) {
+      return isAsync ? fsImpl.promises.stat(dir) : fsImpl.statSync(dir);
+    }
+    return st;
+  };
+  return isAsync ? lst.then(unwrap) : unwrap(lst);
+};
 import {
   parseDarwinVmStatAvailableMb,
   parseDarwinMemoryPressureFreePct,
@@ -72,7 +87,7 @@ export function scanBrainStorageSync(brainDir) {
   const dirsById = new Map();
   let rootStat = null;
   try {
-    rootStat = fs.lstatSync(safeBrainDir);
+    rootStat = safeBrainDirStat(safeBrainDir);
   } catch {
     rootStat = null;
   }
@@ -167,7 +182,7 @@ export async function scanBrainStorageAsync(brainDir, { concurrency = 8, budgetM
   }
   let rootStat = null;
   try {
-    rootStat = await fs.promises.lstat(safeBrainDir);
+    rootStat = await safeBrainDirStat(safeBrainDir, { isAsync: true });
   } catch {
     rootStat = null;
   }
@@ -234,7 +249,7 @@ export function assertChainNoSymlinkSync(targetPath, label = 'path', { fsImpl = 
     try {
       const st = fsImpl.lstatSync(cur);
       if (st.isSymbolicLink()) {
-        if (isDarwinSystemRootSymlink(cur, { platform, fsImpl })) continue;
+        if (isDarwinSystemRootSymlink(cur, { platform, fsImpl }) || isTrustedWindowsGeminiRootJunction(cur, { platform, fsImpl })) continue;
         throw new Error(`Refusing symlink in ${label}: ${cur}`);
       }
     } catch (err) {
@@ -335,7 +350,7 @@ export function archiveBrainForItems({
     return { movedBrainCount: 0, movedBrainBytes: 0, failedBrain: [] };
   }
   try {
-    const st = fsImpl.lstatSync(resolvedBrain);
+    const st = safeBrainDirStat(resolvedBrain, { fsImpl });
     if (st.isSymbolicLink() || !st.isDirectory()) {
       return { movedBrainCount: 0, movedBrainBytes: 0, failedBrain: [] };
     }

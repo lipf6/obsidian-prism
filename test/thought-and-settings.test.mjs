@@ -1122,7 +1122,7 @@ test('Thought AI allowInsecureHttp passthrough, daemon RPC failure logging (reda
     proxyMode: 'auto',
     profiles: [{
       id: 'p-http', name: 'HTTP Relay', protocol: 'openai-compat',
-      baseUrl: 'http://203.0.113.10/v1', apiKey: 'sk-test-http-passthrough-key-1234',
+      baseUrl: 'http://relay.lan/v1',
       model: 'glm-5.3-flash', useProxy: true, allowInsecureHttp: true,
     }],
   }), 'utf8');
@@ -1186,9 +1186,17 @@ test('Thought AI allowInsecureHttp passthrough, daemon RPC failure logging (reda
     () => svc.requestChatCompletion({
       baseUrl: 'http://203.0.113.10/v1', apiKey: 'sk-test-key', model: 'glm-5.3-flash',
       messages: [{ role: 'user', content: 'hi' }],
+      allowInsecureHttp: false,
     }),
-    /Plain HTTP requires allowInsecureHttp/
+    { code: 'INSECURE_HTTP' }
   );
+  const optInChat = await svc.requestChatCompletion({
+    baseUrl: 'http://203.0.113.10/v1', apiKey: 'sk-test-key', model: 'glm-5.3-flash',
+    messages: [{ role: 'user', content: 'hi' }],
+    allowInsecureHttp: true,
+  });
+  assert.equal(optInChat.ok, true);
+  assert.ok(String(optInChat.text || '').length > 0, `expected non-empty reply text, got ${JSON.stringify(optInChat.text)}`);
 
   // Profile with allowInsecureHttp:false stays strictly blocked on a fresh service instance
   const blockedCfgPath = path.join(tmpDir, 'thought-blocked.json');

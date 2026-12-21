@@ -30,7 +30,7 @@
     'html[data-ag-wp-live="light"] #ag-prism-wallpaper-root .ag-prism-wp-dim{background-color:rgba(246,249,255,var(--ag-wp-veil-alpha,0.34));}',
     'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"])>body:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent!important;background-color:transparent!important;}',
     'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent!important;background-color:transparent!important;}',
-    'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) [data-testid="plugin-theme-home-wallpaper"],html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) .ag-cs-ripple-host{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;}',
+    'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) :is([data-testid="plugin-theme-home-wallpaper"],[data-plugin-theme-wallpaper],.ag-cs-ripple-host){display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important;}',
     'body[data-has-browser-hole="true"] #ag-prism-wallpaper-root,body[data-has-drawer-browser-hole="true"] #ag-prism-wallpaper-root,html[data-ag-prism-wallpaper-hole="1"] #ag-prism-wallpaper-root{display:none!important;visibility:hidden!important;opacity:0!important;}',
   ].join('');
 

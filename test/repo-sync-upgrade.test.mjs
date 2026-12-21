@@ -21,7 +21,7 @@ import {
   computeFileSha256,
   isProtectedUserPath,
 } from '../src/platform/install-manifest.cjs';
-import { copyUpdatedRuntimeFromRepo } from '../src/platform/repo-sync.cjs';
+import { copyUpdatedRuntimeFromRepo, removeManagedFilesKeepingUserAssets } from '../src/platform/repo-sync.cjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -297,6 +297,58 @@ test('Legacy pre-modular online sync (<= v1.0.8-beta.3) cleanly lands complete s
     assert.equal(probe.hasRepoSyncFn, true, 'sidecars/daemon/main.mjs must export copyUpdatedRuntimeFromRepo');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('repo sync and uninstall leave existing files intact when directory budget is exceeded', () => {
+  const root = mkTmp('prism-sync-budget-');
+  const source = path.join(root, 'source');
+  const target = path.join(root, 'target');
+  const deepTree = Array(18).fill('x');
+  const obsolete = path.join(target, 'vendor', 'borealis', 'borealis-client.js');
+  try {
+    fs.mkdirSync(path.join(source, 'src', ...deepTree), { recursive: true });
+    fs.mkdirSync(path.dirname(obsolete), { recursive: true });
+    fs.writeFileSync(path.join(source, 'style.css'), 'new');
+    fs.writeFileSync(path.join(target, 'style.css'), 'old');
+    fs.writeFileSync(path.join(target, 'custom.css'), 'user');
+    fs.writeFileSync(obsolete, 'retired shader');
+
+    assert.throws(() => collectManagedSubdirFiles(source, 'src'), { code: 'DIRECTORY_BUDGET_EXCEEDED' });
+    assert.throws(() => copyUpdatedRuntimeFromRepo(source, target, ['style.css']), { code: 'DIRECTORY_BUDGET_EXCEEDED' });
+    assert.equal(fs.readFileSync(path.join(target, 'style.css'), 'utf8'), 'old');
+    assert.equal(fs.readFileSync(obsolete, 'utf8'), 'retired shader');
+
+    fs.mkdirSync(path.join(target, 'src', ...deepTree), { recursive: true });
+    assert.throws(() => removeManagedFilesKeepingUserAssets(target), { code: 'DIRECTORY_BUDGET_EXCEEDED' });
+    assert.equal(fs.readFileSync(path.join(target, 'style.css'), 'utf8'), 'old');
+    assert.equal(fs.readFileSync(path.join(target, 'custom.css'), 'utf8'), 'user');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('repo sync rejects a large source before replacing files or purging retired paths', () => {
+  const root = mkTmp('prism-sync-size-');
+  const source = path.join(root, 'source');
+  const target = path.join(root, 'target');
+  const obsolete = path.join(target, 'vendor', 'borealis', 'borealis-client.js');
+  try {
+    fs.mkdirSync(source);
+    fs.mkdirSync(path.dirname(obsolete), { recursive: true });
+    fs.writeFileSync(path.join(source, 'style.css'), 'new');
+    const largeFile = path.join(source, 'asset.bin');
+    fs.writeFileSync(largeFile, '');
+    fs.truncateSync(largeFile, 64 * 1024 * 1024 + 1);
+    fs.writeFileSync(path.join(target, 'style.css'), 'old');
+    fs.writeFileSync(obsolete, 'retired shader');
+
+    assert.throws(() => copyUpdatedRuntimeFromRepo(source, target, ['style.css', 'asset.bin']), /byte budget/);
+    assert.equal(fs.readFileSync(path.join(target, 'style.css'), 'utf8'), 'old');
+    assert.equal(fs.readFileSync(obsolete, 'utf8'), 'retired shader');
+    assert.equal(fs.existsSync(path.join(target, 'asset.bin')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

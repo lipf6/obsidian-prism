@@ -569,6 +569,7 @@
   const syncSceneDlc = (ctx, ui, onChg) => {
     if (!fn(ctx?.callDock)) return;
     void Promise.resolve(ctx.callDock('dlc-state', {})).then((r) => {
+      if (!r || r.ok === false) return;
       const nx = hasSceneDlc(r), ch = ui.sceneDlcInstalled !== nx || !ui.sceneDlcChecked;
       ui.sceneDlcInstalled = nx; ui.sceneDlcChecked = true; if (nx) ui.sceneBannerItem = null; if (ch && onChg) onChg();
     }).catch(() => {});

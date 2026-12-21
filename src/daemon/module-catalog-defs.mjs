@@ -36,7 +36,6 @@ export const EMBEDDED_MODULES = Object.freeze({
     offValue: 'off',
     extraOnDefaults: Object.freeze({ sideStage: 'on', nativeSkin: 'on' }),
     extraOffDefaults: Object.freeze({ sideStage: 'off', nativeSkin: 'off' }),
-    beta: true,
     tags: ['host-dom'],
   },
 });
@@ -70,6 +69,7 @@ export const MODULE_IMPACT_LEVELS = Object.freeze({
 export const DLC_PARENTS = Object.freeze({
   'wallpaper-scene-engine': 'wallpaper',
   'periodic-keyboard-3d': 'periodicModelPicker',
+  'theme-borealis': 'appearance',
 });
 
 export const isManageableParentModule = (id) =>

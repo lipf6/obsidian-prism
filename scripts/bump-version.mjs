@@ -526,12 +526,16 @@ export function bumpVersion(newVersionRaw, { rootDir = DEFAULT_ROOT, dryRun = fa
 function runCli(argv) {
   const args = argv.slice(2);
   if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
-    console.log('Usage:\n  node scripts/bump-version.mjs --check\n  node scripts/bump-version.mjs <newVersion> [--dry-run]');
+    console.log('Usage:\n  node scripts/bump-version.mjs --check [--tag vX.Y.Z]\n  node scripts/bump-version.mjs <newVersion> [--dry-run]');
     process.exit(0);
   }
   if (args.includes('--check')) {
     const res = checkVersionSync(DEFAULT_ROOT);
-    if (!res.ok) {
+    const tagIndex = args.indexOf('--tag');
+    if (tagIndex >= 0 && args[tagIndex + 1] !== 'v' + res.version) {
+      res.errors.push('[tag] Release tag must match package.json version v' + res.version);
+    }
+    if (res.errors.length > 0) {
       console.error(`Version sync check FAILED (SSOT=${res.version}, win4=${res.windows4}):`);
       for (const err of res.errors) console.error(`  - ${err}`);
       process.exit(1);

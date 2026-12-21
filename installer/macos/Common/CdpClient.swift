@@ -98,7 +98,7 @@ final class PluginManifest {
         if let rawDef = raw["defaultConfig"]?.objectValue { for (k, v) in rawDef { if case .null = v { continue }; defaultConfig[k] = v } }
         var validators = CdpHelper.createDefaultValidators()
         if let rawVal = raw["validators"]?.objectValue { for (k, v) in rawVal { if case .null = v { continue }; validators[k] = v } }
-        let version = raw["version"]?.stringValue ?? "1.1.0-beta.6"
+        let version = raw["version"]?.stringValue ?? "1.1.1"
         return PluginManifest(
             version: version,
             styleId: raw["styleId"]?.stringValue ?? "ag-prism-css",
@@ -369,7 +369,7 @@ enum CdpHelper {
         let url = pageUrl.trimmingCharacters(in: .whitespacesAndNewlines), ttl = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if url.isEmpty { return false }
         let lowerUrl = url.lowercased()
-        for pfx in ["devtools://", "data:", "about:", "chrome:", "chrome-extension:", "edge:", "blob:", "plugin:"] {
+        for pfx in ["devtools://", "data:", "about:", "chrome:", "chrome-extension:", "edge:", "blob:", "plugin:", "agy-mcp-app:", "agy-browser-stream:", "agy-favicon:"] {
             if lowerUrl.hasPrefix(pfx) { return false }
         }
         if isBareAuxiliaryTarget(title: ttl, pageUrl: url) { return false }
@@ -398,10 +398,11 @@ enum CdpHelper {
     private static let onOffValues = ["on","off"]
     private static let autoOnOffValues = ["auto","on","off"]
     private static let strictOnBoolKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
-    private static let notOffBoolKeys = ["homeGlow","smoothCaret","contextMenu","showDownloadableContent","telemetryPassiveQuotaOnly"]
+    private static let notOffBoolKeys = ["homeGlow","smoothCaret","contextMenu","showDownloadableContent","telemetryPassiveQuotaOnly","themeAutoUpdate"]
 
     // Schema (83 keys)
     private static let enumSchemaSpecs: [(String, String, String)] = [
+        ("borealisHomePreset", "terracotta", "terracotta,porcelain,lilac_mint,deep_night"),
     ("language","auto","L"),("lang","auto","L"),("palette","obsidian","host,obsidian,warm,claude"),("preAstraPalette","",",obsidian,warm,claude"),("themeOverride","auto","auto,dark,light"),("lightPreset","crystal","crystal,alabaster"),("darkAuraStyle","prism","prism,neon"),
     ("motionLevel","ultra","off,subtle,standard,ultra"),("performanceMode","balanced","balanced,performance,quality,auto,eco"),("targetFps","180","60,120,180,native"),("telemetryModule","auto","A"),("telemetryQuotaMode","compact","compact,both"),("telemetryVialMode","vial","vial,bar"),
     ("effortSliderModule","auto","A"),("effortMemory","on","O"),("periodicModelPicker","standard","standard,keyboard3d,off"),("thoughtTranslate","off","off,machine,ai"),("thoughtTrigger","preload","preload,expand"),
@@ -413,7 +414,7 @@ enum CdpHelper {
     ("autoUpdate","off","O"),("updateChannel","stable","stable,beta"),("sidePanelVerticalTabs","off","O"),("customCss","off","O"),("uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"),
     ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),("codexFlow","on","O"),("sideStage","on","O"),("sideStageMiniPod","off","O"),("nativeSkin","on","O"),
     ]
-    private static let boolSchemaDefaultTrueKeys = ["homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent"]
+    private static let boolSchemaDefaultTrueKeys = ["homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent","themeAutoUpdate"]
     private static let boolSchemaDefaultFalseKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard","telemetryPassiveQuotaOnly"]
     private static let stringSchemaKeys = ["chatFontCustom","codeFontCustom","themeId","hiddenDockTabs","uiFontCustom","terminalFontCustom","telemetryMetrics","telemetryCardOrder"]
 
@@ -1139,7 +1140,7 @@ enum CdpHelper {
         let runtime: (executable: String, runAsNode: Bool)? =
             findAntigravityNodeRuntime(preferredApp: preferredApp) ?? findFallbackNodeExecutable().map { ($0, false) }
         guard let rt = runtime else { return false }
-        var args = [daemonEntry, "--root", pluginDir]
+        var args = ["--max-old-space-size=768", daemonEntry, "--root", pluginDir]
         if let port = cdpPort, port > 0 { args.append(contentsOf: ["--port", String(port)]) }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: rt.executable)
@@ -1668,7 +1669,7 @@ enum CdpHelper {
             "  const href = String((typeof location !== 'undefined' && location && location.href) || '');\n" +
             "  const ttl = String((typeof document !== 'undefined' && document && document.title) || '').trim();\n" +
             "  if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
-            "  if (/^(devtools:|chrome:|chrome-extension:|edge:|about:|data:|blob:|plugin:)/i.test(href)) return { ok: false, skipped: true };\n" +
+            "  if (/^(?:devtools|chrome|chrome-extension|edge|about|data|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/i.test(href)) return { ok: false, skipped: true };\n" +
             "  if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?\\/(?:viewer|sandbox|stream|api)(?:[/?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
             "  const bootCfg = "
         )
@@ -1742,7 +1743,7 @@ enum CdpHelper {
         "    const href = loc && typeof loc.href === 'string' ? loc.href : '';\n" +
         "    if (href) {\n" +
         "      const low = href.toLowerCase();\n" +
-        "      if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) return { ok: false, status: 'skipped-non-host' };\n" +
+        "      if (/^(?:devtools|data|chrome(?:-extension)?|edge|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/.test(low)) return { ok: false, status: 'skipped-non-host' };\n" +
         "      if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {\n" +
         "        const ttl = String(document.title || '').trim();\n" +
         "        if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(low)) return { ok: false, status: 'skipped-non-host' };\n" +
@@ -1974,7 +1975,7 @@ enum CdpHelper {
             "      } catch { return false; }\n    };\n    const checkHostIdentity = () => {\n      try {\n" +
             "        const href = String((typeof location !== 'undefined' && location && location.href) || '');\n" +
             "        const lowUrl = href.toLowerCase();\n        if (!lowUrl) return 'defer';\n" +
-            "        if (/^(devtools:|data:|about:|chrome:|chrome-extension:|edge:|blob:|plugin:)/.test(lowUrl)) return 'reject';\n" +
+            "        if (/^(?:devtools|data|about|chrome(?:-extension)?|edge|blob|plugin|agy-mcp-app|agy-browser-stream|agy-favicon):/.test(lowUrl)) return 'reject';\n" +
             "        const title = String((document && document.title) || '').trim();\n" +
             "        if (/^(?:untitled|launchpad)$/i.test(title) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(lowUrl)) return 'reject';\n" +
             "        if (lowUrl.startsWith('vscode-file://') || lowUrl.startsWith('app://')) return 'allow';\n" +

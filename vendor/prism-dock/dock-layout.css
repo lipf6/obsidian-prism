@@ -309,7 +309,7 @@
 .dock-title {
   margin: 0;
   font-size: 15.5px;
-  line-height: 1.25;
+  line-height: 1.38;
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -455,7 +455,7 @@
 .dock-subtab-btn {
   flex: 1 1 0; min-height: 28px; height: auto; padding: 4px 8px; border-radius: 7px;
   background: transparent; color: var(--ink-secondary); font-size: 12px; font-weight: 500;
-  line-height: 1.25; text-align: center;
+  line-height: 1.38; text-align: center;
   transition: background 140ms ease, color 140ms ease;
 }
 .dock-subtab-btn:hover { color: var(--ink-primary); }
@@ -488,3 +488,17 @@
   position: fixed; left: 50%; bottom: 20px; transform: translate3d(-50%, 0, 0); z-index: 10050;
   display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
 }
+.dock-unsup-stage { position: relative; flex: 1 1 auto; min-height: 320px; width: 100%; overflow: hidden; display: flex; flex-direction: column; }
+.dock-unsup-underlay { opacity: .24; filter: blur(2px); pointer-events: none; user-select: none; display: flex; flex-direction: column; gap: 14px; width: 100%; max-height: 100%; overflow: hidden; }
+.dock-unsup-scrim { position: absolute; inset: 0; z-index: 24; display: flex; align-items: center; justify-content: center; padding: 24px; border-radius: 14px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); background: rgba(17, 19, 24, .76); }
+.dock-unsup-scrim.is-light { background: rgba(246, 243, 238, .78); }
+.dock-unsup-card { border: 0; border-radius: 16px; padding: 22px 20px; max-width: 320px; width: 100%; text-align: center; align-items: center; gap: 9px; background: rgba(30, 32, 40, .94); box-shadow: 0 18px 42px -12px rgba(0, 0, 0, .62); }
+.dock-unsup-card.is-light { background: rgba(255, 255, 255, .94); box-shadow: 0 14px 36px -10px rgba(20, 22, 28, .16); }
+.dock-unsup-card > h3 { margin: 2px 0 0; font-size: 15px; font-weight: 620; }
+.dock-unsup-card > p { margin: 0; opacity: .82; }
+.dock-unsup-card > button { margin-top: 4px; }
+.dock-dlc-top { display: flex; flex-direction: column; gap: 5px; width: 100%; min-width: 0; }
+.dock-dlc-head { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
+.dock-dlc-title { font-size: 12.5px; font-weight: 600; line-height: 1.38; color: var(--ink-primary); white-space: normal; word-break: normal; overflow-wrap: break-word; }
+.dock-dlc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 4px; border-top: 1px solid var(--hairline); }
+.dock-dlc-actions > button { height: 26px; padding: 0 11px; border-radius: 999px; font-size: 11px; white-space: nowrap; flex: 0 0 auto; }

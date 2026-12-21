@@ -837,10 +837,20 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
     codexFlow: 'on',
     sideStage: 'on',
     nativeSkin: 'on',
+    themeId: 'borealis',
   };
 
   for (const ch of cdp.CHANNEL_REGISTRY) {
-    const expr = ch._buildForReport(allEnabledCfg, { noDiskCache: true });
+    const cfgForCh = ch.id === 'mascot' || ch.id === 'mascotBond' ? { ...allEnabledCfg, themeId: 'classic' } : allEnabledCfg;
+    let expr = ch._buildForReport(cfgForCh, { noDiskCache: true });
+    if (ch.id === 'themePack' && !expr) {
+      const cssText = ':root{--ag-sample-theme:1;}';
+      const cssDigest = require('node:crypto').createHash('sha256').update(cssText, 'utf8').digest('hex');
+      expr = cdp.buildThemePackChannel(
+        { ...cfgForCh, themeId: 'sample-ext' },
+        { noDiskCache: true, externalTheme: { id: 'sample-ext', cssText, manifest: { id: 'sample-ext', kind: 'theme', entry: 'theme.css', integrity: { algorithm: 'sha256', files: { 'theme.css': cssDigest } } } } }
+      );
+    }
     assert.ok(typeof expr === 'string' && expr.length > 0, `Channel ${ch.id} must build non-empty expression`);
     assert.doesNotThrow(() => new vm.Script(expr), `Channel ${ch.id} expression with error boundary must parse cleanly`);
     assert.ok(
@@ -1531,4 +1541,51 @@ test('#448 repeated version mismatch stops reinjection, recovers after repair an
   version = 'old';
   await tick();
   assert.equal(count, 5);
+});
+
+test('DaemonLoop poll timer counts _tick() rejections and rate-limits redacted warning logs', async () => {
+  const tmpDir = makeTempDir('prism-loop-tick-err-');
+  const logFile = path.join(tmpDir, 'daemon.log');
+  const logger = new DaemonLogger({ logFile, silent: false });
+  const secretPath = path.join(os.homedir(), 'secret-dir', 'token.json');
+  const loop = new DaemonLoop({
+    pollIntervalMs: 200,
+    logger,
+    invokeTick: async () => {
+      throw new Error(`boom sk-ticksecret123456 http://user:pass@127.0.0.1:7890 ${secretPath}`);
+    },
+  });
+  const pendingCbs = [];
+  const prevSetTimeout = globalThis.setTimeout;
+  const prevClearTimeout = globalThis.clearTimeout;
+  try {
+    globalThis.setTimeout = (fn) => {
+      pendingCbs.push(fn);
+      return pendingCbs.length;
+    };
+    globalThis.clearTimeout = () => {};
+    loop.running = true;
+    loop._scheduleNextPollTimer();
+    for (let i = 0; i < 20; i += 1) {
+      const cb = pendingCbs.shift();
+      assert.equal(typeof cb, 'function');
+      await cb();
+    }
+    loop.running = false;
+    assert.equal(loop._tickErrors, 20);
+    const lines = fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/);
+    assert.equal(lines.length, 2, `Expected rate-limited logs at #1 and #20, got:\n${lines.join('\n')}`);
+    assert.match(lines[0], /\[!\] tick failed \(#1\):/);
+    assert.match(lines[1], /\[!\] tick failed \(#20\):/);
+    const joined = lines.join('\n');
+    assert.equal(joined.includes('sk-ticksecret123456'), false);
+    assert.equal(joined.includes('user:pass'), false);
+    assert.equal(joined.toLowerCase().includes(os.homedir().toLowerCase()), false);
+    assert.ok(joined.includes('<USER_HOME>'));
+  } finally {
+    loop.running = false;
+    globalThis.setTimeout = prevSetTimeout;
+    globalThis.clearTimeout = prevClearTimeout;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

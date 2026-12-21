@@ -12,6 +12,54 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const usageCore = require(path.join(ROOT, 'usage-core.js'));
 const inlineMod = require(path.join(ROOT, 'vendor', 'pulse-dashboard', 'inline-fallback.js'));
 
+test('Active 5h summary survives a later full fallback until reset (including cold-start Proto3 omitted 0 remainingFraction)', async (t) => {
+  const { MetricsStore } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
+  const now = Date.now(), at = minutes => new Date(now + minutes * 60000).toISOString();
+  const summary = { bucketId: '3p-5h', window: '5h', remainingFraction: 0, resetTime: at(83) };
+  const live = { remainingFraction: 1, window: '5h', resetTime: at(300) };
+  let includeSummary = true;
+  const store = new MetricsStore({
+    async discover() { return { pid: 1, mode: 'renderer-proxy' }; },
+    async call() {
+      return {
+        userStatus: { cascadeModelConfigData: { clientModelConfigs: [
+          { label: 'Claude Sonnet', quotaInfo: { window: '5h', ...(summary.remainingFraction > 0 ? { remainingFraction: summary.remainingFraction } : {}), resetTime: summary.resetTime } },
+          { label: 'GPT-OSS 120B', quotaInfo: live },
+        ] } },
+        ...(includeSummary ? {
+          quotaSummaryAt: now - 60000,
+          quotaSummary: { groups: [{ displayName: 'Claude / GPT', buckets: [summary,
+            { bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.49, resetTime: at(3120) },
+          ] }] },
+        } : {}),
+      };
+    },
+  }, { background: null, transcripts: null });
+  t.after(() => store.dispose());
+  async function check(remaining, reset) {
+    await store.refreshQuota(true);
+    const windows = store.quota[0].windows;
+    assert.deepEqual([windows['5h'].remaining, windows['5h'].resetAt, windows.weekly.remaining], [remaining, at(reset), 0.49]);
+  }
+  await check(0, 83);
+  summary.remainingFraction = 0.25;
+  await check(0.25, 83);
+  summary.resetTime = at(-1);
+  await check(1, 300);
+  summary.resetTime = at(300);
+  live.remainingFraction = 0.1;
+  await check(0.1, 300);
+
+  // Cold start without quotaSummary: Proto3 omitted remainingFraction (0) + future resetTime must still win over sibling 100% live model
+  includeSummary = false;
+  delete summary.remainingFraction;
+  summary.resetTime = at(83);
+  live.remainingFraction = 1;
+  await store.refreshQuota(true);
+  assert.equal(store.quota[0].windows['5h'].remaining, 0);
+  assert.equal(store.quota[0].windows['5h'].resetAt, at(83));
+});
+
 test('Risk #0: renderer-rpc-adapter physically blocks RetrieveUserQuotaSummary & GetUserStatus preserves WeakMap cache + isUsingLocalGeminiApiKey', async () => {
   assert.throws(() => buildRendererRpcExpression('RetrieveUserQuotaSummary', {}), /Unsupported renderer RPC method: RetrieveUserQuotaSummary/);
 
@@ -1324,4 +1372,345 @@ test('Issue #443: GetUserStatus resetTime fallback classifies >6h (e.g. 8h) as w
   assert.equal(gem?.windows?.['5h']?.available, false);
   assert.equal(claude?.windows?.['5h']?.remaining, 0.45, '4h resetTime (<=6h) must classify as 5h');
   assert.equal(claude?.windows?.weekly?.available, false);
+});
+
+test('Official Antigravity 2.41.3+ manual quota force-refresh stays isolated from passive paths & obeys 60s guard cooldown', async (t) => {
+  const vm = await import('node:vm');
+  const { AntigravityClient } = await import('../vendor/pulse-dashboard/sidecars/panel/client.mjs');
+  const { MetricsStore } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
+  const { QuotaForceRefreshGuard } = await import('../src/daemon/quota-guard.mjs');
+  const { buildRendererRpcExpression, normalizeRendererUserStatus } = await import('../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs');
+
+  let fakeNow = Date.parse('2026-12-18T00:00:00.000Z');
+  const origDateNow = Date.now;
+  Date.now = () => fakeNow;
+  t.after(() => { Date.now = origDateNow; });
+
+  let email = 'manual-quota@example.test';
+  let isUsingLocalApiKey = false;
+  let hostVersion = '2.41.3';
+  const rpcLog = [];
+
+  const mkGroups = (rem5h, remWeek) => ([
+    {
+      displayName: 'Claude',
+      buckets: [
+        { bucketId: 'claude-5h', window: '5h', remainingFraction: rem5h, resetTime: new Date(fakeNow + 2 * 3600_000).toISOString() },
+        { bucketId: 'claude-weekly', window: 'weekly', remainingFraction: remWeek, resetTime: new Date(fakeNow + 48 * 3600_000).toISOString() },
+      ],
+    },
+  ]);
+
+  const anchorEl = {
+    __reactFiber$manual: {
+      memoizedProps: {
+        value: {
+          core: {
+            cloudCodeService: {
+              retrieveUserQuotaSummary: async (arg) => {
+                rpcLog.push({ op: 'retrieveUserQuotaSummary', arg });
+                assert.equal(typeof arg, 'boolean', '2.41.3+ cloudCodeService.retrieveUserQuotaSummary takes boolean, never object');
+                return { groups: mkGroups(arg ? 0.77 : 0.88, arg ? 0.61 : 0.66) };
+              },
+            },
+          },
+        },
+      },
+      return: null,
+    },
+  };
+  const FakeDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [fakeNow])); }
+    static now() { return fakeNow; }
+    static parse(s) { return Date.parse(s); }
+  };
+  const sandbox = vm.createContext({
+    document: {
+      visibilityState: 'visible',
+      getElementById: (id) => (id === 'root' ? {
+        __reactContainer$manual: {
+          memoizedProps: {
+            value: {
+              getUserStatus: async (arg) => {
+                rpcLog.push({ op: 'getUserStatus', arg });
+                if (hostVersion === '2.40.1') assert.equal(typeof arg, 'object');
+                return {
+                  userStatus: {
+                    email,
+                    isUsingLocalGeminiApiKey: isUsingLocalApiKey,
+                    cascadeModelConfigData: {
+                      clientModelConfigs: [
+                        {
+                          label: 'Claude Opus 4.6',
+                          modelOrAlias: { model: 'MODEL_CLAUDE_4_6_OPUS' },
+                          quotaInfo: { remainingFraction: rpcLog.length > 1 ? 0.77 : 0.88, resetTime: new Date(fakeNow + 2 * 3600_000).toISOString() },
+                        },
+                      ],
+                    },
+                  },
+                };
+              },
+              getCascadeTrajectory: async () => ({}),
+            },
+          },
+          child: null,
+          sibling: null,
+        },
+      } : null),
+      querySelectorAll: () => [anchorEl],
+    },
+    WeakRef: globalThis.WeakRef,
+    Date: FakeDate,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const guard = new QuotaForceRefreshGuard({ cooldownMs: 60000, now: () => fakeNow });
+  const client = new AntigravityClient({
+    quotaGuard: guard,
+    now: () => fakeNow,
+    rendererRpc: async (method, body) => {
+      const expr = buildRendererRpcExpression(method, body);
+      const res = await vm.runInContext(expr, sandbox);
+      if (!res?.ok) throw new Error(res?.error || 'rpc failed');
+      return method === 'GetUserStatus' ? normalizeRendererUserStatus(res.data) : res.data;
+    },
+  });
+  client.discover = async () => ({ pid: 99, mode: 'renderer-proxy', scopeKey: 'local' });
+
+  const store = new MetricsStore(client, { background: null, transcripts: null });
+  t.after(() => store.dispose());
+
+  const plainLog = () => JSON.parse(JSON.stringify(rpcLog));
+  // 1) Passive warmQuotaSnap path (quotaRefresh:true, NO manualQuotaForceRefresh) must NEVER pass forceRefresh:true or retrieveUserQuotaSummary(true)
+  await store.snapshot({ quotaRefresh: true, selectLatest: false, includeConversations: false });
+  assert.deepEqual(plainLog(), [
+    { op: 'getUserStatus', arg: {} },
+    { op: 'retrieveUserQuotaSummary', arg: false },
+  ]);
+
+  // 2) Trusted manual click sets manualQuotaForceRefresh:true -> passes { forceRefresh: true } & boolean true
+  rpcLog.length = 0;
+  fakeNow += 5000;
+  const sManual1 = await store.snapshot({ force: true, quotaRefresh: true, manualQuotaForceRefresh: true, selectLatest: false, includeConversations: false });
+  assert.deepEqual(plainLog(), [
+    { op: 'getUserStatus', arg: { forceRefresh: true } },
+    { op: 'retrieveUserQuotaSummary', arg: true },
+  ]);
+  assert.equal(sManual1.quotaCooldownMs, undefined);
+
+  // 3) Second manual click inside 60s (<60s) downgrades cleanly to passive & reports quotaCooldownMs without issuing forceRefresh:true
+  rpcLog.length = 0;
+  fakeNow += 15000; // +20s total, still 45s left
+  const sManual2 = await store.snapshot({ force: true, quotaRefresh: true, manualQuotaForceRefresh: true, selectLatest: false, includeConversations: false });
+  assert.deepEqual(plainLog(), [
+    { op: 'getUserStatus', arg: {} },
+  ]);
+  assert.ok(sManual2.quotaCooldownMs >= 44000 && sManual2.quotaCooldownMs <= 46000);
+
+  // 4) Switching account resets cooldown immediately and permits forceRefresh:true inside 60s of prior account
+  email = 'second-account@example.test';
+  await store.snapshot({ force: true, quotaRefresh: false, selectLatest: false, includeConversations: false });
+  rpcLog.length = 0;
+  fakeNow += 1000;
+  const sManual3 = await store.snapshot({ force: true, quotaRefresh: true, manualQuotaForceRefresh: true, selectLatest: false, includeConversations: false });
+  assert.deepEqual(plainLog(), [
+    { op: 'getUserStatus', arg: { forceRefresh: true } },
+    { op: 'retrieveUserQuotaSummary', arg: true },
+  ]);
+  assert.equal(sManual3.quotaCooldownMs, undefined);
+
+  // 5) passiveQuotaOnly or isUsingLocalGeminiApiKey never calls retrieveUserQuotaSummary(true)
+  rpcLog.length = 0;
+  isUsingLocalApiKey = true;
+  fakeNow += 65000;
+  const rLocalKey = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { forceRefresh: true }), sandbox);
+  assert.equal(rLocalKey.ok, true);
+  assert.equal(rpcLog.some((c) => c.op === 'retrieveUserQuotaSummary'), false, 'Local Gemini API key must emit 0 retrieveUserQuotaSummary calls');
+
+  isUsingLocalApiKey = false;
+  rpcLog.length = 0;
+  const rPassive = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { forceRefresh: true, passiveQuotaOnly: true }), sandbox);
+  assert.equal(rPassive.ok, true);
+  assert.deepEqual(plainLog(), [{ op: 'getUserStatus', arg: {} }]);
+
+  // 6) Older host (<2.41.1) ignores extra props cleanly without throwing
+  hostVersion = '2.40.1';
+  rpcLog.length = 0;
+  fakeNow += 65000;
+  const sCompat = await store.snapshot({ force: true, quotaRefresh: true, manualQuotaForceRefresh: true, selectLatest: false, includeConversations: false });
+  assert.equal(sCompat.connection, 'live');
+});
+
+test('Home Studio UI syncQuotaNow requires trusted event, isolates warmQuotaSnap, and shows cooldown badge', async () => {
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const { createHomeStudioPanelController } = req('../home-studio-panel.js');
+
+  const calls = [];
+  const listeners = new Map();
+  const mkNode = (tag) => {
+    const attrs = new Map(), ls = new Map(), children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      style: {},
+      children,
+      disabled: false,
+      get firstChild() { return children[0] || null; },
+      appendChild(c) { if (c) { c.parentElement = node; children.push(c); } return c; },
+      insertBefore(c) { return this.appendChild(c); },
+      removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      removeAttribute(k) { attrs.delete(k); },
+      remove() { this.parentElement?.removeChild?.(this); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      addEventListener(ev, fn) { if (!ls.has(ev)) ls.set(ev, []); ls.get(ev).push(fn); },
+      dispatchEvent(ev) { for (const fn of ls.get(ev.type) || []) fn(ev); },
+      querySelector(sel) {
+        if (sel === '[data-testid="home-greeting"]') return greetingEl;
+        const m = sel.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);
+        if (!m) return null;
+        const stack = [...children];
+        while (stack.length) {
+          const cur = stack.shift();
+          const val = cur.getAttribute?.(m[1]);
+          if (val !== null && val !== undefined && (m[2] === undefined || val === m[2])) return cur;
+          if (cur.children) stack.push(...cur.children);
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [], cls = sel.startsWith('.') ? sel.slice(1) : null, stack = [...children];
+        while (stack.length) {
+          const cur = stack.shift();
+          if (cls && String(cur.className || '').split(/\s+/).includes(cls)) out.push(cur);
+          if (cur.children) stack.push(...cur.children);
+        }
+        return out;
+      },
+      closest() { return null; },
+      contains() { return false; },
+    };
+    return node;
+  };
+
+  const greetingEl = mkNode('div'), homeEl = mkNode('div'), bodyEl = mkNode('div'), headEl = mkNode('head');
+  homeEl.className = 'agy-home';
+  homeEl.appendChild(greetingEl);
+  bodyEl.appendChild(homeEl);
+
+  const origDoc = globalThis.document, origWin = globalThis.window;
+  const fakeDoc = {
+    head: headEl,
+    body: bodyEl,
+    documentElement: mkNode('html'),
+    createElement: (t) => mkNode(t),
+    createElementNS: (_ns, t) => mkNode(t),
+    querySelector: (s) => (s === '.agy-home' ? homeEl : null),
+    getElementById: () => null,
+    addEventListener: (ev, fn) => listeners.set(ev, fn),
+    removeEventListener: (ev) => listeners.delete(ev),
+  };
+  let nextResp = {
+    connection: 'live',
+    quotaContext: 'local::acct1',
+    groups: [{ id: 'claude', name: 'Claude', windows: { '5h': { available: true, remaining: 0.9, resetAt: new Date(Date.now() + 3600_000).toISOString() } } }],
+  };
+  const fakeWin = {
+    agPulseHost: {
+      getMetrics: async (reqBody) => {
+        calls.push(reqBody);
+        return nextResp;
+      },
+    },
+  };
+  globalThis.document = fakeDoc;
+  globalThis.window = fakeWin;
+  try {
+    const usageCore = req('../usage-core.js');
+    const ctl = createHomeStudioPanelController({
+      usageCore,
+      getHomeLayout: () => 'studio',
+      getLang: () => 'en',
+      uiText: () => ({}),
+      getDisplayName: (m) => m,
+      ensureHooks: () => {},
+      canMountRealCanvas: () => false,
+      setAttrIfChanged: () => {},
+      runGuardedMut: (fn) => fn(),
+    });
+    ctl.renderHomePanel(true);
+
+    // 1) Switching to Quotas tab warms passively -> manualQuotaForceRefresh must be absent
+    const qTab = bodyEl.querySelector('[data-tab="quotas"]');
+    assert.ok(qTab);
+    qTab.dispatchEvent({ type: 'click', isTrusted: true });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].quotaRefresh, true);
+    assert.equal(calls[0].manualQuotaForceRefresh, undefined);
+
+    // 2) Untrusted synthetic click on Refresh button must NOT trigger a manual force refresh
+    const rBtn0 = bodyEl.querySelectorAll('.ag-cs-quota-refresh')[0];
+    assert.ok(rBtn0);
+    rBtn0.dispatchEvent({ type: 'click', isTrusted: false });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(calls.length, 1, 'Untrusted click must not invoke getMetrics');
+
+    // 3) Trusted click with backend cooldown response sets manualQuotaForceRefresh:true and shows cooldown badge without disabling after idle
+    nextResp = { ...nextResp, quotaCooldownMs: 42000 };
+    rBtn0.dispatchEvent({ type: 'click', isTrusted: true });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].manualQuotaForceRefresh, true);
+    const rBtn1 = bodyEl.querySelectorAll('.ag-cs-quota-refresh')[0];
+    assert.ok(Number(rBtn1.getAttribute('data-quota-cooldown')) >= 40);
+    assert.equal(rBtn1.disabled, false);
+
+    ctl.dispose();
+  } finally {
+    globalThis.document = origDoc;
+    globalThis.window = origWin;
+  }
+});
+
+test('Gemini Helium (2He) classifies into unified Gemini quota pool across usage-keys, store, usage-core, speed-card, and capsule-skin', async () => {
+  const { quotaModelFamily } = await import('../vendor/pulse-dashboard/sidecars/panel/usage-keys.mjs');
+  const { fallbackQuotaFromUserStatus } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
+  const speedCard = require('../vendor/pulse-dashboard/telemetry-speed-card.js');
+
+  assert.equal(quotaModelFamily('Gemini Helium (High)'), 'gemini');
+  assert.equal(quotaModelFamily('gemini-helium-xhigh'), 'gemini');
+  assert.equal(quotaModelFamily('Helium'), 'gemini');
+  assert.equal(quotaModelFamily('Gemini 4 Argon (High)'), 'gemini');
+
+  const futureIso = new Date(Date.now() + 3600_000).toISOString();
+  const fbGroups = fallbackQuotaFromUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: 'Gemini Helium (High)', modelId: 'gemini-helium-high', quotaInfo: { remainingFraction: 0.82, resetTime: futureIso, window: '5h' } },
+        ],
+      },
+    },
+  });
+  assert.equal(fbGroups.length, 1);
+  assert.equal(fbGroups[0].id, 'gemini');
+  assert.equal(fbGroups[0].name, 'Gemini');
+
+  const groups = [
+    { id: 'claude', name: 'Claude / GPT', windows: { '5h': { available: true, remaining: 0.5, resetAt: futureIso } } },
+    { id: 'helium-5h', name: 'Helium', windows: { '5h': { available: true, remaining: 0.82, resetAt: futureIso } } },
+  ];
+  const normed = speedCard.syncQuotaGroups({ groups, quotaUpdatedAt: futureIso }, new Map(), true);
+  assert.equal(normed.groups.find((g) => g.id === 'gemini')?.name, 'Gemini');
+
+  assert.equal(usageCore.chooseQuotaGroup(normed.groups, 'Gemini Helium (Extra High)')?.id, 'gemini');
+  assert.equal(usageCore.chooseQuotaGroup(normed.groups, 'Helium')?.id, 'gemini');
+  assert.equal(usageCore.chooseQuotaGroup(normed.groups, 'Gemini 4 Argon')?.id, 'gemini');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(normed.groups, 'Gemini Helium (High)')?.id, 'gemini');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(normed.groups, 'Helium')?.id, 'gemini');
 });

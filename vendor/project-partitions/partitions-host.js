@@ -81,6 +81,23 @@
     return st === 2 || st === 'RUNNING' || st === 'CASCADE_RUN_STATUS_RUNNING' || Boolean(s.notFullyIdle || s.hasRunningSubagents || s.hasActiveChildren);
   }
 
+  function resolveWaitingState(s, nativeRow) {
+    let kind = '';
+    if (isObj(s)) {
+      const st = s.status;
+      if (s.hasPendingQuestion || s.waitingForQuestion || st === 'WAITING_FOR_QUESTION') kind = 'question';
+      else if (s.hasPendingApproval || s.hasPendingConfirmation || s.waitingForApproval || st === 'WAITING_FOR_APPROVAL') kind = 'approval';
+      else if (st === 3 || st === 'WAITING' || st === 'WAITING_FOR_USER' || st === 'CASCADE_RUN_STATUS_WAITING_FOR_USER' || s.waitingForUser || s.awaitingUserInput) kind = 'approval';
+    }
+    if (!kind && nativeRow && typeof nativeRow.querySelector === 'function') {
+      const qHit = nativeRow.querySelector('[data-status="question"], [aria-label*="question" i], [title*="question" i], [aria-label*="回复"], [title*="回复"]');
+      const aHit = nativeRow.querySelector('[data-agent-state="waiting"], [data-status="approval"], [aria-label*="approval" i], [title*="approval" i], [aria-label*="批准"], [title*="批准"], [aria-label*="等待"]');
+      if (qHit) kind = 'question';
+      else if (aHit) kind = 'approval';
+    }
+    return { waiting: Boolean(kind), waitingKind: kind };
+  }
+
   function extractProjectCallbacksFromRow(rowEl) {
     let f = findFiber(qs(rowEl, 'button[aria-haspopup="menu"]'));
     for (let d = 0; d < 22 && f; d++, f = f.return) {
@@ -279,7 +296,7 @@
           if (!isObj(entry)) continue;
           const proj = isObj(entry.project) ? entry.project : entry;
           const id = isStr(proj.id) && proj.id.trim() ? proj.id.trim() : '';
-          if (!id || seen.has(id)) continue;
+          if (!id || seen.has(id) || id === 'outside-of-project' || isObj(proj.sidecar)) continue;
           seen.add(id);
           const pathKeys = [];
           const addKey = (rawUri) => {
@@ -329,6 +346,8 @@
           }
         }
         if (matched.size === 0) continue;
+        const nativeRow = qs(doc, `[data-testid="conversation-row-sidebar"][data-cascade-id="${cssEsc(cid)}"]`);
+        const waitInfo = resolveWaitingState(s, nativeRow);
         const item = {
           cascadeId: cid,
           title: String(ann?.title || s.summary || s.title || '').trim() || untitledLabel,
@@ -337,6 +356,8 @@
           unread: Boolean(ann?.markedAsUnread),
           conversationGroupId: String(ann?.conversationGroupId || ''),
           running: isRunningConversation(s),
+          waiting: waitInfo.waiting,
+          waitingKind: waitInfo.waitingKind,
         };
         for (const pid of matched) map.get(pid).push(item);
       }
@@ -518,6 +539,8 @@
     function applyVirtualizerScrollMargin(listEl, rootEl) {
       if (disposed) return 0;
       if (!listEl || !rootEl || rootEl.isConnected === false) { restoreVirtualizerMargin(); return 0; }
+      const bus = win?.__agPrismDomBus || G.__agPrismDomBus;
+      if (bus?.isTransitionGuarded?.()) return activeScrollMargin;
       const nextMargin = measurePartitionMarginOffset(listEl, rootEl), virt = findSidebarVirtualizer(listEl);
       if (!virt) { if (patchedVirt) restoreVirtualizerMargin(); return nextMargin; }
       if (patchedVirt && patchedVirt !== virt) restoreVirtualizerMargin();
@@ -552,7 +575,12 @@
       if (!listEl || !rootEl || rootEl.isConnected === false) { restoreVirtualizerMargin(); return 0; }
       const RO = win?.ResizeObserver || G.ResizeObserver;
       if (isFn(RO)) {
-        if (!marginResizeObs) marginResizeObs = new RO(() => { if (!disposed) applyVirtualizerScrollMargin(observedMarginList, observedMarginRoot); });
+        if (!marginResizeObs) marginResizeObs = new RO(() => {
+          if (disposed) return;
+          const bus = win?.__agPrismDomBus || G.__agPrismDomBus;
+          if (bus?.isTransitionGuarded?.()) return;
+          applyVirtualizerScrollMargin(observedMarginList, observedMarginRoot);
+        });
         if (observedMarginRoot !== rootEl) {
           if (observedMarginRoot) safe(() => marginResizeObs.unobserve(observedMarginRoot));
           observedMarginRoot = rootEl;
@@ -652,7 +680,7 @@
   function buildPartitionsRenderSig({ enabled, lang, nowLabel, state, activeCid, projects, projectsByPart, convsByProject, showAllConvsFor, maxVisibleConvs, formatRelativeTime }) {
     const parts = [enabled ? '1' : '0', lang, activeCid || ''];
     for (const p of state.partitions) {
-      parts.push(`P:${p.id}:${p.name}:${p.collapsed ? 1 : 0}`);
+      parts.push(`P:${p.id}:${p.name}:${p.collapsed ? 1 : 0}:${(projectsByPart.get(p.id) || []).length}`);
       if (p.collapsed) continue;
       for (const proj of projectsByPart.get(p.id) || []) {
         const exp = Boolean(state.expandedProjects && hasOwn.call(state.expandedProjects, proj.id) && state.expandedProjects[proj.id]);

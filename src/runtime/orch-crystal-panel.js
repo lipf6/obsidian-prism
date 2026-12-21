@@ -60,7 +60,7 @@
       return p === 'warm' || p === 'claude' || (!dk && p === 'obsidian' && ga(h, 'data-ag-cs-light-preset') === 'alabaster') ? 'warm' : 'default';
     };
     const isZhTw = () => /^zh[-_](?:tw|hk|mo|hant)/i.test(String(ga(getRootHtml(), 'data-ag-cs-lang') || getCfg?.()?.language || ''));
-    const isEffortSliderOff = () => ga(getRootHtml(), 'data-ag-cs-effort-slider') === 'off' || getCfg?.()?.effortSliderModule === 'off';
+    const isEffortSliderOff = () => ga(getRootHtml(), 'data-ag-cs-effort-slider') === 'off' || ga(getRootHtml(), 'data-ag-theme-id') === 'borealis' || getCfg?.()?.effortSliderModule === 'off';
     const readRootAmbientFloat = () => {
       const r = ga(getRootHtml(), 'data-ag-cs-ambient');
       if (G.__agPrismRipple?.parseAmbientScale) return G.__agPrismRipple.parseAmbientScale(r);

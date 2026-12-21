@@ -146,20 +146,19 @@
     return fb || String(key);
   };
 
+  const CODEX_BOREALIS_SHADOW_CSS = ':host-context(html[data-ag-theme-id="borealis"]) :is(.ag-cs-codex-dialog,.ag-cs-codex-panel){background:var(--ag-borealis-canvas,#1a1a1d)!important;background-image:none!important;border:0!important;border-radius:20px!important;color:var(--ag-borealis-ink-1,#eef0f4)!important}:host-context(html[data-ag-theme-id="borealis"]) :is(.ag-cs-codex-pet,.ag-cs-codex-entry){background:var(--ag-borealis-surface,#222328)!important;border:0!important;border-radius:14px!important;box-shadow:var(--ag-borealis-island-shadow,none)!important}:host-context(html[data-ag-theme-id="borealis"]) .ag-cs-codex-pet[data-selected="1"]{box-shadow:inset 0 0 0 1.5px var(--ag-borealis-ink-1,#eef0f4)!important;background:var(--ag-borealis-surface-high,#2c2e36)!important}:host-context(html[data-ag-theme-id="borealis"]) :is(.ag-cs-codex-filter-btn,.ag-cs-codex-close-btn,.ag-cs-bond-lv-pill,.ag-cs-codex-bar,.ag-cs-codex-toggle){background:var(--ag-borealis-well,#17181c)!important;border:0!important;border-radius:999px!important;color:var(--ag-borealis-ink-2,#a9b0bc)!important}:host-context(html[data-ag-theme-id="borealis"]) .ag-cs-codex-filter-btn[aria-pressed="true"]{background:var(--ag-borealis-surface-high,#2c2e36)!important;color:var(--ag-borealis-ink-1,#eef0f4)!important}:host-context(html[data-ag-theme-id="borealis"]) .ag-cs-codex-bar-fill{background:var(--ag-borealis-ink-1,#eef0f4)!important}';
+
   const ensureStyleInRoot = (doc, rootTarget) => {
     if (!doc || !rootTarget) return;
-    const isShadow = rootTarget !== doc;
-    const host = isShadow ? rootTarget : doc.head;
+    const isShadow = rootTarget !== doc, host = isShadow ? rootTarget : doc.head;
     if (!host || typeof host.appendChild !== 'function') return;
     styleRefCounts.set(rootTarget, (styleRefCounts.get(rootTarget) || 0) + 1);
     const existing = isShadow
       ? (typeof rootTarget.querySelector === 'function' ? rootTarget.querySelector(`#${STYLE_ID}`) : null)
       : (typeof doc.getElementById === 'function' ? doc.getElementById(STYLE_ID) : null);
-    if (existing) return;
-    const st = doc.createElement('style');
-    st.id = STYLE_ID;
-    st.textContent = CODEX_CSS;
-    host.appendChild(st);
+    const cssText = isShadow ? `${CODEX_CSS}\n${CODEX_BOREALIS_SHADOW_CSS}` : CODEX_CSS;
+    if (existing) { if (existing.textContent !== cssText) existing.textContent = cssText; return; }
+    const st = doc.createElement('style'); st.id = STYLE_ID; st.textContent = cssText; host.appendChild(st);
   };
 
   const releaseStyleInRoot = (doc, rootTarget, force = false) => {
@@ -373,17 +372,23 @@
     const win = opts.win || doc?.defaultView || (typeof window !== 'undefined' ? window : G);
     if (!doc || !container) return null;
 
-    const shadowRoot = resolveShadowRoot(doc, container);
+    let mountedShadowRoot = resolveShadowRoot(doc, container);
     ensureStyleInRoot(doc, doc);
-    if (shadowRoot) ensureStyleInRoot(doc, shadowRoot);
+    if (mountedShadowRoot) ensureStyleInRoot(doc, mountedShadowRoot);
 
     const tr = makeTranslator(win, opts.getLang, opts.uiText);
     const showClose = opts.showClose !== false && typeof opts.onClose === 'function';
     const ui = buildCodexContent({ doc, win, tr, showHint: opts.showHint !== false, showClose, onClose: opts.onClose });
     container.appendChild(ui.rootEl);
 
+    const syncShadowStyle = () => {
+      if (disposed) return;
+      const curShadow = resolveShadowRoot(doc, ui.rootEl) || resolveShadowRoot(doc, container);
+      if (curShadow && curShadow !== mountedShadowRoot) { if (mountedShadowRoot) releaseStyleInRoot(doc, mountedShadowRoot); ensureStyleInRoot(doc, mountedShadowRoot = curShadow); }
+    };
+
     let selectedPet = normalizePetFilter(opts.selectedPet), disposed = false;
-    const sync = (snap) => { if (!disposed) ui.renderBody(selectedPet, snap ? getCatalogAndData(win, snap) : undefined); };
+    const sync = (snap) => { if (!disposed) { syncShadowStyle(); ui.renderBody(selectedPet, snap ? getCatalogAndData(win, snap) : undefined); } };
     const setSelectedPet = (pet) => { if (!disposed) { selectedPet = normalizePetFilter(pet); sync(); } return selectedPet; };
     const onBondUpdated = (ev) => sync(ev?.detail?.snapshot);
     const onCloseClick = (ev) => { ev?.stopPropagation?.(); try { opts.onClose?.(); } catch {} };
@@ -402,13 +407,13 @@
       while (ui.rootEl.firstChild) ui.rootEl.removeChild(ui.rootEl.firstChild);
       ui.rootEl.remove?.();
       releaseStyleInRoot(doc, doc);
-      if (shadowRoot) releaseStyleInRoot(doc, shadowRoot);
+      if (mountedShadowRoot) { releaseStyleInRoot(doc, mountedShadowRoot); mountedShadowRoot = null; }
     };
 
     const record = { doc, dispose: disposePanel };
     activeInstances.add(record);
     sync();
-    return { el: ui.rootEl, sync, getSelectedPet: () => selectedPet, setSelectedPet, dispose: disposePanel };
+    return { el: ui.rootEl, sync, syncShadowStyle, getSelectedPet: () => selectedPet, setSelectedPet, dispose: disposePanel };
   }
 
   function openCodex(opts = {}) {
@@ -448,6 +453,7 @@
         onClose: () => cleanup(false),
         onCancel: () => cleanup(false),
       });
+      panel?.syncShadowStyle?.(); Promise.resolve().then(() => { if (!closed) panel?.syncShadowStyle?.(); });
       return { ok: true, mode: 'modal-callback', close: () => cleanup(true), dispose: () => cleanup(true), panel, modalHandle };
     }
 

@@ -652,7 +652,7 @@ test('6. 11 locales (0 Han in non-CJK) + all 10 error codes (incl. insecure_http
       ok(parts[0].length > 0 && parts[1].length > 0, `${loc}.${code} parts non-empty`);
     }
   }
-  eq(peI18n.errorText('zh-CN', 'insecure_http_blocked'), '远端 HTTP 被拦截。|改用 HTTPS 或开启允许 HTTP。');
+  eq(peI18n.errorText('zh-CN', 'insecure_http_blocked'), 'HTTP 无法发送 API 密钥。|请改用 HTTPS。');
   eq(peI18n.errorText('zh-CN', 'truncated'), '输出被截断。|请缩短草稿或换模型。');
   eq(peI18n.CLIENT_TEXT.en.moreOptions, undefined);
   eq(peI18n.CLIENT_TEXT['zh-CN'].pConcise, '基础润色');

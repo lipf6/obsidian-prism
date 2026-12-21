@@ -49,8 +49,8 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
   mkContract(
     'composerFooter', 'major', 'conversation', '2.33.0',
     ['style.css', 'ui-runtime.js', 'vendor/effort-slider/slider-coexist.js'],
-    ['.agy-composer-footer, [data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入编排器底部操作栏稳定锚点（2.37.0 改用语义类 .agy-composer-footer，保留 2.35/2.36 testid 兼容）'],
-    ['[data-testid="input-box-bottom-toolbar"], [data-testid="agent-input-box"] footer', '输入底栏工具条或 footer 子节点语义兜底'],
+    ['.agy-composer-footer', '输入编排器底部操作栏稳定锚点（2.37.0 起采用语义类 .agy-composer-footer）'],
+    ['[data-testid="input-box-bottom-toolbar"], [data-testid="agent-input-box"] footer, [data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入底栏工具条、footer 子节点及已降级的 2.35/2.36 testid 语义兜底'],
     ['[data-testid="agent-input-box"] > div:last-child', '输入框末位子容器结构兜底']
   ),
   mkContract(
@@ -91,15 +91,15 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
   mkContract(
     'stepPlan', 'optional', 'overlay', '2.34.0',
     ['style.css', 'ui-runtime.js', 'vendor/thought-translator/thought-client.js'],
-    ['[data-testid="step-plan-chip"], [data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"], [data-testid="step-plan"], [data-testid="agent-plan-card"]', '任务计划/思维步骤与折叠工具卡片稳定锚点（含 2.37.0 主干与 2.35/2.36 兼容）'],
-    ['[data-testid*="thought"], [data-testid*="plan-step"]', '思考/步骤属性模糊语义兜底'],
+    ['[data-testid="step-plan-chip"], [data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]', '任务计划/思维步骤与折叠工具卡片稳定锚点（2.37.0+ 主干）'],
+    ['[data-testid="step-plan"], [data-testid="agent-plan-card"], [data-testid*="thought"], [data-testid*="plan-step"]', '已降级的 2.35/2.36 testid 与思考/步骤属性模糊语义兜底'],
     ['[data-testid="conversation-view"] details', '折叠详情结构标签兜底']
   ),
   mkContract(
     'sideQuestionButton', 'optional', 'overlay', '2.35.0',
     ['context-menu-btw.js', 'ui-runtime.js'],
-    ['[data-testid="side-question-toolbar-button"], [data-testid="side-question-button"], [data-testid="btw-button"]', '侧边追问 (/btw) 原生触发按钮锚点（2.38.0 空闲态按需隐藏，仅运行态/侧边追问态挂出，保留 2.35~2.37 兼容）'],
-    ['button[aria-label*="side question" i]:not([data-testid="model-selector-trigger"]), button[aria-label*="/btw" i]:not([data-testid="model-selector-trigger"])', '侧边追问 ARIA 标签语义兜底（排除 2.41+ 模型选择器 aria-label 中提及 /btw 的误匹配）'],
+    ['[data-testid="side-question-toolbar-button"]', '侧边追问 (/btw) 原生触发按钮锚点（2.38.0 空闲态按需隐藏，仅运行态/侧边追问态挂出）'],
+    ['[data-testid="side-question-button"], [data-testid="btw-button"], button[aria-label*="side question" i]:not([data-testid="model-selector-trigger"]), button[aria-label*="/btw" i]:not([data-testid="model-selector-trigger"])', '已降级的 2.35/2.36 testid 与侧边追问 ARIA 标签语义兜底（排除 2.41+ 模型选择器 aria-label 中提及 /btw 的误匹配）'],
     ['.agy-composer-footer button[title*="btw" i], [data-testid="composer-footer"] button[title*="btw" i]', '底栏 title 模糊结构兜底']
   ),
   mkContract(
@@ -291,7 +291,7 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   permissionsSelectorTrigger: '[data-testid="permissions-selector-trigger"]',
   permissionsMenu: '[data-testid="permissions-menu"]',
   permissionsPresetOption: '[data-testid^="permissions-preset-option-"]',
-  permissionsGlobalSettingsOption: '[data-testid="permissions-global-settings-option"]',
+  permissionsGlobalSettingsOption: '[data-testid="permissions-use-global-settings"], [data-testid="permissions-global-settings-option"]',
   agySheet: '.agy-sheet',
   browserHoleActive: '[data-browser-hole]:not([data-browser-hole="false"])',
   // Ch18 (sidePanelVtabs) 宿主结构与状态指示器选择器收口（@host-compat）
@@ -302,7 +302,7 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   splitSized: '[data-split-sized]',
   browserHoleContainer: '[data-has-browser-hole="true"]',
   sidePanelTopClusterButtons: '[data-testid="toggle-aux-sidebar"], [data-testid="toggle-maximize-pane"]',
-  rightClusterFade: '[data-testid="right-cluster-fade"]',
+  rightClusterFade: '[data-testid="pane-titlebar-toolbar"] > div[aria-hidden="true"].right-full, [data-testid="right-cluster-fade"]',
   sidePanelNativeTabs: '.agy-aux-tab, [role="tab"]',
   sidePanelTabTrigger: '[role="tab"], [data-tab-id]',
   auxTabHoverActions: '.agy-hover-actions',
@@ -310,7 +310,7 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   sidePanelMobileLayout: '[data-testid="mobile-layout"]',
   auxDrawerPopup: '.aux-drawer-popup',
   auxDrawerBackdrop: '.aux-drawer-backdrop',
-  sideQuestionConversation: '[data-testid="side-question-conversation"]',
+  sideQuestionConversation: '[data-testid="side-question-tab-conversation"], [data-testid="side-question-conversation"]',
   statusLoadingSpinner: '[data-testid="status-loading-spinner"], [data-testid="status-task-running"]',
   inputCancelButton: '[data-testid="input-cancel-button"]',
   tilingFocusedCascade: '[data-tiling-pane][data-focused="true"] [data-cascade-id]',

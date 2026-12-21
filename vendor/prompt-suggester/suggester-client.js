@@ -733,11 +733,19 @@ function createPromptSuggesterRuntime(env = {}) {
   if (!settleTimer && !inflight.has(cid)) regIdleSig(cid, snap.view);
   syncCards();
  };
+ const isVtB = () => {
+  const h = doc?.documentElement;
+  return Boolean(h?.classList?.contains?.('ag-th-sw') || h?.getAttribute?.('data-ag-br-vt-freeze') === '1');
+ };
+ const isTrG = () => Boolean(isVtB() || (win?.__agDomBus || win?.__agPrismDomBus)?.isTransitionGuarded?.());
+ let vtOff = null;
+ const clrVt = () => { if (vtOff) { safeRun(vtOff); vtOff = null; } };
  const schedMount = () => {
   if (destroyed || !config.enabled || mountRaf) return;
   const onMountTick = () => {
    mountRaf = 0;
    mountRafUsesTimeout = false;
+   if (isTrG()) { schedMut(); return; }
    checkState();
   };
   mountRafUsesTimeout = typeof win?.requestAnimationFrame !== 'function';
@@ -745,11 +753,15 @@ function createPromptSuggesterRuntime(env = {}) {
  };
  const schedMut = () => {
   if (destroyed || !config.enabled) return;
-  clrMut();
-  mutDebounceTimer = setTimeout(() => {
-   mutDebounceTimer = 0;
-   schedMount();
-  }, 120);
+  clrMut(); clrVt();
+  const vt = isVtB(), g = vt || isTrG();
+  const fire = () => { clrVt(); mutDebounceTimer = 0; if (isTrG()) return schedMut(); schedMount(); };
+  if (vt && isFn(doc?.addEventListener)) {
+   const onR = () => { clrMut(); fire(); };
+   doc.addEventListener('ag-br:vt-resume', onR, { once: true });
+   vtOff = () => doc.removeEventListener?.('ag-br:vt-resume', onR);
+  }
+  mutDebounceTimer = setTimeout(fire, vt ? 1100 : (g ? 320 : 120));
  };
  const activateRuntime = () => {
   if (destroyed || runtimeActive) return;
@@ -818,20 +830,27 @@ function createPromptSuggesterRuntime(env = {}) {
    if (destroyed || !config.enabled) return;
    if (doc.hidden) { pendingHiddenCheck = true; return; }
    const budget = { n: 8 };
-   let sawRootAttr = false;
+   let sawRootNonClass = false, sawRootClass = false;
    for (let i = 0; i < muts.length; i++) {
     const m = muts[i];
-    if (m.type === 'attributes' && m.target === doc.documentElement) { sawRootAttr = true; continue; }
+    if (m.type === 'attributes' && m.target === doc.documentElement) {
+     if (m.attributeName === 'class') sawRootClass = true;
+     else sawRootNonClass = true;
+     continue;
+    }
     if ((m.type === 'childList' || m.type === 'attributes') && !isSuggesterNoise(m, budget)) { schedMut(); return; }
    }
-   if (sawRootAttr) syncCards();
+   if (sawRootNonClass || sawRootClass) {
+    if (isTrG()) schedMut();
+    else if (sawRootNonClass || doc.querySelector?.(CARDS_SEL)) syncCards();
+   }
   };
   const obsOpts = { childList: true, subtree: true, attributes: true, attributeFilter: 'data-cascade-id|data-ag-cs-row-running|data-ag-cs-lang|data-ag-prism-lang|data-ag-pp-open|data-ag-cs-model-menu|hidden|class|data-op-thought-state'.split('|') };
   if (domBus?.subscribe) mutObserver = { disconnect: domBus.subscribe('suggester-dom', onMut, { doc, win, priority: 'low', observeOptions: obsOpts }) };
   else { mutObserver = new win.MutationObserver(onMut); mutObserver.observe(doc.documentElement, obsOpts); }
  };
  const deactivateRuntime = () => {
-  runtimeActive = false; clrSettle(); clrTtl(); clrMut(); clrRaf();
+  runtimeActive = false; clrSettle(); clrTtl(); clrMut(); clrVt(); clrRaf();
   lastHost = null; lastSig = ''; pendingHiddenCheck = false;
   if (mutObserver) { safeRun(() => mutObserver.disconnect()); mutObserver = null; }
   while (listeners.length) safeRun(listeners.pop());

@@ -51,6 +51,18 @@ var R={
     'Falha na verificação SHA-256.|A integridade do pacote de atualização não pôde ser confirmada.|Tente novamente ou baixe manualmente no GitHub Releases.|Arquivo de atualização recusado.|O arquivo excedeu os limites ou contém caminhos inseguros.|Baixe a versão oficial diretamente no GitHub Releases.|Atualização manual necessária; baixe a versão mais recente no GitHub Releases|Avisar ao iniciar sem conexão|Pergunta se deseja reabrir Antigravity quando iniciar sem conexão ao plugin|Estilo de contexto|Frasco|Barra'
   ].join('|').split('|'),
 };
+var B=['appThemeBorealis','appBorealisHomePreset','ao.borealisTerracotta','ao.borealisPorcelain','ao.borealisLilacMint','ao.borealisDeepNight','tabThemes','themesExtHint','wpUnsupportedTitle','wpUnsupportedDesc','wpUnsupportedCta','masUnsupportedTitle','masUnsupportedDesc','modThemeUnsupported'];
+var T={
+  en:['Borealis','Borealis home palette','Terracotta','Porcelain','Lilac Mint','Deep Night','Themes','Extension slot reserved for installed Ch30 themes','Wallpaper Unsupported','Switch to Classic for wallpapers.','Go to Themes','Mascots Unsupported','Switch to Classic for mascots.','Theme Unsupported'],
+  es:['Borealis','Paleta inicial de Borealis','Terracota','Porcelana','Lila y menta','Noche profunda','Temas','Ranura reservada para temas Ch30 instalados','Fondo no compatible','Cambia a Classic para usar fondos.','Ir a Temas','Mascotas no compatibles','Cambia a Classic para usar mascotas.','Tema incompatible'],
+  fr:['Borealis','Palette d\'accueil Borealis','Terre cuite','Porcelaine','Lilas et menthe','Nuit profonde','Thèmes','Emplacement réservé aux thèmes Ch30 installés','Fond non pris en charge','Passez à Classic pour les fonds.','Aller aux Thèmes','Mascottes non prises en charge','Passez à Classic pour les mascottes.','Thème incompatible'],
+  de:['Borealis','Borealis Startpalette','Terrakotta','Porzellan','Flieder und Mint','Tiefe Nacht','Themes','Erweiterungsslot für installierte Ch30-Themes reserviert','Hintergrund nicht unterstützt','Wechsle für Hintergründe zu Classic.','Zu Themes','Maskottchen nicht unterstützt','Wechsle für Maskottchen zu Classic.','Theme nicht unterstützt'],
+  tr:['Borealis','Borealis ana paleti','Terracotta','Porselen','Leylak ve nane','Derin gece','Temalar','Yüklü Ch30 temaları için uzantı yuvası ayrıldı','Duvar Kağıdı Desteklenmiyor','Duvar kağıdı için Classic seçin.','Temalara Git','Maskotlar Desteklenmiyor','Maskotlar için Classic seçin.','Tema Desteklemiyor'],
+  vi:['Borealis','Bảng màu trang chủ Borealis','Đất nung','Sứ','Tử đinh hương & bạc hà','Đêm sâu','Giao diện','Đã dành sẵn khe mở rộng cho giao diện Ch30 đã cài','Không hỗ trợ hình nền','Hãy chuyển sang Classic để dùng hình nền.','Đến Giao diện','Không hỗ trợ linh vật','Chuyển sang Classic để dùng linh vật.','Giao diện không hỗ trợ'],
+  'pt-BR':['Borealis','Paleta inicial do Borealis','Terracota','Porcelana','Lilás e menta','Noite profunda','Temas','Espaço reservado para temas Ch30 instalados','Papel de parede incompatível','Mude para Classic para papéis de parede.','Ir para Temas','Mascotes incompatíveis','Mude para Classic para usar mascotes.','Tema incompatível']
+};
+K=K.concat(B);
+for(var l in R)R[l]=R[l].concat(T[l]||T.en);
 var reg=G?(G.__agPrismDockI18n=G.__agPrismDockI18n||{packs:{}}):{packs:{}};
 if(!reg.packs||typeof reg.packs!=='object')reg.packs={};
 for(var l in R){var v=R[l],t=reg.packs[l]||(reg.packs[l]={});for(var j=0;j<K.length;j++)t[K[j]]=v[j]||'';}

@@ -46,12 +46,12 @@ function buildFullPrimarySnapshotHtml() {
     <main data-testid="main-content-body">
       <div data-testid="conversation-view">
         <div data-testid="autoscroll-viewport">
-          <div data-testid="step-plan"></div>
+          <div data-testid="step-plan-chip"></div>
         </div>
         <div data-testid="agent-input-box">
-          <div data-testid="composer-footer">
+          <div class="agy-composer-footer">
             <button data-testid="model-selector-trigger">Model</button>
-            <button data-testid="side-question-button">/btw</button>
+            <button data-testid="side-question-toolbar-button">/btw</button>
           </div>
         </div>
       </div>
@@ -166,7 +166,7 @@ test('buildLiveProbeExpression 语法合法且严格保持零写入/零点击/�
       title: 'Antigravity - Main',
       documentElement: { getAttribute: () => '1.0.8-beta.3', setAttribute: () => { writeAttempts += 1; } },
       querySelectorAll(sel) {
-        return sel.includes('data-testid') || sel.includes('.agy-shell') || sel.includes('data-radix-popper') ? [fakeEl] : [];
+        return sel.includes('data-testid') || sel.includes('.agy-shell') || sel.includes('.agy-composer-footer') || sel.includes('data-radix-popper') ? [fakeEl] : [];
       },
     },
     location: { protocol: 'vscode-file:' },
@@ -452,4 +452,157 @@ test('Antigravity v2.41.1: sideQuestionButton fallback excludes model-selector-t
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('Issue #500: Antigravity 2.42.0 custom schemes are rejected across all 5 host guards and N-2 aliases resolve via fallback', async () => {
+  const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+  const { CHANNEL_OMNI_SIDEBAR_HOST_GUARD, CHANNEL_MAIN_FRAME_HOST_GUARD } = require(path.join(ROOT_DIR, 'src', 'channels', 'host-guard.cjs'));
+  const { getRendererRpcCandidates } = await import('../src/daemon/telemetry-scope.mjs');
+  const blockedUrls = [
+    'agy-mcp-app://server/tool.html',
+    'agy-browser-stream://tab/1',
+    'agy-favicon://icon/host',
+    'AGY-MCP-APP://UPPER/VIEW',
+  ];
+
+  // 1) CDP target filter (src/cdp/transport.cjs)
+  for (const url of blockedUrls) {
+    assert.equal(
+      cdp.isEligibleTarget({ type: 'page', title: 'Antigravity', url, webSocketDebuggerUrl: 'ws://127.0.0.1:9222/x' }),
+      false,
+      `CDP isEligibleTarget must reject ${url}`
+    );
+  }
+
+  // 2) Ch1 injected host guard (src/compiler/ch1-templates.cjs)
+  const injectExpr = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG);
+  for (const url of blockedUrls) {
+    const sb = {
+      location: { href: url },
+      document: { title: 'Antigravity', readyState: 'complete', documentElement: { removeAttribute() {}, style: { removeProperty() {} } }, body: { classList: { contains: () => false } }, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {} },
+      addEventListener() {},
+      removeEventListener() {},
+      setTimeout: () => 1,
+      clearTimeout() {},
+    };
+    sb.window = sb;
+    sb.globalThis = sb;
+    const res = vm.runInNewContext(injectExpr, sb);
+    assert.equal(res?.status, 'skipped-non-host', `Ch1 must skip ${url}`);
+  }
+
+  // 3) Shared Ch2..Ch30 host guards (src/channels/host-guard.cjs)
+  for (const [label, guard] of [['omni-sidebar', CHANNEL_OMNI_SIDEBAR_HOST_GUARD], ['main-frame', CHANNEL_MAIN_FRAME_HOST_GUARD]]) {
+    for (const url of blockedUrls) {
+      const sb = {
+        location: { href: url },
+        document: { title: 'Antigravity', readyState: 'complete', body: { classList: { contains: () => false } }, querySelector: () => null },
+      };
+      sb.window = sb;
+      sb.self = sb;
+      sb.top = sb;
+      const res = vm.runInNewContext(`(() => { ${guard}\n return { ok: true, status: 'ok' }; })()`, sb);
+      assert.equal(res?.status, 'skipped-non-host', `${label} guard must skip ${url}`);
+    }
+  }
+
+  // 4) archive-host-control.mjs target guard parity
+  const ahcSrc = fs.readFileSync(path.join(ROOT_DIR, 'sidecars', 'daemon', 'archive-host-control.mjs'), 'utf8');
+  assert.ok(ahcSrc.includes('agy-(?:mcp-app|browser-stream|favicon)'), 'archive-host-control must block 2.42.0 custom schemes');
+
+  // 5) telemetry-scope.mjs RPC candidate exclusion
+  const fakeTel = { _getSessions: () => new Map(blockedUrls.map((url, idx) => [`k${idx}`, { url, session: { closed: false } }])) };
+  assert.equal(getRendererRpcCandidates(fakeTel).length, 0, 'telemetry-scope must exclude 2.42.0 custom schemes');
+  assert.equal(
+    getRendererRpcCandidates(fakeTel, { preferredEntry: { url: blockedUrls[0], session: { closed: false } }, strictEntry: true }).length,
+    0,
+    'telemetry-scope strictEntry must exclude 2.42.0 custom schemes'
+  );
+
+  // 6) N-2 retired v2.35/v2.36 aliases resolve strictly via fallback (not primary)
+  const legacyHtml = buildFullPrimarySnapshotHtml()
+    .replace('data-testid="step-plan-chip"', 'data-testid="step-plan"')
+    .replace('class="agy-composer-footer"', 'data-testid="composer-footer"')
+    .replace('data-testid="side-question-toolbar-button"', 'data-testid="side-question-button"');
+  const legRep = selectorsMod.evaluateSelectorsInDoc(parseHtmlToReadonlyDoc(legacyHtml));
+  assert.equal(legRep.overallStatus, 'FALLBACK_ONLY');
+  assert.equal(legRep.counts.brokenCritical, 0);
+  for (const id of ['composerFooter', 'stepPlan', 'sideQuestionButton']) {
+    const row = legRep.results.find((r) => r.id === id);
+    assert.equal(row?.matchedLayer, 'fallback', `${id} legacy v2.35/v2.36 alias must match fallback after N-2 retirement`);
+  }
+});
+
+test('Antigravity v2.42.0: native C#/Swift host guards reject custom schemes and titlebar-overlay syncs wcvBrowser.setThemeColor', () => {
+  const v242Schemes = ['agy-mcp-app', 'agy-browser-stream', 'agy-favicon'];
+  const csharpSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const swiftSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+
+  for (const scheme of v242Schemes) {
+    assert.equal(
+      csharpSrc.split(scheme).length - 1,
+      4,
+      `installer/common/CdpClient.cs must guard ${scheme}: across all 4 filter/guard locations`
+    );
+    assert.equal(
+      swiftSrc.split(scheme).length - 1,
+      4,
+      `installer/macos/Common/CdpClient.swift must guard ${scheme}: across all 4 filter/guard locations`
+    );
+  }
+
+  // Verify titlebar-overlay.js pushes --background to wcvBrowser.setThemeColor (deduped + teardown restore)
+  const wcvColors = [];
+  const attrs = new Map();
+  const props = new Map();
+  const html = {
+    setAttribute(k, v) { attrs.set(String(k), String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    removeAttribute(k) { attrs.delete(String(k)); },
+    style: {
+      setProperty(k, v) { props.set(String(k), String(v)); },
+      getPropertyValue(k) { return props.get(String(k)) || ''; },
+      removeProperty(k) { props.delete(String(k)); },
+    },
+  };
+  let curBg = '#121318';
+  const doc = {
+    documentElement: html,
+    body: { classList: { contains: () => false } },
+    getElementById: (id) => (id === 'ag-prism-css' ? { sheet: {} } : null),
+  };
+  const sb = {
+    document: doc,
+    electronNative: {
+      customWindowControls: true,
+      wcvBrowser: { setThemeColor: (hex) => { wcvColors.push(hex); return Promise.resolve(); } },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    getComputedStyle: () => ({ getPropertyValue: (k) => (k === '--background' ? curBg : '') }),
+    Set, Map, Array, Object, Number, Math, String, Boolean, Promise,
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'titlebar-overlay.js'), 'utf8'), sb);
+  const helper = sb.__agPrismTitleBarOverlay;
+
+  // 1) Initial sync pushes uppercase --background hex and dedupes repeats
+  helper.syncTitleBarOverlay({ doc, win: sb, palette: 'obsidian', isDark: true });
+  helper.syncTitleBarOverlay({ doc, win: sb, palette: 'obsidian', isDark: true });
+  assert.deepEqual(wcvColors, ['#121318']);
+  assert.equal(html.getAttribute('data-ag-custom-win-controls'), '1');
+
+  // 2) Switching theme updates wcvBrowser backing color immediately
+  curBg = '#fafbfd';
+  helper.syncTitleBarOverlay({ doc, win: sb, palette: 'obsidian', lightPreset: 'crystal', isDark: false });
+  assert.deepEqual(wcvColors, ['#121318', '#FAFBFD']);
+
+  // 3) Teardown clears custom-win-controls attr and restores host --background
+  curBg = '#131313';
+  helper.dispose(doc, sb);
+  assert.equal(html.getAttribute('data-ag-custom-win-controls'), null);
+  assert.deepEqual(wcvColors, ['#121318', '#FAFBFD', '#131313']);
 });

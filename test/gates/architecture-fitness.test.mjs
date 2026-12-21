@@ -145,6 +145,9 @@ const LEGACY_SIZE_RATCHET = Object.freeze({
   'workbench/styles/workbench-shell.css': { maxLines: 940, maxBytes: 21186 },
 });
 
+// Borealis prebuilt engine bundles were decoupled to RMvdesi/prism-borealis-console (DLC).
+const ADR013_PREBUILT_ENGINE_RATCHET = Object.freeze({});
+
 // Legacy CSS --_* and <=4-char short variables in style.css (Constitution Law 6: strictly non-growing).
 const LEGACY_SHORT_OR_UNDERSCORE_CSS_VARS = new Set([
   '--_ab', '--_al', '--_aw', '--_aw2', '--_ax', '--_bg2', '--_bs', '--_cb', '--_cg', '--_cm',
@@ -306,7 +309,7 @@ test('Law 2: Module size & monolith ratchet (new files <= 800 lines / 40 KB; leg
     const buf = fs.readFileSync(path.join(ROOT, f));
     const lines = buf.toString('utf8').split(/\r?\n/).length;
     const bytes = buf.length;
-    const baseline = LEGACY_SIZE_RATCHET[f];
+    const baseline = LEGACY_SIZE_RATCHET[f] || ADR013_PREBUILT_ENGINE_RATCHET[f];
 
     if (baseline) {
       if (lines > baseline.maxLines) {
@@ -328,9 +331,8 @@ test('Law 2: Module size & monolith ratchet (new files <= 800 lines / 40 KB; leg
 
 test('Law 6a: style.css anti-rot gate (0 :has(, 100% ASCII, balanced delimiters, non-growing --_* / short CSS vars)', () => {
   const cssPath = path.join(ROOT, 'style.css');
-  assertCssHygiene(cssPath);
-
   const cssText = fs.readFileSync(cssPath, 'utf8');
+  assertCssHygiene(cssText, 'style.css');
   const declaredVars = new Set([...cssText.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((m) => m[1]));
   const badNewVars = [];
   for (const v of declaredVars) {

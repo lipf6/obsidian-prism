@@ -7,13 +7,19 @@
 })(typeof globalThis !== 'undefined' ? globalThis : window, function (G) {
   'use strict';
 
-  let lO = null, cvC = null, bW = null, sO = null, rT = 0;
+  let lO = null, lW = '', cvC = null, bW = null, sO = null, rT = 0;
   const gW = (w) => w || (typeof window !== 'undefined' ? window : G);
   const CA = 'data-ag-custom-win-controls', CB = '--ag-prism-winbar-bg', CF = '--ag-prism-winbar-fg';
   const wc = (h, c, f) => {
     const s = h?.style;
     if (c) { h?.setAttribute?.(CA, '1'); s?.setProperty?.(CB, c); s?.setProperty?.(CF, f); }
     else { h?.removeAttribute?.(CA); s?.removeProperty?.(CB); s?.removeProperty?.(CF); }
+  };
+  const sw = (en, bg, td) => {
+    const f = en?.wcvBrowser?.setThemeColor;
+    if (typeof f !== 'function' || !bg || (!td && bg === lW)) return;
+    lW = td ? '' : bg;
+    try { Promise.resolve(f.call(en.wcvBrowser, bg)).catch(() => {}); } catch {}
   };
 
   const rS = () => { if (sO) syncTitleBarOverlay({ ...sO, isDark: undefined }); };
@@ -102,14 +108,17 @@
     const en = win?.electronNative, h = doc?.documentElement || null, td = opts.teardown === true;
     if (!en) return td && wc(h), null;
     const cc = en.customWindowControls === true || Boolean(doc?.querySelector?.('[data-testid="custom-window-controls"]'));
-    if (!cc && typeof en.setTitleBarOverlay !== 'function') return wc(h), null;
-    if (td && cc) return ub(), wc(h), lO = null;
+    const hasWcv = typeof en.wcvBrowser?.setThemeColor === 'function';
+    if (!cc && typeof en.setTitleBarOverlay !== 'function' && !hasWcv) return wc(h), null;
+    if (td && cc && !hasWcv) return ub(), wc(h), lO = null;
 
     const ga = (k) => h?.getAttribute?.(k);
     const pal = td ? 'host' : String(opts.palette || 'obsidian'), lp = String(opts.lightPreset || 'crystal'), sId = String(opts.styleId || 'ag-prism-css');
     const okC = td || pal === 'host' || Boolean(doc?.getElementById?.(sId)?.sheet);
     const lv = ga('data-ag-wp-live'), wpOn = !td && (ga('data-ag-prism-wallpaper') === 'on' || lv === '1' || lv === 'dark' || lv === 'light') && ga('data-ag-prism-wallpaper-hole') !== '1';
     const dk = typeof opts.isDark === 'boolean' ? opts.isDark : dDk(doc, win);
+    const inVt = !td && h && (h.classList?.contains?.('ag-th-sw') || ga('data-ag-br-vt-freeze') === '1');
+    if (inVt && lO && !opts.force) return cc ? (wc(h, lO.color, lO.symbolColor), null) : { ...lO };
     if (td) ub();
     else {
       if (bW !== win) {
@@ -126,7 +135,7 @@
         : (dk ? ['#09090b', '#c4c4ce'] : lp === 'alabaster' ? ['#ebe6dc', '#3f3830'] : ['#e8eef6', '#334155']);
 
     let cs = null;
-    if (h && (okC || wpOn) && win?.getComputedStyle) try { cs = win.getComputedStyle(h); } catch {}
+    if (!inVt && h && (okC || wpOn) && win?.getComputedStyle) try { cs = win.getComputedStyle(h); } catch {}
     const pC = (k, b) => parseOverlayRgb(String(cs?.getPropertyValue?.(k) || h?.style?.getPropertyValue?.(k) || '').trim(), b, doc);
     const wpBg = wpOn ? pC('--ag-wp-titlebar-overlay-bg') : null;
     const wpFg = wpBg ? pC('--ag-wp-titlebar-overlay-fg', wpBg) : null;
@@ -136,9 +145,12 @@
     const sF = wpBg ? wpFg : (okC ? pC('--secondary-foreground', f0) : null);
     const symbolColor = sF ? rgbToHex(sF) : wpBg ? (dk ? '#fafafa' : '#18181b') : fbSym;
 
-    lO = td ? null : { color, symbolColor };
-    if (cc) return wc(h, color, symbolColor), null;
+    const wvC = wpBg ? (okC && pC('--background')) || wpBg : b0;
+    if (hasWcv && wvC) sw(en, rgbToHex(wvC).toUpperCase(), td);
+    if (cc) return td ? (ub(), wc(h), (lO = null)) : wc(h, color, symbolColor), null;
     wc(h);
+    if (typeof en.setTitleBarOverlay !== 'function') return (lO = null);
+    lO = td ? null : { color, symbolColor };
     try { en.setTitleBarOverlay({ color, symbolColor }); } catch {}
     return { color, symbolColor };
   }
@@ -152,6 +164,7 @@
       ub();
       syncTitleBarOverlay({ win: gW(win), doc, teardown: true });
       lO = cvC = null;
+      lW = '';
     },
   };
 });

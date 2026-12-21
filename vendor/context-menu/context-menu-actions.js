@@ -207,16 +207,26 @@
   }
 
   async function cutComposerSelection(ctx, deps) {
-    const { doc, win, env, t, copyWithToast, draftDom, strictFocus } = deps;
+    const { doc, win, env, t, writeClipboard, draftDom, strictFocus } = deps;
     const ed = ctx?.editor;
     if (!ed) return false;
+    const copy = async (text) => {
+      if (!text) return false;
+      if (await writeClipboard(win, text)) return true;
+      env?.onToast?.(t('copyFailedToast'), 'warn');
+      return false;
+    };
+    const finish = (deleted) => {
+      env?.onToast?.(t(deleted ? 'cutDone' : 'copied'), 'ok');
+      return deleted;
+    };
+    try { strictFocus?.allowReturnFocus?.(doc, ed, 280); } catch {}
+    try { ed.focus?.({ preventScroll: true }); } catch {}
     if ((ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') && typeof ed.selectionStart === 'number') {
       const v = String(ed.value || ''), a = ed.selectionStart, b = ed.selectionEnd || a;
-      const selTxt = b > a ? v.slice(a, b) : str(ctx?.selectedText);
-      if (!selTxt) return false;
-      try { strictFocus?.allowReturnFocus?.(doc, ed, 280); } catch {}
-      try { ed.focus?.({ preventScroll: true }); } catch {}
-      if (typeof ed.setRangeText === 'function' && b > a) {
+      if (!await copy(v.slice(a, b))) return false;
+      if (ed.isConnected === false || ed.value !== v || ed.selectionStart !== a || ed.selectionEnd !== b) return finish(false);
+      if (typeof ed.setRangeText === 'function') {
         ed.setRangeText('', a, b, 'start');
         const EV = win?.Event || (typeof Event === 'function' ? Event : null);
         if (EV && typeof ed.dispatchEvent === 'function') ed.dispatchEvent(new EV('input', { bubbles: true }));
@@ -225,15 +235,25 @@
         if (typeof draftDom?.writeEditorPlainText === 'function') draftDom.writeEditorPlainText(win, doc, ed, next);
         else ed.value = next;
       }
-      await copyWithToast(win, selTxt, env, t('cutDone'), t('copyFailedToast'));
-      return true;
+      return finish(true);
     }
-    try { strictFocus?.allowReturnFocus?.(doc, ed, 280); } catch {}
-    try { ed.focus?.({ preventScroll: true }); } catch {}
-    if (ctx?.savedRange) restoreRangeIntoEditor(doc, win, ed, ctx.savedRange);
-    const sel = doc?.getSelection?.() || win?.getSelection?.();
-    const selTxt = str(sel?.toString?.()) || str(ctx?.savedRange?.toString?.()) || str(ctx?.selectedText);
-    if (!selTxt) return false;
+    if (ctx?.savedRange && !restoreRangeIntoEditor(doc, win, ed, ctx.savedRange)) return false;
+    const selection = () => doc?.getSelection?.() || win?.getSelection?.();
+    const before = selection();
+    if (!before || before.isCollapsed) return false;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = before;
+    if (anchorNode && (!ed.contains(anchorNode) || !ed.contains(focusNode))) return false;
+    // Chromium collapses indentation in Selection.toString(). Keep rendered line breaks across blocks.
+    const range = before.rangeCount && before.getRangeAt?.(0);
+    const rendered = before.toString(), content = ed.textContent;
+    const text = range && range.startContainer === range.endContainer && range.startContainer?.nodeType === 3
+      ? range.toString() : rendered;
+    if (!await copy(text)) return false;
+    const sel = selection();
+    if (ed.isConnected === false || content !== ed.textContent || !sel || sel.isCollapsed ||
+        sel.anchorNode !== anchorNode || sel.anchorOffset !== anchorOffset ||
+        sel.focusNode !== focusNode || sel.focusOffset !== focusOffset || sel.toString() !== rendered ||
+        (anchorNode && (!ed.contains(anchorNode) || !ed.contains(focusNode)))) return finish(false);
     const lex = ed.__lexicalEditor;
     const insCmd = findLexCmd(lex, 'CONTROLLED_TEXT_INSERTION_COMMAND');
     let deleted = false;
@@ -241,14 +261,17 @@
       deleted = Boolean(lex.dispatchCommand(insCmd, ''));
     }
     if (!deleted) {
-      try { if (typeof doc?.execCommand === 'function' && doc.execCommand('delete')) deleted = true; } catch {}
+      // Preserve adjacent spaces when the browser normalizes a plain contenteditable deletion.
+      const style = !lex && text !== rendered && ed.style, old = style?.whiteSpace;
+      try {
+        if (style) style.whiteSpace = 'pre-wrap';
+        deleted = Boolean(doc?.execCommand?.('delete'));
+      } catch {} finally { if (style) style.whiteSpace = old; }
     }
     if (!deleted && sel && !sel.isCollapsed) {
-      try { sel.deleteFromDocument?.(); deleted = true; } catch {}
+      try { sel.deleteFromDocument(); deleted = true; } catch {}
     }
-    if (!deleted) return false;
-    await copyWithToast(win, selTxt, env, t('cutDone'), t('copyFailedToast'));
-    return true;
+    return finish(deleted);
   }
 
   function readFiberFileRef(el) {

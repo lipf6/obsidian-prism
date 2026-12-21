@@ -185,6 +185,7 @@ function createCh1Templates({
         if (cfg.__pmAuto) T(() => (W.__agDomBus || G.__agDomBus)?.resolveAutoBootPerfMode?.(cfg, W));
         if (api.refreshConfig(cfg) === false) return { refreshed: true, skippedStale: true, version: api.version };
         const e = api.getState?.()?.cfg || cfg, de = D.documentElement;
+        T(() => P('CssMgr')?.sync?.(e));
         const qa = (s) => D.querySelectorAll?.(s) || [];
         const rm = (s) => qa(s).forEach((n) => n.remove?.());
         const ra = (s) => de && s.split(',').forEach((a) => de.removeAttribute?.(a));
@@ -329,7 +330,8 @@ function createCh1Templates({
           return o + s.slice(a);
         } catch { return s; }
       };
-      let _ = null, __P = null;
+      let _ = null, __P = null, _c = null;
+      const T_ = (v) => !!(S(v) && v && v != 'classic');
       const _U = () => { if (!__P) { const r = __AG_INJ_CSS__, i = r.indexOf('|'); if (i > 0 && /^\\d+$/.test(r.slice(0, i))) { const n = +r.slice(0, i); __P = [r.slice(i + 1, i + 1 + n), r.slice(i + 1 + n)]; } else __P = [r, '']; } return __P; };
       const H = () => (_ ??= X((() => { const p = _U(), c = p[0]; p[0] = ''; return c; })())), A = () => W.__agPrism || W.__agClaudeStyle, M = () => W.__agPrismCssMgr;
       const K = () => {
@@ -340,15 +342,15 @@ function createCh1Templates({
         const k = __AG_INJ_CSSHASH__, v = M();
         if (v && v.cssHash == k && !v._disposed) return v;
         T(() => v?.destroy?.());
-        const c = H(), C = W.CSSStyleSheet || (f(G.CSSStyleSheet) ? G.CSSStyleSheet : null), B = 'data-ag-cs-adopted';
+        let c = null, h = null;
+        const C = W.CSSStyleSheet || (f(G.CSSStyleSheet) ? G.CSSStyleSheet : null), B2 = 'data-ag-cs-adopted';
         const u = () => f(D.adoptedStyleSheets?.[Symbol.iterator]), a = () => !!T(() => C && f(C.prototype?.replaceSync) && u()), l = () => Array.from(D.adoptedStyleSheets);
-        let h = null;
         const d = () => { h && u() && T(() => { D.adoptedStyleSheets = l().filter((s) => s != h); }); };
         const y = (t, z) => {
           const r = D.head || D.documentElement; if (!r) return;
           let s = g(I); if (!s) { s = D.createElement('style'); s.id = I; }
           const w = (x, v) => { s.getAttribute?.(x) != v && s.setAttribute?.(x, v); };
-          z ? (s.textContent && (s.textContent = ''), w(B, '1')) : (s.hasAttribute?.(B) && s.removeAttribute?.(B), s.textContent != t && (s.textContent = t));
+          z ? (s.textContent && (s.textContent = ''), w(B2, '1')) : (s.hasAttribute?.(B2) && s.removeAttribute?.(B2), s.textContent != t && (s.textContent = t));
           w('data-ag-cs-css-hash', k); w('data-ag-cs-flat', k + ':' + (z ? 0 : t.length));
           const ch = [...(r.children || r.childNodes || [])], n = ch.find((q) => /^ag-prism-(?:wallpaper|wp-vars|project-partitions|visual-accents)-css$/.test(q?.id));
           if (n && f(r.insertBefore)) (s.parentNode != r || (!z && ch.indexOf(s) > ch.indexOf(n))) && r.insertBefore(s, n);
@@ -356,8 +358,15 @@ function createCh1Templates({
         };
         const m = {
           cssHash: k, singlePack: !0, _disposed: !1,
-          sync() {
+          sync(o) {
             if (m._disposed) return m;
+            if (O(o) && 'themeId' in o) _c = o;
+            if (T_(_c?.themeId)) {
+              d(); h = null; m.mode = 'bypass'; m.activeKeys = []; m.activeBytes = 0;
+              T(() => g(I)?.remove());
+              return m;
+            }
+            c ??= H();
             const z = a(); m.mode = z ? 'adopted' : 'style'; m.activeKeys = ['all']; m.activeBytes = c.length;
             if (z) {
               if (!h) { h = new C(); h.replaceSync(c); }
@@ -375,7 +384,7 @@ function createCh1Templates({
         };
         return (W.__agPrismCssMgr = G.__agPrismCssMgr = m);
       };
-      const N = () => { (D.head || D.documentElement) && (K(), E().sync(), T(() => { M()?.mode != 'adopted' && W.__agPrism?.flattenCss?.(); })); };
+      const N = () => { (D.head || D.documentElement) && (K(), E().sync(_c), T(() => { const md = M()?.mode; md != 'adopted' && md != 'bypass' && W.__agPrism?.flattenCss?.(); })); };
       const J = (a) => {
         if (!a || a.__agCssMgrHooked) return;
         a.__agCssMgrHooked = !0;
@@ -471,7 +480,7 @@ function createCh1Templates({
       const h = () => T(() => {
         const a = S(W.location?.href) ? W.location.href : ''; if (!a) return 'ok';
         const l = a.toLowerCase(), t = String(D.title || ''), x = 'reject', k = 'ok';
-        if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin):)/.test(l)) return x;
+        if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin|agy-(?:mcp-app|browser-stream|favicon)):)/.test(l)) return x;
         if (/^(?:vscode-file|app):\\/\\/|^about:/.test(l)) return /^(?:untitled|launchpad)$/i.test(t.trim()) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/.test(l) ? x : k;
         const z = /^(https?):\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?(\\/[^?#]*)?(?:[?#]|$)/.exec(l);
         if (!z) return /^https?:/.test(l) ? x : k;
@@ -494,6 +503,19 @@ function createCh1Templates({
         try {
           K(); B();
           const b = __AG_INJ_BOOTCFG__;
+          _c = b;
+          if (T_(b?.themeId)) {
+            a.setAttribute('data-ag-theme-id', b.themeId);
+            if (b.themeId == 'borealis') {
+              b.borealisHomePreset && a.setAttribute('data-ag-borealis-preset', b.borealisHomePreset);
+              const po = b.themeOverride;
+              if (po == 'light' || po == 'dark') a.setAttribute('data-ag-borealis-polarity', po);
+              else {
+                const cl = String(a.className || '') + ' ' + String(D.body?.className || '');
+                a.setAttribute('data-ag-borealis-polarity', /(?:^|\\s)(?:theme-light|light-theme|light|vs)(?:\\s|$)/.test(cl) ? 'light' : 'dark');
+              }
+            }
+          }
           D.head ? N() : e(d, N, o);
           const w = A(), y = () => T(() => (W.__agDomBus || G.__agDomBus)?.resolveAutoBootPerfMode?.(b, W));
           if (w && w.version == V && w.codeHash == __AG_INJ_CODEHASH__) { y(); w.refreshConfig(b); }

@@ -9,6 +9,7 @@ import {
   INSTALL_MANIFEST_FILENAME,
   buildInstallManifest,
   isPeriodic3dSourcePath,
+  isThemePackDlcSourcePath,
   shouldExcludeSyncRelPath,
 } from '../src/platform/install-manifest.cjs';
 
@@ -28,18 +29,24 @@ function getStaticRuntimeChannels() {
   return (cdp.CHANNEL_REGISTRY || []).filter((ch) => ch && ch.staticRuntimePack);
 }
 
+const shouldMinifyChannelFile = (rel) => {
+  const low = String(rel || '').toLowerCase();
+  return /\.(?:js|mjs|cjs)$/.test(low) && !low.endsWith('.bundle.js');
+};
+
 function collectRegistryChannelFiles(channelId, packed = new Set()) {
   const ch = typeof cdp.findChannel === 'function' ? cdp.findChannel(channelId) : null;
   if (!ch || !Array.isArray(ch.files)) return [];
   const entries = [];
   for (const rel of ch.files) {
-    if (packed.has(rel) || shouldExcludeSyncRelPath(rel)) continue;
+    if (packed.has(rel) || shouldExcludeSyncRelPath(rel) || isThemePackDlcSourcePath(rel)) continue;
     const abs = path.join(ROOT_DIR, ...rel.split('/'));
     if (!fs.existsSync(abs)) continue;
     try {
+      const rawBuf = fs.readFileSync(abs);
       entries.push({
         name: rel,
-        data: Buffer.from(cdp.minifyJs(fs.readFileSync(abs, 'utf8')), 'utf8'),
+        data: shouldMinifyChannelFile(rel) ? Buffer.from(cdp.minifyJs(rawBuf.toString('utf8')), 'utf8') : rawBuf,
       });
       packed.add(rel);
     } catch {}
@@ -293,7 +300,7 @@ function collectNativePluginEntries(activeConfigOrPath) {
     for (const dirent of dirents) {
       const name = dirent.name;
       const nextRel = `${subRel}/${name}`;
-      if (shouldExcludeSyncRelPath(nextRel)) {
+      if (shouldExcludeSyncRelPath(nextRel) || isThemePackDlcSourcePath(nextRel)) {
         continue;
       }
       const nextAbs = path.join(absDir, name);
@@ -427,7 +434,10 @@ function buildIcns() {
 
 function buildZip(entries) {
   // The AGY archive also uses this writer. DLC ZIPs use bare payload names.
-  const shippable = entries.filter(({ name }) => !isPeriodic3dSourcePath(name.replace(/^native-plugin[/\\]/, '')));
+  const shippable = entries.filter(({ name }) => {
+    const clean = name.replace(/^native-plugin[/\\]/, '');
+    return !isPeriodic3dSourcePath(clean) && !isThemePackDlcSourcePath(clean);
+  });
   const localParts = [];
   const centralParts = [];
   let offset = 0;
@@ -506,6 +516,7 @@ export {
   STATIC_RUNTIME_CHANNEL_IDS,
   collectStaticRuntimeChannelEntries,
   collectNativePluginEntries,
+  shouldMinifyChannelFile,
   createInstallManifestPayload,
   assembleInstallerPayload,
   INSTALL_MANIFEST_FILENAME,

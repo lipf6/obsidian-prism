@@ -696,7 +696,7 @@ test('P1-1: PromptSuggesterService never leaks plaintext apiKey in get-config or
   }
 });
 
-test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allowInsecureHttp is true, allows loopback & opt-in, and suggester has zero enhancer-service dependency', async (t) => {
+test('Blocks credentials over remote HTTP even with opt-in, allows authenticated loopback and keyless opt-in, and suggester has zero enhancer-service dependency', async (t) => {
   const adapterSrc = fs.readFileSync(path.join(process.cwd(), 'vendor/prompt-suggester/suggester-llm-adapter.mjs'), 'utf8');
   const serviceSrc = fs.readFileSync(path.join(process.cwd(), 'vendor/prompt-suggester/suggester-service.mjs'), 'utf8');
   for (const src of [adapterSrc, serviceSrc]) {
@@ -710,7 +710,7 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allow
     url: 'http://api.example.com/v1/chat/completions',
     init: { method: 'POST', headers: { Authorization: 'Bearer sk-123' }, body: '{}' },
     protocol: 'openai-compat',
-    profile: { apiKey: 'sk-123' },
+    profile: { apiKey: 'sk-123', allowInsecureHttp: false },
     transport: async () => { transportCalls += 1; return { ok: true, status: 200, body: makeSseStream([]).stream }; },
   });
   assert.equal(blockedStream.ok, false);
@@ -729,12 +729,26 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allow
   assert.equal(blockedHeaderStream.errorCode, 'insecure_http_blocked');
   assert.equal(transportCalls, 0);
 
-  // Explicit allowInsecureHttp: true permits streamEnhancementRequest (both [DONE]-only and finish_reason-only SSE tails)
-  const allowedOaiStream = await streamEnhancementRequest({
+  const allowedKeyedStream = await streamEnhancementRequest({
     url: 'http://api.example.com/v1/chat/completions',
     init: { method: 'POST', headers: { Authorization: 'Bearer sk-123' }, body: '{}' },
     protocol: 'openai-compat',
     profile: { apiKey: 'sk-123', allowInsecureHttp: true },
+    transport: async () => ({
+      ok: true,
+      status: 200,
+      body: makeSseStream(['data: {"choices":[{"delta":{"content":"Opt-in keyed HTTP done"}}]}\n\ndata: [DONE]\n\n']).stream,
+    }),
+  });
+  assert.equal(allowedKeyedStream.ok, true);
+  assert.equal(allowedKeyedStream.text, 'Opt-in keyed HTTP done');
+
+  // Keyless HTTP opt-in still supports [DONE]-only and finish_reason-only SSE tails.
+  const allowedOaiStream = await streamEnhancementRequest({
+    url: 'http://api.example.com/v1/chat/completions',
+    init: { method: 'POST', body: '{}' },
+    protocol: 'openai-compat',
+    profile: { allowInsecureHttp: true },
     transport: async () => ({
       ok: true,
       status: 200,
@@ -746,9 +760,9 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allow
 
   const allowedGemStream = await streamEnhancementRequest({
     url: 'http://api.example.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse',
-    init: { method: 'POST', headers: { 'X-Goog-Api-Key': 'AIza-header-only' }, body: '{}' },
+    init: { method: 'POST', body: '{}' },
     protocol: 'gemini',
-    profile: { apiKey: '', allowInsecureHttp: true },
+    profile: { allowInsecureHttp: true },
     transport: async () => ({
       ok: true,
       status: 200,
@@ -790,7 +804,7 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allow
     return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'Run remote HTTP tests' } }] }) };
   };
 
-  // Legacy/unopted remote HTTP profile (allowInsecureHttp omitted/false) stays blocked with 0 outbound calls
+  // A previously saved HTTP profile with credentials stays blocked with 0 outbound calls.
   const legacyBlockedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p1-23-blk-'));
   t.after(() => fs.rmSync(legacyBlockedDir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(legacyBlockedDir, 'llm-profiles.json'), JSON.stringify({
@@ -813,10 +827,16 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allow
   }), 'utf8');
   const blockedLlm = createLlmProfilesService({ configDir: legacyBlockedDir, legacyConfigDir: legacyBlockedDir, fetchImpl: countingFetch });
   const peBlocked = new PromptEnhancerService({ configDir: legacyBlockedDir, llmProfilesService: blockedLlm, fetchImpl: countingFetch });
-  const peBlockedRes = await peBlocked.enhance({ prompt: 'fix unit tests in app.js', stream: true });
-  assert.equal(peBlockedRes.ok, false);
-  assert.equal(peBlockedRes.blocked, true);
-  assert.equal(peBlockedRes.errorCode, 'insecure_http_blocked');
+  for (const stream of [true, false]) {
+    const refusal = await peBlocked.enhance({ prompt: 'fix unit tests in app.js', stream });
+    assert.equal(refusal.ok, false);
+    assert.equal(refusal.blocked, true);
+    assert.equal(refusal.errorCode, 'insecure_http_blocked');
+  }
+  for (const refusal of [await peBlocked.fetchModels(), await peBlocked.testConnection()]) {
+    assert.equal(refusal.ok, false);
+    assert.equal(refusal.code, 'insecure_http_blocked');
+  }
 
   const sgTrBlockedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p1-23-trblk-'));
   t.after(() => fs.rmSync(sgTrBlockedDir, { recursive: true, force: true }));
@@ -839,10 +859,9 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allow
   const remoteLlm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir, fetchImpl: countingFetch });
   remoteLlm.saveProfile({
     id: 'remote-http',
-    name: 'Remote HTTP',
+    name: 'Keyless LAN',
     protocol: 'openai-compat',
-    baseUrl: 'http://api.example.com/v1',
-    apiKey: 'sk-123',
+    baseUrl: 'http://192.168.1.10:11434/v1',
     defaultModel: 'gpt-4o-mini',
     allowInsecureHttp: true,
     useProxy: false,

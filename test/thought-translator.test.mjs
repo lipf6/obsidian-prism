@@ -3366,6 +3366,10 @@ test('Issue #14 end-to-end local proxy transport: HTTP forwarding, SSE streaming
       proxyEnv: {},
       allowInsecureHttp: true,
       resolveSystemProxy: () => proxyUrlWithAuth,
+      dnsLookup: async (host) => {
+        if (host === 'mock-upstream.lan') return [{ address: '93.184.216.34', family: 4 }];
+        throw Object.assign(new Error('Fixture host unresolved'), { code: 'ENOTFOUND' });
+      },
     });
 
     // A) External host HTTP request goes through local proxy (with Proxy-Authorization) & parses JSON
@@ -3375,8 +3379,7 @@ test('Issue #14 end-to-end local proxy transport: HTTP forwarding, SSE streaming
         {
           id: 'proxied',
           name: 'Proxied AI',
-          baseUrl: 'http://mock-upstream.example/v1',
-          apiKey: 'sk-proxy-e2e-test-key',
+          baseUrl: 'http://mock-upstream.lan/v1',
           model: 'proxy-routed-model',
         },
       ],
@@ -3386,7 +3389,7 @@ test('Issue #14 end-to-end local proxy transport: HTTP forwarding, SSE streaming
     assert.equal(modelsRes.ok, true, `Expected proxied fetchModels ok, got: ${modelsRes.error}`);
     assert.deepEqual(modelsRes.models, ['proxy-routed-model']);
     assert.equal(proxiedTargetHits, 1);
-    assert.equal(seenHttpProxyUrls[0].url, 'http://mock-upstream.example/v1/models');
+    assert.equal(seenHttpProxyUrls[0].url, 'http://mock-upstream.lan/v1/models');
     assert.equal(seenHttpProxyUrls[0].auth, expectedAuth);
 
     // B) SSE streaming via Readable.toWeb works smoothly through proxy

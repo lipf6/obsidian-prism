@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import {
   createProxyFetch,
   invalidateAllProxyFetchCaches,
@@ -14,6 +15,8 @@ import {
   readProxySnapshotSync,
   saveNetworkProxySync,
 } from '../src/daemon/network-proxy-store.mjs';
+import { createPinnedLookup, normalizePinnedAddresses } from '../src/security/net-guard.mjs';
+import { pinnedDirectReq } from '../vendor/prompt-enhancer/enhancer-helpers.mjs';
 
 function makeTmpDir(prefix = 'prism-proxy-fetch-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -324,4 +327,78 @@ test('fetchViaProxy / fetchPinnedDirect fail closed on remote plain HTTP and pri
     () => fetchPinnedDirect('https://api.example.com/v1', {}, '10.0.0.1', { allowPrivateIp: false }),
     /Blocked target host \(SSRF\)/
   );
+  await assert.rejects(
+    () => fetchPinnedDirect('https://api.example.com/v1', {}, '93.184.216.34', {
+      allowPrivateIp: false,
+      pinnedAddresses: ['93.184.216.34', '10.0.0.1'],
+    }),
+    /Blocked target host \(SSRF\)/
+  );
+  for (const badSecondary of ['127.0.0.1', '169.254.169.254', '198.18.0.1']) {
+    await assert.rejects(
+      () => fetchPinnedDirect('https://api.example.com/v1', {}, '93.184.216.34', {
+        allowPrivateIp: false,
+        pinnedAddresses: ['93.184.216.34', badSecondary],
+      }),
+      /Blocked target host \(SSRF\)/
+    );
+  }
+});
+
+test('createPinnedLookup handles empty lists and family filters via async ENOTFOUND without OS fallback', async () => {
+  const invoke = (lookup, opts) => new Promise((resolve) => {
+    lookup('dual.example.test', opts, (err, addrOrList, fam) => resolve({ err, addrOrList, fam }));
+  });
+  const emptyLookup = createPinnedLookup([]);
+  for (const opts of [{}, { all: true }, 4, { family: 'IPv6' }]) {
+    const r = await invoke(emptyLookup, opts);
+    assert.equal(r.err?.code, 'ENOTFOUND');
+  }
+  const v4Only = createPinnedLookup(['104.18.10.66']);
+  for (const opts of [6, { family: 6 }, { family: 'IPv6' }, { family: 6, all: true }]) {
+    const r = await invoke(v4Only, opts);
+    assert.equal(r.err?.code, 'ENOTFOUND');
+  }
+  assert.deepEqual(await invoke(v4Only, 4), { err: null, addrOrList: '104.18.10.66', fam: 4 });
+  assert.deepEqual(await invoke(v4Only, { family: 'IPv4' }), { err: null, addrOrList: '104.18.10.66', fam: 4 });
+  assert.deepEqual(await invoke(v4Only, { family: 4, all: true }), { err: null, addrOrList: [{ address: '104.18.10.66', family: 4 }], fam: undefined });
+  assert.deepEqual(await invoke(v4Only, { family: 0, all: true }), { err: null, addrOrList: [{ address: '104.18.10.66', family: 4 }], fam: undefined });
+});
+
+test('fetchPinnedDirect & pinnedDirectReq enable Happy Eyeballs across pre-validated dual-stack addresses', async (t) => {
+  assert.deepEqual(
+    normalizePinnedAddresses(['2606:4700::6812:b42', '[2606:4700::6812:b42]', 'bad-ip', '104.18.10.66', { address: '104.18.10.66' }]),
+    [
+      { address: '2606:4700::6812:b42', family: 6 },
+      { address: '104.18.10.66', family: 4 },
+    ]
+  );
+
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ host: req.headers.host, ok: true }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => srv.close(r)));
+  const port = srv.address().port;
+
+  // ::1 is not listening; Node autoSelectFamily must fall back to validated 127.0.0.1 while keeping Host.
+  const directRes = await fetchPinnedDirect(`http://dual.example.test:${port}/ok`, {}, '::1', {
+    allowInsecureHttp: true,
+    allowPrivateIp: true,
+    pinnedAddresses: ['::1', '127.0.0.1'],
+  });
+  assert.equal(directRes.status, 200);
+  const directJson = JSON.parse(await directRes.text());
+  assert.equal(directJson.ok, true);
+  assert.equal(directJson.host, `dual.example.test:${port}`);
+
+  const helperRes = await pinnedDirectReq(`http://dual.example.test:${port}/ok`, {}, '::1', 6, {
+    timeoutMs: 3000,
+    pinnedAddresses: ['::1', '127.0.0.1'],
+  });
+  assert.equal(helperRes.status, 200);
+  const helperJson = JSON.parse(await helperRes.text());
+  assert.equal(helperJson.ok, true);
+  assert.equal(helperJson.host, `dual.example.test:${port}`);
 });

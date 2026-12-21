@@ -15,6 +15,7 @@ import {
   SIDEBAR_BINDING,
   WALLPAPER_BINDING,
   SUGGESTER_BINDING,
+  THEME_ASSET_BINDING,
   WALLPAPER_ALLOWED_ACTIONS,
   WALLPAPER_MUTATING_ACTIONS,
   resolveStorageGuardStatePath,
@@ -31,6 +32,7 @@ import {
   formatJsonArgForEval,
 } from './fs-atomic.mjs';
 import { DaemonLogger, sanitizeSecretText, sanitizeLogLine } from './logger.mjs';
+import { resolveVerifiedDevRepoFromMeta } from './repo-update-coordinator.mjs';
 import {
   PidLockManager,
   parseTasklistCsvImageName,
@@ -96,6 +98,7 @@ export class PrismDaemon extends PrismDaemonCompatBase {
       rootDir = DEFAULT_ROOT_DIR,
       gitRepoDir = null,
       bundleCachePath = undefined,
+      dlcOpts = null,
       usageCachePath = undefined,
       overridePort = null,
       portFile = null,
@@ -207,6 +210,7 @@ export class PrismDaemon extends PrismDaemonCompatBase {
       rootDir: this._rootDir,
       gitRepoDir: this._gitRepoDir,
       bundleCachePath,
+      dlcOpts,
       omniExecHooks,
       sidebarService,
       thoughtService,
@@ -571,11 +575,12 @@ export function readCliPollIntervalMs(rootDir) {
 
 export function runDaemonCli(argv = process.argv) {
   const cli = parseArgs(argv);
-  const shardedCachePath = resolveCliShardedBundleCachePath(cli.rootDir, cli.gitRepoDir);
+  const resolvedGitRepo = cli.gitRepoDir || resolveVerifiedDevRepoFromMeta(cli.rootDir);
+  const shardedCachePath = resolveCliShardedBundleCachePath(cli.rootDir, resolvedGitRepo);
   const cfgPollMs = readCliPollIntervalMs(cli.rootDir);
   const daemon = new PrismDaemon({
     rootDir: cli.rootDir,
-    gitRepoDir: cli.gitRepoDir,
+    gitRepoDir: resolvedGitRepo,
     overridePort: cli.port,
     dynamicPollInterval: true,
     ...(cfgPollMs !== undefined ? { pollIntervalMs: cfgPollMs } : {}),
@@ -639,6 +644,7 @@ export {
   SIDEBAR_BINDING,
   WALLPAPER_BINDING,
   SUGGESTER_BINDING,
+  THEME_ASSET_BINDING,
   OmniServer,
   OMNI_BINDING,
   resolveStorageGuardStatePath,

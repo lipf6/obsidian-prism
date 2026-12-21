@@ -233,13 +233,13 @@ test('usage-core aggregateUsageRollup metricMode="billable" strips free cacheRea
   assert.equal(allAgg.tokens, 35000);
   assert.equal(allAgg.mainTokens, 25000);
   assert.equal(allAgg.subagentTokens, 10000);
-  assert.equal(allAgg.models[0].id, 'Gemini 4 Neon');
+  assert.equal(allAgg.models[0].id, 'Gemini Neon');
   assert.equal(allAgg.models[0].tokens, 30000);
   assert.equal(allAgg.models[1].id, 'Claude Opus 4.6');
   assert.equal(allAgg.models[1].tokens, 5000);
   assert.equal(allAgg.workspaces[0].tokens, 35000);
   assert.equal(allAgg.grid.cells.find((c) => c.date === dToday).tokens, 30000);
-  assert.equal(allAgg.modelDays.find((d) => d.date === dToday).models['Gemini 4 Neon'], 30000);
+  assert.equal(allAgg.modelDays.find((d) => d.date === dToday).models['Gemini Neon'], 30000);
 
   const billAgg = usageCore.aggregateUsageRollup(records, 'all', 0, 'en', now, { metricMode: 'billable' });
   assert.equal(billAgg.metricMode, 'billable');
@@ -253,11 +253,11 @@ test('usage-core aggregateUsageRollup metricMode="billable" strips free cacheRea
   // Ranking flips cleanly in billable mode: Claude Opus 4.6 (5000) > Gemini 4 Neon (3000)!
   assert.equal(billAgg.models[0].id, 'Claude Opus 4.6');
   assert.equal(billAgg.models[0].tokens, 5000);
-  assert.equal(billAgg.models[1].id, 'Gemini 4 Neon');
+  assert.equal(billAgg.models[1].id, 'Gemini Neon');
   assert.equal(billAgg.models[1].tokens, 3000);
   assert.equal(billAgg.workspaces[0].tokens, 8000);
   assert.equal(billAgg.grid.cells.find((c) => c.date === dToday).tokens, 3000);
-  assert.equal(billAgg.modelDays.find((d) => d.date === dToday).models['Gemini 4 Neon'], 3000);
+  assert.equal(billAgg.modelDays.find((d) => d.date === dToday).models['Gemini Neon'], 3000);
   assert.match(billAgg.funBook || '', /billable token usage/i);
   assert.equal(JSON.stringify(records), snapshotBefore, 'Raw usage records must never be mutated');
 });

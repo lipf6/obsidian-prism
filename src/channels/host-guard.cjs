@@ -7,7 +7,7 @@ const CHANNEL_OMNI_SIDEBAR_HOST_GUARD = `    try {
       const href = loc && typeof loc.href === 'string' ? loc.href : '';
       if (href) {
         const low = href.toLowerCase();
-        if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) {
+        if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin|agy-(?:mcp-app|browser-stream|favicon)):)/.test(low)) {
           return { ok: false, status: 'skipped-non-host' };
         }
         if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {
@@ -77,7 +77,7 @@ const CHANNEL_MAIN_FRAME_HOST_GUARD = `    try {
       const href = loc && typeof loc.href === 'string' ? loc.href : '';
       if (href) {
         const low = href.toLowerCase();
-        if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) {
+        if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin|agy-(?:mcp-app|browser-stream|favicon)):)/.test(low)) {
           return { ok: false, status: 'skipped-non-host' };
         }
         if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {

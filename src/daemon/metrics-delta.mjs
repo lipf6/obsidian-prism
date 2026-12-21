@@ -180,7 +180,7 @@ export function buildMetricsBindingReply(result, input = null) {
   ).trim();
   const sig = computeMetricsSnapshotSig(out, { includeConversations });
   if (!sig) return out;
-  const bypassDelta = Boolean(safeInput.force || safeInput.freshContext || safeInput.quotaRefresh);
+  const bypassDelta = Boolean(safeInput.force || safeInput.freshContext || safeInput.quotaRefresh || safeInput.manualQuotaForceRefresh);
   if (reqSig && !bypassDelta && reqSig === sig && sameQuotaContext(safeInput.quotaContext, out.quotaContext)) {
     return {
       unchanged: true,

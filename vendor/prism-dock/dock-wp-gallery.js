@@ -41,7 +41,7 @@ const attT=(host,u,cd,sr)=>{const fm=getF();if(fm?.attachThumb)return fm.attachT
 const rstP=()=>{g.pi=g.pt=g.ps='';},stopPoll=()=>{g.pK+=1;if(g.pT!==null){_ct(g.pT);g.pT=null;}};
 const clrPend=()=>{g.cg+=1;rstP();g.sc=g.er='';g.eh=null;g.depErr=null;g.zp=false;};
 const onSlotOrContextChange=()=>{stopPoll();clrPend();weP()?.disposeActive?.();};
-const disposeActive=(r)=>{rstPl();weP()?.disposeActive?.();if(r!=='rerender'){stopPoll();clrPend();g.h=null;g.fBar=null;}};
+const disposeActive=(r)=>{rstPl();weP()?.disposeActive?.();if(r!=='rerender'){stopPoll();if(!g.in)clrPend();g.h=null;g.fBar=null;}};
 const isDlcInstalled=()=>!!g.b?.state?.dlcOk;
 const alive=()=>!!(g.h&&g.c?.state?.open!==false&&g.c?.hostEl?.getAttribute?.('data-dock-open')!=='0'&&!(Fn(g.h.closest)&&g.h.closest('.prism-dock.is-closed')));
 const cSl=(c=g.c,br=g.b)=>(Fn(br?.resolveSlotKey)?br.resolveSlotKey(c):'dark');
@@ -52,6 +52,7 @@ function sDlc(redraw=true){
   const c=g.c,ui=g.b.state,ep=Number(c?.state?.dlcEpoch||0);if(ui.ep!==ep){ui.ep=ep;ui.dlcChk=false;}
   if(!Fn(c?.callDock))return Promise.resolve(ui.dlcOk);
   return Promise.resolve(c.callDock('dlc-state',{})).then((r)=>{
+    if(!r||r.ok===false)return ui.dlcOk;
     const pk=(A(r?.packs)&&r.packs.find((p)=>p?.id===DLC_ID))||(A(r?.installed)&&r.installed.find((p)=>p?.id===DLC_ID))||null;
     ui.dlcPackMeta=pk;
     const rawInst=!!(r&&((pk&&pk.installed!==false)||(A(r.installed)&&r.installed.some((p)=>p?.id===DLC_ID))));
@@ -99,17 +100,23 @@ async function apSc(it,eff){
   }else{g.sc=ui.activeSceneId='';if(r)c.showHumanError?.(r);}
   return r;
 }
+function startWpPoll(){
+  stopPoll();const c=g.c;if(!g.in||!Fn(c?.callDock))return;
+  const tk=++g.pK;
+  const pl=async()=>{
+    if(!g.in||g.pK!==tk)return;
+    try{const st=await c.callDock('dlc-install-status',{id:DLC_ID,packId:DLC_ID});if(g.in&&g.pK===tk&&st&&st.ok!==false&&st.phase&&st.phase!=='idle'){g.pg={phase:st.phase,receivedBytes:+st.receivedBytes||0,totalBytes:+st.totalBytes||0,percent:+st.percent||0};const lbl=pLbl(g.pg),pb=q(g.h,'dlc-progress'),f=pb?.querySelector?.('.we-prog-fill'),t=q(g.h,'dlc-progress-text'),ib=q(g.h,'scene-dlc-install')||q(g.h,'dlc-repair');pb?.setAttribute?.('data-phase',g.pg.phase);if(f?.style)f.style.width=pPct(g.pg)+'%';if(t)t.textContent=lbl;if(ib&&g.in)ib.textContent=lbl;}}catch{}
+    if(g.in&&g.pK===tk)g.pT=_st(pl,POLL_MS);
+  };
+  g.pT=_st(pl,POLL_MS);
+}
 async function rIns(mode,zipArg){
   const c=g.c,ui=g.b.state;
   if(mode==='zip'){const z=S(zipArg||'').trim();if(!z)return void c.toast?.(tx('dock.sys.dlcZipEmpty'),'warn');zipArg=z;}
   if(g.in||!Fn(c?.callDock))return;
   const sn={id:g.pi,title:g.pt,slot:g.ps||cSl(),gen:g.cg};
   g.in=true;g.er='';g.eh=null;g.pg={phase:mode==='zip'?'extracting':'connecting',receivedBytes:0,totalBytes:0,percent:0};uSt();
-  if(mode!=='zip'){
-    const tk=++g.pK;
-    const pl=async()=>{if(!g.in||g.pK!==tk)return;try{const st=await c.callDock('dlc-install-status',{id:DLC_ID});if(g.in&&g.pK===tk&&st&&st.ok!==false&&st.phase&&st.phase!=='idle'){g.pg={phase:st.phase,receivedBytes:+st.receivedBytes||0,totalBytes:+st.totalBytes||0,percent:+st.percent||0};const pb=q(g.h,'dlc-progress'),f=pb?.querySelector?.('.we-prog-fill'),t=q(g.h,'dlc-progress-text');pb?.setAttribute?.('data-phase',g.pg.phase);if(f?.style)f.style.width=pPct(g.pg)+'%';if(t)t.textContent=pLbl(g.pg);}}catch{}if(g.in&&g.pK===tk)g.pT=_st(pl,POLL_MS);};
-    g.pT=_st(pl,POLL_MS);
-  }
+  if(mode!=='zip')startWpPoll();
   const lc=!!(ui.dlcPackMeta&&!ui.dlcPackMeta.url&&ui.dlcPackMeta.localBridgeSupported),rep=mode==='repair';let r=null;
   try{r=mode==='zip'?await c.callDock('dlc-import-zip',{zipPath:zipArg}):await c.callDock('dlc-install',lc?{packId:DLC_ID,localBridge:true,...(rep?{repair:true,forceLocalReceipt:true}:null)}:{packId:DLC_ID,...(rep?{repair:true,forceRemote:true}:null)});}
   catch(e){r={ok:false,error:S(e?.message||(mode==='zip'?'zip_error':'network_error'))};}finally{stopPoll();g.in=false;}
@@ -118,7 +125,7 @@ async function rIns(mode,zipArg){
     const ok=!!(sn.id&&g.cg===sn.gen&&g.pi===sn.id&&alive()&&cSl()===sn.slot);rstP();
     if(ok){uSt();const ar=await apSc({id:sn.id,title:sn.title,type:'scene'},sn.slot);if(ar&&ar.ok!==false&&!ar.requiresSceneDlc&&alive())c.toast?.(fmt(lt(c,'dlcAutoApplied'),{title:sn.title||sn.id}),'ok');}
     else if(alive()){uSt();if(!sn.id)c.toast?.(tx('dock.sys.dlcInstalledToast'),'ok');}
-  }else{g.eh=O(r?.humanError)&&(r.humanError.what||r.humanError.why||r.humanError.action)?r.humanError:null;g.er=g.eh?S(g.eh.what||''):mErr(r?.error||r?.code||(mode==='zip'?'invalid_zip':''));if(alive())uSt();}
+  }else{g.eh=O(r?.humanError)&&(r.humanError.what||r.humanError.why||r.humanError.action)?r.humanError:null;g.er=g.eh?S(g.eh.what||''):mErr(r?.error||r?.code||(mode==='zip'?'invalid_zip':''));if(alive())uSt();else if(Fn(c?.showHumanError))c.showHumanError(r||{code:'dlc_download_failed'});else c?.toast?.(g.er,'err');}
 }
 const mkEN=(he,fb)=>{const fm=getF();return fm?.makeHumanErrNodes?fm.makeHumanErrNodes(g.c,g.b,he,fb):(O(he)&&(he.what||he.why||he.action)?[['err-what',he.what],['err-why',he.why],['err-action',he.action]].filter((x)=>x[1]).map(([cl,v])=>mk('div',{class:cl,text:S(v)})):[pD(fb)]);};
 const badgeMeta=(c,ui)=>ui.dlcOk?['micro-badge is-ok',lt(c,'engReady')]:ui.dlcStatus==='corrupted'?['micro-badge is-warn',tx('dlcStateCorrupted',lt(c,'engNeed'))]:ui.dlcStatus==='disabled'?['micro-badge is-muted',tx('dlcStateInactive',lt(c,'engNeed'))]:['micro-badge is-warn',lt(c,'engNeed')];
@@ -126,7 +133,7 @@ function rUsl(host){
   const c=g.c,ui=g.b.state,wOk=isWin(c),crp=ui.dlcStatus==='corrupted',gd=!!(g.pi||g.in||g.er||g.eh||g.zp||crp),dis=g.in?{disabled:true}:null;
   const{cfg}=g.b.getWp(c),showDlc=getF()?.isShowDlc?getF().isShowDlc(c,cfg):(cfg?.showDownloadableContent!==false&&c?.state?.config?.showDownloadableContent!==false);
   if(!gd&&!showDlc)return;
-  const mkI=()=>bt(g.in?'btn-primary is-loading':'p',crp?tx('dlcBtnRepair',lt(c,'dlcDownloadBtn')):(g.pt?fmt(lt(c,'dlcDownloadFor'),{title:g.pt}):lt(c,'dlcDownloadBtn')),()=>void rIns(crp?'repair':'dlc'),{...dis,...td(crp?'dlc-repair':'scene-dlc-install')});
+  const mkI=()=>bt(g.in?'btn-primary is-loading':'p',g.in?pLbl(g.pg):(crp?tx('dlcBtnRepair',lt(c,'dlcDownloadBtn')):(g.pt?fmt(lt(c,'dlcDownloadFor'),{title:g.pt}):lt(c,'dlcDownloadBtn'))),()=>void rIns(crp?'repair':'dlc'),{...dis,...td(crp?'dlc-repair':'scene-dlc-install')});
   const mkZ=()=>bt('s',tx('sysDlcImportZip'),()=>{g.zp=!g.zp;uSt();},{...dis,...td('dlc-import-toggle')});
   const mkF=()=>bt('btn-danger-quiet',tx('dlcBtnForceUninst',lt(c,'dlcUninstConfirm')),()=>openDlcUninstallModal(c,g.b),{...dis,...td('dlc-force-uninstall')});
   const desc=wOk?(showDlc?lt(c,'dlcStripDesc'):tx('wpSceneDlcHiddenHint',lt(c,'dlcStripDesc'))):tx('wpSceneDlcWinOnly');
@@ -243,7 +250,7 @@ function renderGallery(ct,c,br){
     dv('wp-zone-head',[dv('wp-zone-title-wrap',[mk('h3',{class:'wp-zone-title',text:lt(c,'z2Title')}),mk('p',{class:'wp-zone-sub',text:lt(c,'z2Sub')})]),sp(bCl,bTx,'engine-status-badge')]),
     fm?.buildSteamDirFold?fm.buildSteamDirFold(c,br,ctxObj):null,
   ]);
-  ct.appendChild(z1);ct.appendChild(z2);uSt();aSc();
+  ct.appendChild(z1);ct.appendChild(z2);uSt();if(g.in)startWpPoll();aSc();
 }
 const openDisableModal=(c,br)=>{const fn=c?.disableModuleWithUndo||c?.bridges?.disableModuleWithUndo||gw('__agPrismDockBridges')?.disableModuleWithUndo;return Fn(fn)?fn({ctx:c,moduleId:'wallpaper',moduleLabel:br?.tx?br.tx(c,'tabWallpaper','Wallpaper'):'Wallpaper',fallbackTab:'appearance'}):null;};
 function syncFooter(c,br){

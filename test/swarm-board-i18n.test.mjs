@@ -312,19 +312,41 @@ test('swarm-board-i18n 1: strict URL boundary, zero token leak across url/title/
   // URL + title token redaction in both cdp.redactSensitiveUrl and daemon sanitizeSecretText
   const leaked =
     'plugin://swarm--swarm_board-4808/?token=PLAIN_SECRET_TOKEN_XYZ&auth=AUTH123&signature=SIG456&key=K789&secret=S000&conversationId=conv-42';
-  const redactedCdp = cdp.redactSensitiveUrl(leaked);
-  const redactedDaemon = sanitizeSecretText(leaked);
+  const leakedV242 =
+    `${leaked}&csrf=CSRF999&_workstationAccessToken=WAT888&_cloudshellAccessToken=CAT777&tab=file.md#view=chat&t=BOOT_FRAG_SECRET`;
+  const redactedCdp = cdp.redactSensitiveUrl(leakedV242);
+  const redactedDaemon = sanitizeSecretText(leakedV242);
   for (const out of [redactedCdp, redactedDaemon]) {
     assert.equal(out.includes('PLAIN_SECRET_TOKEN_XYZ'), false);
     assert.equal(out.includes('AUTH123'), false);
     assert.equal(out.includes('SIG456'), false);
     assert.equal(out.includes('K789'), false);
     assert.equal(out.includes('S000'), false);
+    assert.equal(out.includes('CSRF999'), false);
+    assert.equal(out.includes('WAT888'), false);
+    assert.equal(out.includes('CAT777'), false);
+    assert.equal(out.includes('BOOT_FRAG_SECRET'), false);
     assert.ok(out.includes('token=<REDACTED>'));
     assert.ok(out.includes('auth=<REDACTED>'));
     assert.ok(out.includes('signature=<REDACTED>'));
+    assert.ok(out.includes('csrf=<REDACTED>'));
+    assert.ok(out.includes('_workstationAccessToken=<REDACTED>'));
+    assert.ok(out.includes('_cloudshellAccessToken=<REDACTED>'));
+    assert.ok(out.includes('#view=chat&t=<REDACTED>'));
     assert.ok(out.includes('conversationId=conv-42'));
+    assert.ok(out.includes('tab=file.md'));
   }
+  const plainQueryT = 'http://127.0.0.1:41234/?tab=file.md&t=123';
+  assert.equal(cdp.redactSensitiveUrl(plainQueryT), plainQueryT, 'Non-fragment query param t= must stay untouched');
+  assert.equal(sanitizeSecretText(plainQueryT), plainQueryT, 'Non-fragment query param t= must stay untouched');
+  assert.equal(
+    cdp.redactSensitiveUrl('http://127.0.0.1:41234/#t=ONLY_BOOT_SECRET'),
+    'http://127.0.0.1:41234/#t=<REDACTED>'
+  );
+  assert.equal(
+    sanitizeSecretText('http://127.0.0.1:41234/#t=ONLY_BOOT_SECRET'),
+    'http://127.0.0.1:41234/#t=<REDACTED>'
+  );
 
   // listSwarmTargets filters only valid Swarm targets and redacts both url and title
   const rawTargets = [
@@ -383,10 +405,10 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
     'RUNTIME_PARTS must not contain swarm-i18n files'
   );
 
-  // Layer A zh-CN.json (exact=4902, patterns=472)
+  // Layer A zh-CN.json (exact=4911, patterns=474)
   const hostDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'zh-CN.json'), 'utf8'));
-  assert.equal(Object.keys(hostDict.exact).length, 4902);
-  assert.equal(hostDict.patterns.length, 472);
+  assert.equal(Object.keys(hostDict.exact).length, 4911);
+  assert.equal(hostDict.patterns.length, 474);
 
   // UTF-8 no BOM, pure LF, no new Map() in swarm-i18n-runtime.js
   for (const rel of ['vendor/host-i18n/swarm-zh-CN.json', 'vendor/host-i18n/swarm-i18n-runtime.js']) {
@@ -467,10 +489,14 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
   assert.ok(progCs.includes('swarmI18nRemoveExpression'));
   assert.ok(progCs.includes('ListSwarmTargetsAsync'));
   assert.ok(progCs.includes('RedactSensitiveUrl'));
+  assert.ok(progCs.includes('_workstationAccessToken'));
+  assert.ok(progCs.includes('BootstrapFragmentParamRegex'));
   const macSwift = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Setup', 'main.swift'), 'utf8');
   assert.ok(macSwift.includes('swarmI18nRemoveExpression'));
   assert.ok(macSwift.includes('listSwarmTargets'));
   assert.ok(macSwift.includes('redactSensitiveUrl'));
+  assert.ok(macSwift.includes('_workstationAccessToken'));
+  assert.ok(macSwift.includes('fragRe'));
 });
 
 test('swarm-board-i18n 3: sandbox DOM translation, exemptions, <option>.value safety, viewCopy/ASAR yield, Map hijack defense, lossless destroy()', () => {

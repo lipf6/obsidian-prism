@@ -5,6 +5,8 @@ import {opendir,lstat} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import fsSafe from '../../../../src/utils/fs-safe.cjs';
+const {resolveTrustedWindowsGeminiRootJunction} = fsSafe;
 export const conversationId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const DISCOVERY_LSTAT_CONCURRENCY = 24;
@@ -31,12 +33,13 @@ async function stamp(file, directory = false) {
 }
 export async function discoverLocalConversations({host,home=homedir(),limit=20000}={}){
  if(!['app','ide'].includes(host))throw Error('Explicit conversation host is required');
- const base=join(home,'.gemini',host==='ide'?'antigravity-ide':'antigravity');
+ const rawBase=join(home,'.gemini',host==='ide'?'antigravity-ide':'antigravity');
+ const base=resolveTrustedWindowsGeminiRootJunction(rawBase,{homeDir:home})||rawBase;
  const files=new Map();let errors=0,visited=0;
  for(const [name,directory] of [['conversations',false],['brain',true]]){
   const root=join(base,name);
   try{
-   // Do not follow a redirected host root into another installation.
+   // Resolve only trusted Windows ~/.gemini/antigravity junctions; refuse any other redirected host root.
    if(!await stamp(base,true)||!await stamp(root,true))continue;
    const dir=await opendir(root);
    for await(const entry of dir){

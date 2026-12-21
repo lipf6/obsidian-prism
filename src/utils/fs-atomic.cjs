@@ -213,10 +213,13 @@ function assertSafeHelperPath(p, label) {
   return s;
 }
 
-function assertNotSymlinkSync(targetPath, label = 'path') {
+function assertNotSymlinkSync(targetPath, label = 'path', { allowTrustedGeminiJunction = false } = {}) {
   try {
     const st = fs.lstatSync(targetPath);
     if (st.isSymbolicLink()) {
+      if (allowTrustedGeminiJunction && fsSafe.isTrustedWindowsGeminiRootJunction(targetPath)) {
+        return fs.statSync(targetPath);
+      }
       throw new Error(`Refusing symbolic link ${label}: ${targetPath}`);
     }
     return st;
@@ -230,10 +233,13 @@ function writeFileAtomicSync(targetPath, content, { mode = 0o600 } = {}) {
   return fsSafe.writeFileAtomicNoSymlinkSync(targetPath, content, { mode, checkExistingRegular: false });
 }
 
-async function assertNotSymlinkAsync(targetPath, label = 'path') {
+async function assertNotSymlinkAsync(targetPath, label = 'path', { allowTrustedGeminiJunction = false } = {}) {
   try {
     const st = await fs.promises.lstat(targetPath);
     if (st.isSymbolicLink()) {
+      if (allowTrustedGeminiJunction && fsSafe.isTrustedWindowsGeminiRootJunction(targetPath)) {
+        return await fs.promises.stat(targetPath);
+      }
       throw new Error(`Refusing symbolic link ${label}: ${targetPath}`);
     }
     return st;
@@ -248,7 +254,7 @@ async function writeFileAtomicAsync(targetPath, content, { mode = 0o600, shouldA
   if (aborted()) return false;
   const resolvedTarget = path.resolve(targetPath);
   const dir = path.dirname(resolvedTarget);
-  const dirStat = await assertNotSymlinkAsync(dir, 'target directory');
+  const dirStat = await assertNotSymlinkAsync(dir, 'target directory', { allowTrustedGeminiJunction: true });
   if (dirStat && !dirStat.isDirectory()) {
     throw new Error(`Target parent is not a directory: ${dir}`);
   }
@@ -287,7 +293,7 @@ async function writeFileAtomicAsync(targetPath, content, { mode = 0o600, shouldA
   }
 
   try {
-    await assertNotSymlinkAsync(dir, 'target directory');
+    await assertNotSymlinkAsync(dir, 'target directory', { allowTrustedGeminiJunction: true });
     await assertNotSymlinkAsync(resolvedTarget, 'target file');
     if (aborted()) {
       try { await fs.promises.unlink(tmpPath); } catch {}

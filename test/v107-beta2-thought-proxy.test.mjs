@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -677,12 +679,46 @@ test('1) cdp.js: merges PR #20 nav-outline-trigger cleanup, excludes thought fro
   assert.ok(p1 && p2 && p3 && p4);
 });
 
+function createSelfSignedTlsPair(dnsName) {
+  const derLen = (len) => {
+    if (len < 0x80) return Buffer.from([len]);
+    const bytes = [];
+    for (let n = len; n > 0; n >>= 8) bytes.unshift(n & 0xff);
+    return Buffer.from([0x80 | bytes.length, ...bytes]);
+  };
+  const derTag = (tag, content) => {
+    const body = Buffer.isBuffer(content) ? content : Buffer.concat(content);
+    return Buffer.concat([Buffer.from([tag]), derLen(body.length), body]);
+  };
+  const derSeq = (...items) => derTag(0x30, items);
+  const derSet = (...items) => derTag(0x31, items);
+  const derInt = (val) => {
+    const b = Buffer.isBuffer(val) ? val : Buffer.from([val]);
+    return derTag(0x02, b[0] & 0x80 ? Buffer.concat([Buffer.from([0]), b]) : b);
+  };
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const spki = publicKey.export({ type: 'spki', format: 'der' });
+  const algId = derSeq(derTag(0x06, Buffer.from([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b])), Buffer.from([0x05, 0x00]));
+  const name = derSeq(derSet(derSeq(derTag(0x06, Buffer.from([0x55, 0x04, 0x03])), derTag(0x0c, Buffer.from('PrismSocks5TestCA', 'utf8')))));
+  const validity = derSeq(derTag(0x17, Buffer.from('240101000000Z', 'ascii')), derTag(0x17, Buffer.from('350101000000Z', 'ascii')));
+  const exts = derTag(0xa3, derSeq(
+    derSeq(derTag(0x06, Buffer.from([0x55, 0x1d, 0x11])), derTag(0x04, derSeq(derTag(0x82, Buffer.from(dnsName, 'ascii')))))
+  ));
+  let serialBytes = crypto.randomBytes(8);
+  serialBytes[0] &= 0x7f;
+  while (serialBytes.length > 1 && serialBytes[0] === 0) serialBytes = serialBytes.subarray(1);
+  const tbs = derSeq(derTag(0xa0, derInt(2)), derInt(serialBytes), algId, name, validity, name, spki, exts);
+  const derCert = derSeq(tbs, algId, derTag(0x03, Buffer.concat([Buffer.from([0]), crypto.sign('sha256', tbs, privateKey)])));
+  const b64 = derCert.toString('base64').match(/.{1,64}/g).join('\n');
+  return { cert: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`, key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+}
+
 test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + remote DNS, TLS-over-SOCKS5, credential redaction & zero socket leaks', async () => {
   const tmpDir = mkRealTempDir('prism-socks5-e2e-');
   const targetSockets = new Set();
   const seenTargetHeaders = [];
 
-  const targetServer = http.createServer((req, res) => {
+  const handleTargetReq = (req, res) => {
     seenTargetHeaders.push({ url: req.url, headers: { ...req.headers } });
     if (req.url === '/v1/models') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -708,13 +744,23 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
     }
     res.writeHead(404);
     res.end('not found');
-  });
-  targetServer.on('connection', (s) => {
+  };
+
+  const trackTargetSocket = (s) => {
     targetSockets.add(s);
     s.once('close', () => targetSockets.delete(s));
-  });
+  };
+  const targetServer = http.createServer(handleTargetReq);
+  targetServer.on('connection', trackTargetSocket);
   await new Promise((r) => targetServer.listen(0, '127.0.0.1', r));
   const targetPort = targetServer.address().port;
+
+  const tlsPair = createSelfSignedTlsPair('external.socks5-auth.test');
+  const targetTlsServer = https.createServer({ key: tlsPair.key, cert: tlsPair.cert }, handleTargetReq);
+  targetTlsServer.on('connection', trackTargetSocket);
+  targetTlsServer.on('secureConnection', trackTargetSocket);
+  await new Promise((r) => targetTlsServer.listen(0, '127.0.0.1', r));
+  const targetTlsPort = targetTlsServer.address().port;
 
   const noAuthConnects = [];
   const noAuthSocks = createMockSocks5Server({
@@ -732,7 +778,8 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
   const tlsHellos = [];
   const authSocks = createMockSocks5Server({
     requireAuth: { username: secretUser, password: secretPass },
-    routeMap: (host) => {
+    routeMap: (host, port) => {
+      if (host === 'external.socks5-auth.test' && port === 443) return { host: '127.0.0.1', port: targetTlsPort };
       if (host === 'external.socks5-auth.test') return { host: '127.0.0.1', port: targetPort };
       if (host === 'external.socks5-tls.test') return { mode: 'tls-peek' };
       return null;
@@ -748,7 +795,7 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
     const svcNoAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {}, allowInsecureHttp: true });
     const saveNoAuth = svcNoAuth.saveConfig({
       customProxyUrl: `socks5://127.0.0.1:${noAuthPort}`,
-      profiles: [{ id: 'default', name: 'S5', baseUrl: 'http://external.socks5-noauth.test/v1', apiKey: 'sk-s5-1', model: 'm1' }],
+      profiles: [{ id: 'default', name: 'S5', baseUrl: 'http://external.socks5-noauth.test/v1', apiKey: '', model: 'm1' }],
     });
     assert.equal(saveNoAuth.ok, true);
     const modelsRes = await svcNoAuth.fetchModels({});
@@ -757,15 +804,35 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
     assert.equal(noAuthConnects[0].atyp, 0x03, 'Hostname must use ATYP=0x03 remote domain resolution');
     assert.equal(noAuthConnects[0].host, 'external.socks5-noauth.test');
     assert.equal(seenTargetHeaders[0].headers['proxy-authorization'], undefined, 'Must never leak Proxy-Authorization over SOCKS5');
+    const allowedKeyedRes = await svcNoAuth.fetchModels({
+      baseUrl: 'http://external.socks5-noauth.test/v1',
+      apiKey: 'sk-s5-1',
+      model: 'm1',
+      allowInsecureHttp: true,
+    });
+    assert.equal(allowedKeyedRes.ok, true, `Explicit allowInsecureHttp: true must allow keyed plain HTTP, got ${allowedKeyedRes.error}`);
+    const blockedKeyedRes = await svcNoAuth.fetchModels({
+      baseUrl: 'http://external.socks5-noauth.test/v1',
+      apiKey: 'sk-s5-1',
+      model: 'm1',
+      allowInsecureHttp: false,
+    });
+    assert.equal(blockedKeyedRes.ok, false, 'Non-loopback plain HTTP with non-empty apiKey must be refused when allowInsecureHttp is false');
+    assert.match(blockedKeyedRes.error, /Plaintext http:\/\/ is blocked|API credentials require HTTPS/i);
     svcNoAuth.dispose();
 
     // B) RFC 1929 username/password auth SOCKS5H + SSE streaming + masked config round-trip
     const encodedPass = encodeURIComponent(secretPass);
     const rawAuthProxy = `socks5h://${secretUser}:${encodedPass}@127.0.0.1:${authPort}`;
-    const svcAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {}, allowInsecureHttp: true });
+    const svcAuth = new ThoughtTranslatorService({
+      configDir: tmpDir,
+      proxyEnv: {},
+      allowInsecureHttp: true,
+      proxyTlsOptions: { ca: tlsPair.cert, rejectUnauthorized: true },
+    });
     const saveAuth = svcAuth.saveConfig({
       customProxyUrl: rawAuthProxy,
-      profiles: [{ id: 'default', name: 'S5H', baseUrl: 'http://external.socks5-auth.test/v1', apiKey: 'sk-s5-2', model: 'm2' }],
+      profiles: [{ id: 'default', name: 'S5H', baseUrl: 'https://external.socks5-auth.test/v1', apiKey: 'sk-s5-2', model: 'm2' }],
     });
     assert.equal(saveAuth.ok, true);
     assert.equal(saveAuth.hasProxyCredentials, true);
@@ -816,10 +883,11 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
     // E) Wrong SOCKS5 credentials fail cleanly AND redact username/password from all error text
     const badPass = 'WrongTopSecret777';
     const svcBadAuth = new ThoughtTranslatorService({ configDir: tmpDir, proxyEnv: {}, allowInsecureHttp: true });
-    svcBadAuth.saveConfig({
+    const saveBad = svcBadAuth.saveConfig({
       customProxyUrl: `socks5h://${secretUser}:${badPass}@127.0.0.1:${authPort}`,
-      profiles: [{ id: 'default', name: 'Bad', baseUrl: 'http://external.socks5-auth.test/v1', apiKey: 'sk-s5-3', model: 'm3' }],
+      profiles: [{ id: 'default', name: 'Bad', baseUrl: 'http://external.socks5-auth.test/v1', apiKey: '', clearApiKey: true, model: 'm3' }],
     });
+    assert.equal(saveBad.ok, true);
     const badRes = await svcBadAuth.fetchModels({});
     assert.equal(badRes.ok, false);
     assert.match(badRes.error, /SOCKS5 authentication failed/i);
@@ -859,6 +927,7 @@ test('2) Native Node SOCKS5/SOCKS5H tunnel: RFC 1928 no-auth, RFC 1929 auth + re
     }
     await Promise.all([
       new Promise((r) => targetServer.close(r)),
+      new Promise((r) => targetTlsServer.close(r)),
       new Promise((r) => noAuthSocks.server.close(r)),
       new Promise((r) => authSocks.server.close(r)),
     ]);
@@ -2039,7 +2108,7 @@ test('11) Red-team #192 [P2-1 & P2-2]: CONNECT 15s timeout, handover RST crash g
     svcSocksV4.saveConfig({
       proxyMode: 'custom',
       customProxyUrl: `socks5://127.0.0.1:${socksPort}`,
-      profiles: [{ id: 'default', name: 'S5', baseUrl: 'http://pub-v4.example.test/v1', apiKey: 'sk-1', model: 'm1' }],
+      profiles: [{ id: 'default', name: 'S5', baseUrl: 'http://pub-v4.example.test/v1', model: 'm1' }],
     });
 
     // IPv4 resolved locally -> ATYP=0x01

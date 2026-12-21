@@ -139,8 +139,19 @@ export function buildSidebarCleanupExpression(force = false) {
     })()`;
 }
 
+export const EXTERNAL_THEME_DISABLED_CHANNELS = new Set([
+  'periodicPicker',
+  'mascot',
+  'mascotBond',
+  'homeStudio',
+  'effortSlider',
+  'nativeSkin',
+]);
+
 export function isSpecEnabledForConfig(cdpMod, spec, cfg) {
   if (!spec) return false;
+  if ((spec.id === 'wallpaper' || spec.id === 'visualAccents') && cfg?.themeId === 'borealis') return false;
+  if (cfg?.themeId && cfg.themeId !== 'classic' && EXTERNAL_THEME_DISABLED_CHANNELS.has(spec.id)) return false;
   try {
     const cdpShouldName = spec.fields?.cdpShouldFn;
     if (cdpShouldName && typeof cdpMod?.[cdpShouldName] === 'function') {
@@ -172,7 +183,7 @@ export function computeSpecCfgSig(spec, cfg, exprHash = '') {
     if (spec.id === 'contextGuard') {
       return `${exprHash}:${cfg?.compactThreshold || '80'}`;
     }
-    if (spec.id === 'hostPerf') {
+    if (spec.id === 'hostPerf' || spec.id === 'themePack') {
       const base = typeof spec.cfgSig === 'function' ? spec.cfgSig(cfg) : 'on';
       return exprHash ? `${base}:${exprHash}` : base;
     }

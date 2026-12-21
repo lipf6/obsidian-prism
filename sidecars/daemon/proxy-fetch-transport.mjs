@@ -11,6 +11,7 @@ import zlib from 'node:zlib';
 import {
   BLOCKED_AI_PORTS, parseIpv4Octets, parseIpv6Hextets,
   isExplicitLoopbackHost, isBlockedSsrfHost, isClashFakeIp, isPrivateOrReservedIp,
+  normalizePinnedAddresses, createPinnedLookup,
 } from '../../src/security/net-guard.mjs';
 
 export const DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
@@ -601,12 +602,18 @@ export async function fetchPinnedDirect(targetUrl, init = {}, pinnedIp, opts = {
   }
   const cleanIp = String(pinnedIp || '').replace(/^\[|\]$/g, '').trim();
   if (!cleanIp || net.isIP(cleanIp) === 0) throw new Error('Invalid pinned IP address');
-  if (isBlockedSsrfHost(cleanIp) || (net.isIP(targetHost) !== 0 && isClashFakeIp(targetHost))) {
+  if (net.isIP(targetHost) !== 0 && isClashFakeIp(targetHost)) {
     throw new Error('Blocked target host (SSRF)');
   }
-  const tunFakeIpOk = opts.allowTunFakeIp === true && net.isIP(targetHost) === 0 && isClashFakeIp(cleanIp);
-  if (opts.allowPrivateIp === false && !isExplicitLoopbackHost(targetHost) && isPrivateOrReservedIp(cleanIp) && !tunFakeIpOk) {
-    throw new Error('Blocked target host (SSRF)');
+  const pinnedList = normalizePinnedAddresses(
+    Array.isArray(opts.pinnedAddresses) && opts.pinnedAddresses.length > 0 ? [cleanIp, ...opts.pinnedAddresses] : [cleanIp]
+  );
+  for (const { address } of pinnedList) {
+    if (isBlockedSsrfHost(address)) throw new Error('Blocked target host (SSRF)');
+    const tunFakeIpOk = opts.allowTunFakeIp === true && net.isIP(targetHost) === 0 && isClashFakeIp(address);
+    if (opts.allowPrivateIp === false && !isExplicitLoopbackHost(targetHost) && isPrivateOrReservedIp(address) && !tunFakeIpOk) {
+      throw new Error('Blocked target host (SSRF)');
+    }
   }
 
   const method = String(init?.method || 'GET').toUpperCase(), isHttps = target.protocol === 'https:';
@@ -614,11 +621,15 @@ export async function fetchPinnedDirect(targetUrl, init = {}, pinnedIp, opts = {
   const servername = net.isIP(targetHost) ? '' : targetHost;
   const maxBytes = Math.max(1024, Number(opts.maxResponseBytes) || DEFAULT_MAX_RESPONSE_BYTES);
   const tlsOptions = opts.tlsOptions || null;
+  const multi = pinnedList.length > 1 && net.isIP(targetHost) === 0;
 
   return await dispatchNodeHttpRequest({
     init, bodyBuf, maxBytes,
     createRequest: (onResponse) => reqFn({
-      host: cleanIp, port: targetPort, method, path: `${target.pathname || '/'}${target.search || ''}`, headers: reqHeaders, agent: false,
+      ...(multi
+        ? { hostname: targetHost, lookup: createPinnedLookup(pinnedList), autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 250 }
+        : { host: cleanIp }),
+      port: targetPort, method, path: `${target.pathname || '/'}${target.search || ''}`, headers: reqHeaders, agent: false,
       ...(isHttps ? { servername, ...(tlsOptions || {}), rejectUnauthorized: true } : {}),
     }, onResponse),
   });

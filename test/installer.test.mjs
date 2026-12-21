@@ -3299,11 +3299,10 @@ test(
     assert.equal(setupCs.includes('--watch --dir '), false, 'setup must NOT launch resident --watch on install');
     assert.ok(setupCs.includes('st["watcherResident"]'), 'setup --status must report watcherResident');
     assert.ok(setupCs.includes('st["watcherMode"] = "on-demand"'), 'setup --status must report on-demand mode');
-    assert.ok(watcherCs.includes('9BA05972-F6A8-11CF-A442-00A0C90A8F39') && watcherCs.includes('TryRelaunchViaExplorerDesktopShell'), 'watcher must keep Level 2 Explorer IShellWindows COM fallback');
+    assert.doesNotMatch(watcherCs, /TryRelaunchViaExplorerDesktopShell|ShellWindowsClsid/);
     assert.ok(watcherCs.includes('--once-archive') && watcherCs.includes('--once-relaunch') && watcherCs.includes('--once-relaunch-prompt'), 'watcher must implement all one-shot modes');
     assert.ok(watcherCs.includes('CreateProcessW(') && watcherCs.includes('CreateBreakawayFromJob') && watcherCs.includes('CreateSuspended'), 'watcher must use Level 1 CreateProcessW with suspended job inspection');
     assert.match(watcherCs, /return !IsProcessInJob\(GetCurrentProcess\(\), IntPtr.Zero, out inJob\) \|\| inJob;/);
-    assert.ok(watcherCs.includes('IsImmediateJobFreeOfKillOnClose()') && watcherCs.includes('IsParentTrustedWindowsExplorer()'), 'watcher must validate Level 2 Explorer shell children without NODE_TEST_CONTEXT bypass');
     const guardMatch = watcherCs.match(/private\s+static\s+bool\s+EnforceChildEscapedJobGuard\s*\([^)]*\)[\s\S]*?\n\s{8}\}/);
     assert.ok(guardMatch && !guardMatch[0].includes('NODE_TEST_CONTEXT'), 'EnforceChildEscapedJobGuard must never bypass job guard via NODE_TEST_CONTEXT');
     assert.equal(oneShotCs.match(/EnforceChildEscapedJobGuard\(/g)?.length, 2);
@@ -3335,7 +3334,7 @@ test(
       }
       assert.ok(fs.existsSync(directBlockTask));
 
-      // 1) --once-archive claims pending task, runs script (via Level 1 or Level 2 Explorer fallback), exits 0, leaves zero .watch.pid
+      // 1) --once-archive claims pending task, runs script, exits 0, leaves zero .watch.pid
       const archMarker = path.join(workDir, 'arch-marker.txt');
       fs.writeFileSync(
         path.join(scDir, 'conversation-archive.mjs'),
@@ -3354,14 +3353,14 @@ test(
       } catch (err) {
         const log = fs.readFileSync(path.join(workDir, 'watch.log'), 'utf8');
         if (!/exited with code 2$/.test(err.message) || !/(CreateProcessW err=5,|childStillInJob=True)/.test(log)) throw err;
-        await t.test('Headless/sandbox OS denial leaves pending archive intact when both Level 1 and Level 2 fail', async () => {
+        await t.test('Headless/sandbox OS denial leaves pending archive intact when independent launch is denied', async () => {
           assert.equal(JSON.parse(fs.readFileSync(archOut, 'utf8')).ok, false);
           assert.ok(fs.existsSync(path.join(archDir, '.archive-task-pending.json')));
           assert.equal(fs.existsSync(archMarker), false);
         });
-        restricted = log.includes('childStillInJob=True') ? 'Windows retained an enclosing job without Explorer desktop' : 'Windows denied independent process creation (5) without Explorer desktop';
+        restricted = log.includes('childStillInJob=True') ? 'Windows retained an enclosing job' : 'Windows denied independent process creation (5)';
       }
-      await t.test('Unconfined / Explorer-delegated archive and relaunch lifecycle', { skip: restricted }, async () => {
+      await t.test('OS-permitted archive and relaunch lifecycle', { skip: restricted }, async () => {
         await waitFor(() => (fs.existsSync(archMarker) && fs.existsSync(archOut) ? true : null), 8000, 100);
         assert.ok(fs.readFileSync(archMarker, 'utf8').startsWith('--run-task='));
         assert.equal(JSON.parse(fs.readFileSync(archOut, 'utf8')).ok, true);

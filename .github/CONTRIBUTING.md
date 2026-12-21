@@ -1,6 +1,6 @@
 # Contributing to Obsidian Prism / 贡献指南
 
-> **Architecture Constitution / 架构宪法**: Before editing code or opening a PR, please read **[`.github/ARCHITECTURE.md`](./ARCHITECTURE.md)** (zero-dependency `L0→L4` DAG, bundle-budget ratchets, single version SSOT across all static anchors checked by `npm run version:check`, anti-AV & host-safety boundaries, 9-locale rules, and 6 suites / 28 automated fitness gates), **[AI Contribution Policy](./AI_POLICY.md)**, **[Roadmap & Channel Registry](../docs/ROADMAP.md)**, and **[`AGENTS.md`](../AGENTS.md)** (product identity card, 300Hz UX redlines & review discipline).
+> **Architecture Constitution / 架构宪法**: Before editing code or opening a PR, please read **[`.github/ARCHITECTURE.md`](./ARCHITECTURE.md)** (zero-dependency `L0→L4` DAG, bundle-budget ratchets, single version SSOT across all static anchors checked by `npm run version:check`, anti-AV & host-safety boundaries, 11-locale rules (incl. `tr`, `vi`, `pt-BR`), and 6 suites / 28 automated fitness gates), **[AI Contribution Policy](./AI_POLICY.md)**, **[Roadmap & Channel Registry](../docs/ROADMAP.md)**, and **[`AGENTS.md`](../AGENTS.md)** (product identity card, 300Hz UX redlines & review discipline).
 >
 > **中文说明**：开工修改代码或提交 PR 前，请先阅读 **[`.github/ARCHITECTURE.md`](./ARCHITECTURE.md)**、**[AI 贡献政策](./AI_POLICY.md)**、**[路线图与通道预约表](../docs/ROADMAP.md)** 与 **[`AGENTS.md`](../AGENTS.md)**。
 
@@ -15,8 +15,8 @@ Thank you for contributing code, reproducible bug reports, and improvements to *
 ## Community Intake & Collaboration Rules / 社区准入与协作规范（必读）
 
 ### 1. Issue / RFC First Before Large Feature PRs / 先开 Issue / RFC 领号，再写大功能 PR
-- **Currently in `v1.0.9` Beta Stabilization**: Focus is on bug fixes, Antigravity host compatibility adaptations, architecture slimming, and zero-degradation performance optimizations ahead of **`v1.0.9` Stable**. Major new feature proposals and new locales are queued for **`v1.1.0`** — see [`docs/ROADMAP.md`](../docs/ROADMAP.md).
-  - *当前处于 `v1.0.9` Beta 稳态收口期*：重点接收 Bug 修复、宿主兼容适配、架构瘦身与无损性能优化；大型新功能与新增语种窗口统一排入 `v1.1.0`。
+- **Currently in `v1.1.0` Beta Stabilization**: Focus is on bug fixes, Antigravity host compatibility adaptations, architecture slimming, and zero-degradation performance optimizations ahead of **`v1.1.0` Stable**. Major new feature proposals and new locales are queued for post-`v1.1.0` cycles — see [`docs/ROADMAP.md`](../docs/ROADMAP.md).
+  - *当前处于 `v1.1.0` Beta 稳态收口期*：重点接收 Bug 修复、宿主兼容适配、架构瘦身与无损性能优化；大型新功能与新增语种窗口统一排入 `v1.1.0` 之后周期。
 - **No unaligned mega-PRs or channel collisions**: Any new feature touching **> 3 files** or adding a new **`Ch18+` on-demand channel** **MUST first open an Issue / RFC** to align on scope, Non-Goals, and channel slot assignment. Unaligned large feature PRs will be paused without a merge schedule.
   - *禁止盲目写大 PR 撞号*：改动超过 3 个文件的新功能或新增 `Ch18+` 按需通道动工前**必须先开 Issue / RFC 对齐方向与领号**；未经对齐的大型功能 PR **将暂停评审且不承诺排期**。
 - **Open a fresh Issue for new bugs**: File a new [Bug Report](./ISSUE_TEMPLATE/bug_report.yml) with version, OS, and reproduction logs — do **not** append new bugs onto closed or fixed issues.
@@ -49,10 +49,10 @@ Every community Pull Request must pass two review gates:
 - **`.github/`**: GitHub workflows, Issue/Discussion/PR templates, and governance docs (`ARCHITECTURE.md`, `CONTRIBUTING.md`, `AI_POLICY.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `labeler.yml`, `release-drafter.yml`).
 - **`docs/`**: Chinese home (`docs/README.zh-CN.md`), Roadmap & Channel Registry (`docs/ROADMAP.md`), Contributors (`docs/CONTRIBUTORS.md`), Code Signing Policy (`docs/CODE_SIGNING_POLICY.md`), ADRs (`docs/adr/README.md`), and Host Compatibility Matrix (`docs/host-compat/matrix.md`).
 - **`scripts/`**: Build scripts, test runner (`scripts/run-tests.mjs`), version SSOT checker/bumper (`scripts/bump-version.mjs`), and Windows helper batch scripts (`scripts/win/*.bat`).
-- **`src/`, `sidecars/` & `vendor/`**: Layered core libraries (`.cjs` / `.mjs`), persistent background daemon, and on-demand channel modules registered in [`src/channels/registry.cjs`](../src/channels/registry.cjs) (currently **26 channels**).
+- **`src/`, `sidecars/` & `vendor/`**: Layered core libraries (`.cjs` / `.mjs`), persistent background daemon, and on-demand channel modules registered in [`src/channels/registry.cjs`](../src/channels/registry.cjs) (currently **30 on-demand channels (`Ch2`–`Ch30`)**).
 - **`test/`**:
   - `test/helpers/`: Shared test fixtures (e.g., `test/helpers/mini-dom.mjs` — reuse instead of duplicating DOM mocks).
-  - `test/gates/`: 6 suites / 28 structural, architectural, budget, security, 9-locale, and performance fitness gates (`npm run test:gates`).
+  - `test/gates/`: 6 suites / 28 structural, architectural, budget, security, 11-locale (incl. `tr`, `vi`, `pt-BR`), and performance fitness gates (`npm run test:gates`).
   - **Test naming convention**: Append regression tests to the corresponding domain test file or name new test files by module domain (e.g. `settings-panel.test.mjs`). **Never create `v10x-*` / `w*-*` / `issueXX-*` version- or issue-stamped test files** (enforced by CI gates).
 
 > **中文对照**：根目录严禁新增散落文档/脚本；新增测试优先归入对应模块域文件或按模块域命名（**严禁新增 `v10x-*` / `w*-*` / `issueXX-*` 碎片测试文件**）。
@@ -84,7 +84,7 @@ npm run install:plugin
 1. For `> 3`-file features or new on-demand channels (`Ch18+`), [`docs/ROADMAP.md`](../docs/ROADMAP.md) was reviewed and scope/slot alignment completed via Issue / RFC first. *(大功能/新通道已先阅读路线图并通过 Issue/RFC 领号对齐。)*
 2. Read [`.github/AI_POLICY.md`](./AI_POLICY.md), disclosed AI tool usage honestly in the PR description, and can independently explain every line changed. *(已如实披露 AI 工具使用情况并能独立解释全部变更。)*
 3. Maintained **0 external runtime dependencies** (Node >= 22 built-ins + standard browser Web APIs only). *(保持运行时 0 外部依赖。)*
-4. All edited files use **UTF-8 without BOM + LF**; `style.css` remains **100% ASCII, 0 `:has(`, balanced braces**; `Ch1` across all **9 locales (incl. `tr`)** + `auto` compiles to **`< 450,000 B`** (and all registered channels stay within [`src/channels/registry.cjs`](../src/channels/registry.cjs) budgets) without modifying `test/gates/*` or obfuscating source. *(全文件 UTF-8 无 BOM + LF，满足 `style.css` 与 `Ch1` 及全通道预算，未篡改门禁或压扁源码。)*
-5. Non-CJK locales (`en` / `ko` / `es` / `fr` / `de` / `tr`) contain **0 CJK characters**, 0 standalone `yue` dictionaries, and 0 forbidden terms. *(非 CJK 语种 0 汉字、0 `yue` 词典、0 禁用词。)*
+4. All edited files use **UTF-8 without BOM + LF**; `style.css` remains **100% ASCII, 0 `:has(`, balanced braces**; `Ch1` across all **11 locales (incl. `tr`, `vi`, `pt-BR`)** + `auto` compiles to **`< 450,000 B`** (and all registered channels stay within [`src/channels/registry.cjs`](../src/channels/registry.cjs) budgets) without modifying `test/gates/*` or obfuscating source. *(全文件 UTF-8 无 BOM + LF，满足 `style.css` 与 `Ch1` 及全通道预算，未篡改门禁或压扁源码。)*
+5. Non-CJK locales (`en` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR`) contain **0 CJK characters**, 0 standalone `yue` dictionaries, and 0 forbidden terms. *(非 CJK 语种 0 汉字、0 `yue` 词典、0 禁用词。)*
 6. Complies with **300Hz UX & Wave P3 no-regression redlines** (no Class-C visual/UX downgrades), and contains zero plaintext API keys, private LAN URLs, personal machine paths, or compiled `.exe` / `.dmg` binaries. *(遵守 300Hz 体验红线，无敏感信息与二进制文件。)*
 7. Preserves `GPL-3.0` license, `NOTICE`, and `THIRD_PARTY_NOTICES.md` attribution chains, with `npm run test:gates`, `npm run version:check`, and `npm test` all passing (`0 fail`). *(保留完整开源归属链且全量门禁与测试 0 fail。)*

@@ -218,7 +218,9 @@ function createMiniDom() {
       }
     },
     dispatchEvent(ev) {
-      for (const e of [...winListeners]) if (e.type === ev.type) e.fn(ev);
+      const cap = winListeners.filter((e) => e.type === ev.type && e.cap);
+      const bub = winListeners.filter((e) => e.type === ev.type && !e.cap);
+      for (const e of [...cap, ...bub]) if (winListeners.includes(e)) e.fn(ev);
       return true;
     },
     requestAnimationFrame(fn) { const id = rafId++; rafQueue.push({ id, fn }); return id; },
@@ -849,6 +851,220 @@ test('P4: onPointerMove coalesces multiple events into 1 rAF with reads strictly
     assert.deepEqual(reordered[1], ['part-a', 'part-b', true]);
   } finally {
     win.requestAnimationFrame = savedRaf;
+    ctl.destroy();
+  }
+});
+
+test('F-03 scroll perf: vCanvasMo coalesces bursts into 1 rAF and performs 0 offsetHeight reads on non-header rows', () => {
+  const { doc, win, flushRaf } = createMiniDom();
+  const moInstances = [];
+  win.MutationObserver = class SpyMO {
+    constructor(cb) { this.cb = cb; this.targets = []; moInstances.push(this); }
+    observe(t, o) { this.targets.push({ t, o }); }
+    disconnect() { this.disconnected = true; }
+  };
+
+  const listEl = doc.createElement('div');
+  listEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  const canvas = doc.createElement('div');
+  let shiftWrites = 0;
+  canvas.style.setProperty = function (k, v) {
+    if (k === '--ag-pp-shift-y') shiftWrites += 1;
+    this[k] = String(v);
+  };
+  canvas.style.removeProperty = function (k) { delete this[k]; };
+
+  const projHdrWrap = doc.createElement('div');
+  projHdrWrap.setAttribute('data-sidebar-section-drop-id', 'main-section-header');
+  projHdrWrap.setAttribute('style', 'transform: translateY(37px)');
+  projHdrWrap.offsetHeight = 23;
+  canvas.appendChild(projHdrWrap);
+
+  let rowOffsetReads = 0;
+  const rows = [];
+  for (let i = 0; i < 6; i += 1) {
+    const r = doc.createElement('div');
+    r.setAttribute('style', `transform: translateY(${80 + i * 28}px)`);
+    Object.defineProperty(r, 'offsetHeight', {
+      get() { rowOffsetReads += 1; return 28; },
+      configurable: true,
+    });
+    canvas.appendChild(r);
+    rows.push(r);
+  }
+  listEl.appendChild(canvas);
+  doc.body.appendChild(listEl);
+
+  const rootEl = doc.createElement('div');
+  rootEl.className = 'ag-prism-partitions-root';
+  rootEl.offsetHeight = 96;
+
+  const dnd = dndMod.attach(win, doc, () => 'en', () => ({ partitions: [{ id: 'p1', name: 'Work' }], expandedProjects: {} }), () => [], (x) => x, () => {}, () => {}, () => {}, () => {});
+  try {
+    dnd.m(listEl, rootEl);
+    assert.equal(rowOffsetReads, 0, 'mountPartitionsRoot must not read offsetHeight on ordinary virtual rows');
+    assert.equal(shiftWrites, 1);
+
+    const canvasMo = moInstances.find((m) => m.targets.some((t) => t.t === canvas));
+    assert.ok(canvasMo, 'vCanvasMo must observe virtual canvas');
+
+    // Burst 3 scroll mutations before rAF: coalesced into 1 flush, 0 row offsetHeight reads, 0 redundant shift writes
+    const newRow = doc.createElement('div');
+    newRow.setAttribute('style', 'transform: translateY(300px)');
+    Object.defineProperty(newRow, 'offsetHeight', {
+      get() { rowOffsetReads += 1; return 28; },
+      configurable: true,
+    });
+    canvas.appendChild(newRow);
+
+    canvasMo.cb([{ type: 'childList', target: canvas }]);
+    canvasMo.cb([{ type: 'attributes', target: canvas, attributeName: 'style' }]);
+    canvasMo.cb([{ type: 'childList', target: canvas }]);
+    assert.equal(newRow.getAttribute('data-ag-pp-shift-item'), null, 'vCanvasMo must defer shift sync until rAF');
+
+    flushRaf();
+    assert.equal(newRow.getAttribute('data-ag-pp-shift-item'), '1', 'rAF flush must shift newly mounted row below anchor');
+    assert.equal(rowOffsetReads, 0, 'vCanvasMo flush must perform 0 offsetHeight reads on non-header rows');
+    assert.equal(shiftWrites, 1, 'unchanged --ag-pp-shift-y must not perform redundant style.setProperty writes');
+  } finally {
+    dnd.e();
+  }
+});
+
+test('R3 regression lock: hidden canvas never poisons anchorY and child translateY mutations resync shift', () => {
+  const { doc, win, flushRaf } = createMiniDom();
+  const moInstances = [];
+  win.MutationObserver = class SpyMO {
+    constructor(cb) { this.cb = cb; this.targets = []; moInstances.push(this); }
+    observe(t, o) { this.targets.push({ t, o }); }
+    disconnect() { this.disconnected = true; }
+  };
+
+  const listEl = doc.createElement('div');
+  listEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  const canvas = doc.createElement('div');
+  canvas.style.setProperty = function (k, v) { this[k] = String(v); };
+  canvas.style.removeProperty = function (k) { delete this[k]; };
+  canvas.getBoundingClientRect = () => ({ width: 240, height: 400, top: 0, left: 0, right: 240, bottom: 400 });
+
+  const projHdrWrap = doc.createElement('div');
+  projHdrWrap.setAttribute('data-sidebar-section-drop-id', 'main-section-header');
+  projHdrWrap.setAttribute('style', 'transform: translateY(48px)');
+  projHdrWrap.offsetHeight = 40;
+  canvas.appendChild(projHdrWrap);
+
+  const row = doc.createElement('div');
+  row.setAttribute('style', 'transform: translateY(90px)');
+  canvas.appendChild(row);
+  listEl.appendChild(canvas);
+  doc.body.appendChild(listEl);
+
+  const rootEl = doc.createElement('div');
+  rootEl.className = 'ag-prism-partitions-root';
+  rootEl.offsetHeight = 46;
+
+  const dnd = dndMod.attach(win, doc, () => 'en', () => ({ partitions: [{ id: 'p1', name: 'Pages' }], expandedProjects: {} }), () => [], (x) => x, () => {}, () => {}, () => {}, () => {});
+  try {
+    dnd.m(listEl, rootEl);
+    assert.equal(rootEl.style.top, '88px');
+    assert.equal(canvas.style['--ag-pp-shift-y'], '50px');
+
+    // Simulate collapsed sidebar (zero-size canvas) -> must NOT overwrite cached anchorY/top
+    canvas.offsetHeight = 0;
+    canvas.getBoundingClientRect = () => ({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 });
+    projHdrWrap.setAttribute('style', 'transform: translateY(0px)');
+    projHdrWrap.offsetHeight = 0;
+    const canvasMo = moInstances.find((m) => m.targets.some((t) => t.t === canvas));
+    assert.ok(canvasMo);
+    canvasMo.cb([{ type: 'attributes', target: projHdrWrap, attributeName: 'style' }]);
+    flushRaf();
+    assert.equal(rootEl.style.top, '88px', 'hidden canvas must not poison pp.style.top');
+
+    // Restore visible canvas and move native projects header via child translateY -> must resync
+    canvas.offsetHeight = 400;
+    canvas.getBoundingClientRect = () => ({ width: 240, height: 400, top: 0, left: 0, right: 240, bottom: 400 });
+    projHdrWrap.setAttribute('style', 'transform: translateY(72px)');
+    projHdrWrap.offsetHeight = 40;
+    canvasMo.cb([{ type: 'attributes', target: projHdrWrap, attributeName: 'style' }]);
+    flushRaf();
+    assert.equal(rootEl.style.top, '112px', 'direct child translateY update must resync anchorY');
+  } finally {
+    dnd.e();
+  }
+});
+
+test('native pointer-drag-shield & collapsed drop-target alignment: pierces overlay, cancels native reorder, matches radius/inset ring/zero collapsed padding', () => {
+  assert.match(dndMod.DND_CSS, /\.ag-pp-drop-line\{[^}]*z-index:1000[1-9]/);
+  assert.match(dndMod.DND_CSS, /\.ag-pp-drag-ghost\{[^}]*z-index:1000[2-9]/);
+  assert.match(dndMod.DND_CSS, /\.ag-pp-drop-target\{[^}]*box-shadow:inset 0 0 0 1px var\(--ag-prism-accent-border\)/);
+  assert.match(dndMod.DND_CSS, /\.ag-pp-drop-target\{[^}]*border-radius:var\(--ag-cs-r-md,6px\)/);
+  const uiMod = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-ui.js'));
+  assert.match(uiMod.PARTITIONS_CSS, /\.ag-prism-part-grid\[data-collapsed="1"\]>\.ag-prism-part-grid-inner\{padding:0;\}/);
+  assert.match(uiMod.PARTITIONS_CSS, /\.ag-prism-part-section\.ag-pp-drop-target>\.ag-prism-part-sec-head:hover\{background-color:transparent;\}/);
+
+  const { win, doc, setHitTarget, flushRaf } = createMiniDom();
+  win.Event = class FakeEvent { constructor(type) { this.type = type; } };
+  const listEl = doc.createElement('div');
+  listEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  const rootEl = doc.createElement('div');
+  rootEl.className = 'ag-prism-partitions-root';
+  const sec = doc.createElement('div');
+  sec.className = 'ag-prism-part-section';
+  sec.setAttribute('data-part-id', 'part-x');
+  rootEl.appendChild(sec);
+  listEl.appendChild(rootEl);
+
+  const nativeRow = doc.createElement('div');
+  nativeRow.setAttribute('data-sidebar-section-drop-id', 'proj-native-9');
+  const nativeHdr = doc.createElement('button');
+  nativeHdr.setAttribute('data-testid', 'project-header');
+  nativeHdr.setAttribute('data-project-label', 'MyApp');
+  nativeRow.appendChild(nativeHdr);
+  listEl.appendChild(nativeRow);
+  doc.body.appendChild(listEl);
+
+  const shield = doc.createElement('div');
+  shield.setAttribute('data-testid', 'pointer-drag-shield');
+  doc.body.appendChild(shield);
+  setHitTarget(shield);
+  doc.elementsFromPoint = () => [shield, sec, rootEl, listEl, doc.body];
+
+  let nativeCancelled = 0;
+  let nativePointerUp = 0;
+  const events = [];
+  const onNativeUp = () => {
+    nativePointerUp += 1;
+    events.push('native-up');
+  };
+  const onNativeCancel = () => {
+    nativeCancelled += 1;
+    events.push('native-cancel');
+    shield.remove();
+    win.removeEventListener('pointerup', onNativeUp, false);
+  };
+  win.addEventListener('pointerup', onNativeUp, false);
+  win.addEventListener('pointercancel', onNativeCancel, false);
+
+  const assigns = [];
+  const ctl = dndMod.createPartitionsDndController({
+    win, doc, getLang: () => 'zh-CN',
+    getState: () => ({ partitions: [{ id: 'part-x', name: 'Work' }], expandedProjects: {} }),
+    onAssign: (pid, partId) => assigns.push([pid, partId]),
+  });
+  try {
+    doc.dispatchEvent({ type: 'pointerdown', button: 0, target: nativeHdr, clientX: 40, clientY: 200 });
+    win.dispatchEvent({ type: 'pointermove', target: shield, clientX: 40, clientY: 60 });
+    flushRaf();
+    assert.equal(sec.classList.contains('ag-pp-drop-target'), true, 'must pierce pointer-drag-shield to highlight partition');
+    win.dispatchEvent({ type: 'pointerup', target: shield, clientX: 40, clientY: 60 });
+    assert.deepEqual(assigns, [['proj-native-9', 'part-x']], 'must assign native project into partition on first try');
+    assert.equal(nativeCancelled, 1, 'must dispatch pointercancel to tear down native pointer-drag-shield');
+    assert.equal(nativePointerUp, 0, 'native pointerup must be detached before bubble phase runs');
+    assert.deepEqual(events, ['native-cancel'], 'only pointercancel should fire on native drag');
+    assert.equal(shield.isConnected, false, 'pointer-drag-shield should be removed by native cancel handler');
+  } finally {
+    win.removeEventListener('pointerup', onNativeUp, false);
+    win.removeEventListener('pointercancel', onNativeCancel, false);
     ctl.destroy();
   }
 });

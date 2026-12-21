@@ -47,52 +47,115 @@ export function canonicalModelBase(raw) {
 }
 
 const cleanStr = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 256) : '');
-const QUOTA_KNOWN_RE = /gemini|claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|codex|argon|neon|carbon|hydrogen|orchestrator|deepseek|minimax/i;
+const QUOTA_KNOWN_RE = /gemini|claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|codex|argon|neon|carbon|hydrogen|helium|orchestrator|deepseek|minimax/i;
 
 function modelFamilyOf(raw) {
   const s = (formatModelName(raw) || String(raw || '')).toLowerCase();
   if (!s) return '';
   if (/claude|anthropic|sonnet|opus|haiku/.test(s)) return 'claude';
-  if (/gemini|orchestrator|neon|carbon|argon|hydrogen/.test(s)) return 'gemini';
+  if (/gemini|orchestrator|neon|carbon|argon|hydrogen|helium/.test(s)) return 'gemini';
   if (/gpt|openai|\bo[134]\b|codex/.test(s)) return 'openai';
   if (/deepseek/.test(s)) return 'deepseek';
   if (/minimax/.test(s)) return 'minimax';
   return '';
 }
 
-function normCompareBase(raw) {
-  const s = cleanStr(raw).replace(/-\d{8}(?=$|\s|\[)/g, '').replace(/^model[-_]+(?!placeholder(?:[-_\s]|$))/i, '');
-  if (!s) return '';
-  return canonicalModelBase(formatModelName(s) || s);
-}
+const GEMINI_CORE_ELEMENTS = new Set(['neon', 'carbon', 'argon', 'hydrogen', 'helium', 'pro', 'flash', 'flash-lite', 'ultra', 'lite', 'orchestrator']);
+const CORE_MOD_RE = /^(?:extra|high|xhigh|medium|med|low|minimal|max|default|thinking|tiered|[a-z])$/;
+// Strictly flag explicit experiment/internal words only (never single-letter suffixes like -s/-b/-n/-r or -tiered/-ab).
+const EXPLICIT_GRAY_RE = /(?:^|[-_.])(?:canary|exp|experimental|preview|internal)(?:[-_.\d]|$)|^rev\d+[-_].*internal/i;
+const GENERIC_SEL_RE = /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i;
 
-const GRAY_ROUTE_SUFFIX_RE = /(?:^|[-_.])(?:tiered|canary|exp|preview|ab)(?:[-_.\d]|$)/i;
-const TIERED_ROUTE_RE = /(?:^|[-_.])tiered(?:[-_.\d]|$)/i;
-const NON_TIERED_GRAY_RE = /(?:^|[-_.])(?:canary|exp|preview|ab)(?:[-_.\d]|$)/i;
-const FIXED_TIER_RE = /(?:^|[\s(_-])(?:minimal|low|medium|med|high|xhigh|extra[- ]?high|max)(?:$|[\s)_])/i;
-const stripTiered = (raw) => String(raw || '').replace(/(?:^|[-_.\s])tiered(?=$|[-_.\d\s])/ig, '').trim();
-
-function isKnownPublicEnum(knownModelEnums, modelEnum) {
-  if (!knownModelEnums || !modelEnum) return true;
-  if (knownModelEnums instanceof Set) return knownModelEnums.size === 0 || knownModelEnums.has(modelEnum);
-  if (knownModelEnums instanceof Map) {
-    if (knownModelEnums.size === 0) return true;
-    if (knownModelEnums.has(modelEnum)) return true;
-    for (const v of knownModelEnums.values()) if (v === modelEnum) return true;
-    return false;
+/** Generation-agnostic core model identity fingerprint (e.g. "gemini:neon", "claude:opus"). */
+export function extractCoreModelKey(raw) {
+  const src = cleanStr(raw);
+  if (!src) return '';
+  let s = (formatModelName(src) || src).toLowerCase();
+  if (s.startsWith('ccs-')) {
+    const idx = s.indexOf('--');
+    if (idx > 0) s = s.slice(idx + 2);
   }
-  if (Array.isArray(knownModelEnums)) return knownModelEnums.length === 0 || knownModelEnums.includes(modelEnum);
-  const vals = Object.values(knownModelEnums);
-  return vals.length === 0 || vals.includes(modelEnum) || Object.hasOwn(knownModelEnums, modelEnum);
+  s = s
+    .replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig, '')
+    .replace(/(?:^|[\s_-])\d+(?:\.\d+)?\s*[km]-context(?=$|[\s_(-])/ig, ' ')
+    .replace(/-\d{8}(?=$|\s|\[)/g, '')
+    .replace(/^model[-_]+(?!placeholder(?:[-_\s]|$))/i, '')
+    .replace(/(\d)[._-](\d)/g, '$1.$2')
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .trim();
+  if (!s) return '';
+  if (/^placeholder\s+m\d+$/.test(s) || /^model\s+placeholder\s+m\d+$/.test(s)) return '';
+  if (/\borchestrator\b/.test(s)) return 'gemini:orchestrator';
+  const tokens = s.split(/\s+/).filter(Boolean);
+  while (tokens.length > 1) {
+    const last = tokens[tokens.length - 1];
+    if (last === 'high' && tokens.length >= 2 && tokens[tokens.length - 2] === 'extra') {
+      tokens.splice(tokens.length - 2, 2);
+      continue;
+    }
+    if (CORE_MOD_RE.test(last)) {
+      if (last === 'pro' && tokens[0] === 'gemini' && tokens.slice(1, -1).every((t) => /^\d+(?:\.\d+)?$/.test(t))) break;
+      if (last.length === 1 && tokens.length === 2 && /^(?:gemini|claude|gpt|codex|deepseek|minimax)$/.test(tokens[0])) break;
+      tokens.pop();
+      continue;
+    }
+    break;
+  }
+  if (tokens.length === 1 && GEMINI_CORE_ELEMENTS.has(tokens[0])) return `gemini:${tokens[0]}`;
+  if (tokens[0] === 'gemini') {
+    const rest = tokens.slice(1).filter((t) => !/^\d+(?:\.\d+)?$/.test(t));
+    if (!rest.length) return 'gemini';
+    if (rest[0] === 'flash' && rest[1] === 'lite') return 'gemini:flash-lite';
+    return `gemini:${rest[0]}`;
+  }
+  if (tokens[0] === 'claude') {
+    const tier = tokens.find((t) => t === 'sonnet' || t === 'opus' || t === 'haiku');
+    return tier ? `claude:${tier}` : 'claude';
+  }
+  if (tokens[0] === 'sonnet' || tokens[0] === 'opus' || tokens[0] === 'haiku') return `claude:${tokens[0]}`;
+  if (/^(?:gpt|openai|codex|o[134])$/.test(tokens[0])) return `openai:${tokens.join('-')}`;
+  if (tokens[0] === 'deepseek') return `deepseek:${tokens.slice(1).join('-') || 'default'}`;
+  if (tokens[0] === 'minimax') return `minimax:${tokens.slice(1).join('-') || 'default'}`;
+  return '';
 }
 
-/** Zero-false-positive mismatch detector between UI-selected model and backend-routed model. */
+const mapLookup = (m, k) => {
+  if (!m || !k) return '';
+  if (typeof m.get === 'function') return cleanStr(m.get(k));
+  if (typeof m === 'object' && !Array.isArray(m) && Object.hasOwn(m, k)) return cleanStr(m[k]);
+  return '';
+};
+
+const resolveAuthoritativeModelId = (knownModelEnums, key) => {
+  const id = mapLookup(knownModelEnums, key);
+  if (!id || /^MODEL_PLACEHOLDER_M\d+$/i.test(id) || /^\d+$/.test(id)) return '';
+  return id;
+};
+
+/**
+ * 3-layer zero-false-positive mismatch detector:
+ * 1) Anchor selected model via host clientModelConfigs value -> modelId when available.
+ * 2) Compare generation-agnostic core identity keys (ignoring generation digits, effort words, -tiered, single-char suffixes, and Orchestrator -> gemini:*).
+ * 3) Flag routeMismatch=true strictly on 3 ironclad proofs: cross-vendor swap, cross-core downgrade/swap, or explicit experiment words (canary/exp/experimental/preview/internal).
+ */
 export function detectRouteMismatch({ selectedModel = null, routedModel = null, modelEnum = null, knownModelEnums = null, customMetadata = null, apiProvider = null, requestedEnum = null } = {}) {
-  const sel = cleanStr(selectedModel);
-  const selFam = modelFamilyOf(sel);
+  const selRaw = cleanStr(selectedModel);
   const routed = cleanStr(routedModel);
-  const routedFam = modelFamilyOf(routed);
+  const enumStr = cleanStr(modelEnum);
+  const reqEnum = cleanStr(requestedEnum);
+  // Layer 1: prefer authoritative modelId mapped from requestedEnum (or modelEnum when selected label is absent/unparsed).
+  const reqAuthId = resolveAuthoritativeModelId(knownModelEnums, reqEnum);
+  const selRawCore = extractCoreModelKey(selRaw);
+  const selAuthId = reqAuthId || (!selRawCore ? resolveAuthoritativeModelId(knownModelEnums, enumStr) : '');
+  const sel = selAuthId || selRaw;
+  const selCore = selAuthId ? extractCoreModelKey(selAuthId) : selRawCore;
+  const selFam = selCore ? selCore.split(':')[0] : modelFamilyOf(sel);
+  const routedAuthId = resolveAuthoritativeModelId(knownModelEnums, routed);
+  const routedEff = routedAuthId || routed;
+  const routedCore = extractCoreModelKey(routedEff);
+  const routedFam = routedCore ? routedCore.split(':')[0] : modelFamilyOf(routedEff);
   const isStepGemini = routedFam === 'gemini' || (!routedFam && /GOOGLE_GEMINI/i.test(String(apiProvider || '')));
+  // Ironclad proof 1a: explicit cross-vendor fallback flags when current step is not Gemini.
   if (
     selFam === 'gemini' &&
     !isStepGemini &&
@@ -100,96 +163,36 @@ export function detectRouteMismatch({ selectedModel = null, routedModel = null, 
   ) {
     return true;
   }
-  const enumStr = cleanStr(modelEnum);
-  const hasExplicitFixedTier = Boolean(sel && FIXED_TIER_RE.test(sel));
-  const isGenericSel = !sel || /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(sel);
-  const baseWithTiered = (raw) => normCompareBase(!hasExplicitFixedTier ? stripTiered(raw) : raw);
-  const selBase = baseWithTiered(sel);
-  const routedBase = baseWithTiered(routed);
-  const sameTieredBase = Boolean(
-    isGenericSel ||
-    !routedBase ||
-    !selBase ||
-    selBase === routedBase ||
-    (selBase === 'gemini 4' && routedBase.startsWith('gemini 4 '))
-  );
-  const isAdaptiveTieredAllowed = Boolean(
-    !hasExplicitFixedTier &&
-    (!enumStr || !NON_TIERED_GRAY_RE.test(enumStr)) &&
-    (!routed || !NON_TIERED_GRAY_RE.test(routed)) &&
-    (!sel || !NON_TIERED_GRAY_RE.test(sel)) &&
-    (TIERED_ROUTE_RE.test(routed) || TIERED_ROUTE_RE.test(enumStr)) &&
-    (!selFam || !routedFam || selFam === routedFam) &&
-    sameTieredBase
-  );
-  if (enumStr && !/^\d+$/.test(enumStr) && !isKnownPublicEnum(knownModelEnums, enumStr)) {
-    const reqEnum = cleanStr(requestedEnum);
-    const hasGray = Boolean(
-      GRAY_ROUTE_SUFFIX_RE.test(enumStr) ||
-      (routed && GRAY_ROUTE_SUFFIX_RE.test(routed)) ||
-      (sel && GRAY_ROUTE_SUFFIX_RE.test(sel))
-    );
-    const matchesRequestOrNorm = Boolean(
-      (reqEnum && !/^\d+$/.test(reqEnum) && reqEnum === enumStr) ||
-      (normCompareBase(enumStr) &&
-        normCompareBase(enumStr) === normCompareBase(routed) &&
-        (!sel || normCompareBase(sel) === normCompareBase(routed)))
-    );
-    const secondaryGeminiEnumOk = Boolean(
-      isStepGemini &&
-      modelFamilyOf(enumStr) === 'gemini' &&
-      (!selFam || selFam === 'gemini') &&
-      !hasGray &&
-      matchesRequestOrNorm
-    );
-    const enumTieredBase = baseWithTiered(enumStr);
-    const enumFam = modelFamilyOf(enumStr);
-    const adaptiveTieredEnumOk = Boolean(
-      isAdaptiveTieredAllowed &&
-      !NON_TIERED_GRAY_RE.test(enumStr) &&
-      enumFam === (routedFam || selFam || enumFam) &&
-      enumTieredBase &&
-      (routedBase ? enumTieredBase === routedBase : (!selBase || enumTieredBase === selBase))
-    );
-    const placeholderMatchesSelAndRouted = Boolean(
-      /^MODEL_PLACEHOLDER_M\d+$/i.test(enumStr) &&
-      routed &&
-      !GRAY_ROUTE_SUFFIX_RE.test(routed) &&
-      (!sel || normCompareBase(sel) === normCompareBase(routed))
-    );
-    if (!secondaryGeminiEnumOk && !adaptiveTieredEnumOk && !placeholderMatchesSelAndRouted) return true;
-  }
-  if (routed && GRAY_ROUTE_SUFFIX_RE.test(routed) && !(sel && GRAY_ROUTE_SUFFIX_RE.test(sel))) {
-    const tieredAllowedHere = Boolean(
-      TIERED_ROUTE_RE.test(routed) &&
-      !NON_TIERED_GRAY_RE.test(routed) &&
-      !hasExplicitFixedTier &&
-      (!selFam || !routedFam || selFam === routedFam)
-    );
-    if (!tieredAllowedHere) return true;
+  // Ironclad proof 3: explicit experiment/internal tokens on a recognized routed model, rev*-internal, or modelEnum.
+  const isInternalRev = (v) => /^rev\d+[-_].*internal/i.test(v);
+  const hasKnownModel = Boolean(routedFam || modelContextCapacity(routedEff));
+  if (
+    (routed && !(selRaw && EXPLICIT_GRAY_RE.test(selRaw)) && (isInternalRev(routed) || (hasKnownModel && EXPLICIT_GRAY_RE.test(routed)))) ||
+    (enumStr && EXPLICIT_GRAY_RE.test(enumStr) && !(selRaw && EXPLICIT_GRAY_RE.test(selRaw)))
+  ) {
+    return true;
   }
   if (!sel || !routed) return false;
-  if (/^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(sel) || /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(routed)) {
-    return false;
-  }
-  if (!routedFam && !modelContextCapacity(routed)) return false;
+  if (GENERIC_SEL_RE.test(selRaw || sel) || GENERIC_SEL_RE.test(routed)) return false;
+  if (!hasKnownModel) return false;
+  // Ironclad proof 1b: cross-vendor swap.
   if (selFam && routedFam && selFam !== routedFam) return true;
-  if (!selBase || !routedBase || selBase === routedBase) return false;
-  if (selBase === 'gemini 4' && routedBase.startsWith('gemini 4 ')) {
-    return false;
-  }
-  return true;
+  if (!selCore || !routedCore) return false;
+  // Generic "Gemini 4" or "Orchestrator" legitimately dispatches any non-gray gemini:* model.
+  if ((selCore === 'gemini' || selCore === 'gemini:orchestrator') && routedCore.startsWith('gemini:')) return false;
+  // Ironclad proof 2: cross-core swap/downgrade (including specific element -> bare "gemini").
+  if (selCore !== routedCore) return true;
+  return false;
 }
 
 function resolveChatRouting(chat, usage, knownModelEnums, knownModelLabels) {
   const rawKey = chat?.model ?? usage?.model;
   const keyStr = rawKey != null && String(rawKey) !== '0' ? String(rawKey) : '';
-  const mapGet = (m, k) => (!m || !k ? '' : typeof m.get === 'function' ? m.get(k) : m[k]);
-  const modelEnum = cleanStr(chat?.customMetadata?.model_enum) || cleanStr(chat?.modelEnum) || cleanStr(mapGet(knownModelEnums, keyStr)) || (keyStr && !/^\d+$/.test(keyStr) ? keyStr : '') || null;
-  const selectedModel = cleanStr(chat?.selectedModel) || cleanStr(chat?.modelDisplayName) || cleanStr(mapGet(knownModelLabels, keyStr)) || null;
+  const modelEnum = cleanStr(chat?.customMetadata?.model_enum) || cleanStr(chat?.modelEnum) || mapLookup(knownModelEnums, keyStr) || (keyStr && !/^\d+$/.test(keyStr) ? keyStr : '') || null;
+  const selectedModel = cleanStr(chat?.selectedModel) || cleanStr(chat?.modelDisplayName) || mapLookup(knownModelLabels, keyStr) || null;
   const routedModel = cleanStr(chat?.responseModelFull) || cleanStr(chat?.responseModel) || modelEnum || null;
   const rawReqModel = cleanStr(typeof chat?.model === 'string' ? chat.model : '');
-  const requestedEnum = rawReqModel && !/^\d+$/.test(rawReqModel) ? rawReqModel : null;
+  const requestedEnum = (rawReqModel && !/^\d+$/.test(rawReqModel) ? rawReqModel : '') || (resolveAuthoritativeModelId(knownModelEnums, keyStr) ? keyStr : '') || null;
   const routeMismatch = detectRouteMismatch({
     selectedModel,
     routedModel,

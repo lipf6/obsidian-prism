@@ -118,6 +118,7 @@
   const normLbl = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const hasSCls = (el, re) => String(el.className || '').split(/\s+/).some((t) => re.test(t));
   const isDescOf = (a, n) => { for (let p = n; p; p = p.parentElement) if (p === a) return true; return false; };
+  let latestFiberProbe = null;
 
   function syncSettingsDialogChrome(d, runMut, setA) {
     if (!d?.querySelectorAll) return;
@@ -465,7 +466,8 @@
     }
 
     function pushIfVis(f, force, rectHint = null) {
-      if (isDead() || isIframeHidden(f, rectHint)) return;
+      const h = doc?.documentElement;
+      if (isDead() || h?.classList?.contains?.('ag-th-sw') || h?.getAttribute?.('data-ag-br-vt-freeze') === '1' || isIframeHidden(f, rectHint)) return;
       const s = sampleRootTheme(false);
       if (s) pushThemeToIframe(f, s, force);
     }
@@ -511,9 +513,9 @@
     };
 
     function syncSidecarThemeBridge(forceSample = false) {
-      if (isDead() || !doc || doc.documentElement?.classList?.contains?.('ag-th-sw') || doc.documentElement?.classList?.contains?.('no-transitions')) return;
+      if (isDead() || !doc || doc.documentElement?.classList?.contains?.('ag-th-sw') || doc.documentElement?.classList?.contains?.('no-transitions') || doc.documentElement?.getAttribute?.('data-ag-br-vt-freeze') === '1') return;
       const iframes = querySidecarIframes();
-      if (!iframes.length) { if (forceSample) sampleRootTheme(true); return; }
+      if (!iframes.length) { if (forceSample) cachedAttrKey = ''; return; }
       pruneUnsubs(iframeUnsubscribers, false, boundIframes);
       const bus = getDomBus();
       if (!bus?.observeSize) ensureSharedRo();
@@ -533,7 +535,7 @@
         }
         if (!isIframeHidden(frame)) vis.push(frame);
       }
-      if (!vis.length) { if (forceSample) sampleRootTheme(true); return; }
+      if (!vis.length) { if (forceSample) cachedAttrKey = ''; return; }
       const need = forceSample || !cachedThemeSample || cachedAttrKey !== readRootAttrKey() || vis.some((f) => iframePushedSig.get(f) !== cachedThemeSample.sig);
       const sample = need ? sampleRootTheme(forceSample) : cachedThemeSample;
       if (sample) for (const f of vis) pushThemeToIframe(f, sample, false);
@@ -1134,11 +1136,89 @@ function hasActiveFiberSubagents(secEl) {
   } catch {}
   return false;
 }
+function probeActiveFiberSubagents(targetDoc = doc) {
+  const out = { activeCount: 0, activeRootIds: [], hasActive: false };
+  if (!targetDoc?.querySelectorAll) return out;
+  const seenIds = new Set();
+  const anchors = [
+    ...qa(targetDoc, '[data-testid="overview-panel"] .p-1'),
+    ...qa(targetDoc, '[data-side-panel-body], [data-testid="pane-titlebar-toolbar"], [data-testid="conversation-view"], button[title="Swarm"], [data-testid="toggle-aux-sidebar"], [data-testid="toggle-overview-panel"]'),
+  ];
+  for (let i = 0; i < anchors.length && i < 12; i += 1) {
+    const el = anchors[i];
+    if (!el) continue;
+    try {
+      const btn = qs(el, 'button') || el;
+      for (let d = 0, f = readReactFiber(btn); d < 18 && f; d += 1, f = f.return) {
+        for (let s = 0, st = f.memoizedState; s < 10 && st; s += 1, st = st.next) {
+          const v = st.memoizedState;
+          if (v && typeof v === 'object' && Array.isArray(v.activeRootIds) && v.activeRootIds.length > 0) {
+            for (const rid of v.activeRootIds) if (rid != null) seenIds.add(String(rid));
+          }
+        }
+      }
+    } catch {}
+  }
+  let ids = Array.from(seenIds);
+  if (ids.length) {
+    try {
+      const st = G.__agPrismBorealisModules?.userProfile?.getCachedStore?.(targetDoc)?.getState?.();
+      const sums = st?.trajectorySummaries?.summaries;
+      if (sums && typeof sums === 'object') {
+        const cid = String(st.conversation?.convoState?.cascadeId || st.conversation?.cascadeId || '').trim();
+        const byP = cid ? st.trajectorySummaries?.indexes?.byParent?.[cid] : null;
+        ids = ids.filter((id) => {
+          const sum = sums[id];
+          if (cid && id === cid) return false;
+          if (cid && sum && !byP?.[id] && sum.parentConversationId !== cid && sum.rootConversationId !== cid) return false;
+          if (!sum || typeof sum !== 'object') return true;
+          if (sum.killed === true || sum.isBackgroundTask === true) return false;
+          const tt = String(sum.trajectoryType || sum.trajectoryMetadata?.trajectoryType || '');
+          if (/background.?task/i.test(tt)) return false;
+          const wc = Array.isArray(sum.waitingSteps) ? sum.waitingSteps.length : (Number(sum.waitingSteps) || 0);
+          return !((Number(sum.backgroundTaskCount) || 0) > 0 && sum.status !== 2 && wc === 0 && !sum.hasRunningSubagents && !sum.hasActiveChildren);
+        });
+      }
+    } catch {}
+  }
+  out.activeRootIds = ids;
+  out.activeCount = ids.length;
+  out.hasActive = out.activeCount > 0;
+  return out;
+}
+let cachedFiberBridge = { activeCount: 0, activeRootIds: [], hasActive: false, updatedAt: 0 };
+const getCachedFiberSubagents = (targetDoc, force = false) => {
+  const d = targetDoc || doc;
+  const now = getNow();
+  if (d === doc && !force && cachedFiberBridge.updatedAt > 0 && now - cachedFiberBridge.updatedAt < 250) return cachedFiberBridge;
+  const res = { ...probeActiveFiberSubagents(d), updatedAt: now };
+  if (d === doc) {
+    cachedFiberBridge = res;
+    if (G.__agPrismHostEnhancer) G.__agPrismHostEnhancer._activeFiberSubagents = res;
+  }
+  return res;
+};
+const myFiberProbe = (targetDoc) => getCachedFiberSubagents(targetDoc, false);
+latestFiberProbe = myFiberProbe;
 const activeOvRun = new Set();
 const isOvVis = (el) => !!(el && el.isConnected !== false && !el.hidden && ga(el, 'aria-hidden') !== 'true' && ga(el, 'data-state') !== 'closed' && !ha(el, 'data-ending-style') && el.style?.display !== 'none' && el.style?.visibility !== 'hidden' && !/(?:^|\s)(?:hidden|invisible|opacity-0|pointer-events-none)(?:\s|$)/.test(el.className || ''));
 const AMB_SEL = '[data-testid="subagent-node"],[data-testid="running-row"],[data-testid="background-task-row"],[data-testid="step-plan"],[data-testid="overview-panel"],[data-ag-cs-overview-shell="1"]';
+const isBorealisTheme = () => ga(doc?.documentElement, 'data-ag-theme-id') === 'borealis';
 function syncSubagentRunningAmbient(force = false, scanScopes = null) {
   if (isDead() || !doc?.querySelectorAll) return;
+  if (isBorealisTheme()) {
+    ambientThrottleTimer = clrT(ambientThrottleTimer);
+    getCachedFiberSubagents(doc, force);
+    if (activeOvRun.size || qs(doc, '[data-ag-sub-running],[data-ag-sp-running],[data-ag-sub-sec-running],[data-ag-overview-running]')) {
+      mut(() => {
+        for (const a of ['data-ag-sub-running', 'data-ag-sp-running', 'data-ag-sub-sec-running', 'data-ag-overview-running']) {
+          qa(doc, `[${a}]`).forEach((el) => clrA(el, a));
+        }
+        activeOvRun.clear();
+      });
+    }
+    return;
+  }
   const now = getNow(), wMs = getDomBus()?.isStreaming?.() ? 250 : 120;
   if (!force && now - lastAmbientSyncAt < wMs) {
     if (!ambientThrottleTimer) {
@@ -1524,7 +1604,11 @@ if (isFull || flags.t || flags.r || flags.l) syncSidecarThemeBridge(false);
 if (isFull || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) {
   syncCodeBlocks(scanScopes, activeConv); syncNavRails(); syncAutoScrollFloorGuard();
 }
-if (isFull || flags.o || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) syncSubagentRunningAmbient(!!(isFull || flags.o), flags?.o ? null : scanScopes);
+if (isBorealisTheme()) {
+  if (activeOvRun.size || qs(doc, '[data-ag-sub-running],[data-ag-sp-running],[data-ag-sub-sec-running],[data-ag-overview-running]')) syncSubagentRunningAmbient(true);
+} else if (isFull || flags.o || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) {
+  syncSubagentRunningAmbient(!!(isFull || flags.o), flags?.o ? null : scanScopes);
+}
 if (isFull || flags.s || flags.r || flags.t || langChanged) syncSidebarOverflowTools();
 if (isFull || flags.o || flags.c || flags.b || flags.r) syncPermissionsMenuState();
 if (isFull || flags.g || flags.o || flags.r) syncSettingsDialogChrome(doc, mut, setA);
@@ -1536,6 +1620,7 @@ if (langChanged) { refreshCodeFoldLabels(); refreshOutlineLocaleTexts(); }
 function destroy() {
 if (localDestroyed) return;
 localDestroyed = true;
+if (latestFiberProbe === myFiberProbe) latestFiberProbe = null;
 try { hostStyleIndex?.destroy?.(); } catch {}
 try { sidebarMotion?.destroy?.(); } catch {}
 try { middleAutoscroll?.destroy?.(); } catch {}
@@ -1572,6 +1657,7 @@ for (const k of '_agOvBypassClick,_agOvCloseTimer,_agOvOpenTimer,_agOvOpenRaf'.s
 outlinePopover = outlineSearchInput = outlineListEl = outlineTitleEl = outlineFoldBtn = sidebarMoreBtn = activeNavRail = cachedConvView = cachedThemeSample = null;
 sidebarMoreExpanded = outlineOpen = false;
 lastCascadeId = cachedAttrKey = '';
+cachedFiberBridge = { activeCount: 0, activeRootIds: [], hasActive: false, updatedAt: 0 };
 }
 return {
 sync,
@@ -1583,6 +1669,7 @@ closeNavOutline,
 toggleInlineDiffPreview: (...a) => win?.__agPrismInlineDiff?.toggleInlineDiffPreview?.(...a) ?? false,
 runFastScrollToBottom,
 syncSidebarOverflowTools,
+getActiveFiberSubagents: (force = false) => getCachedFiberSubagents(doc, force),
 getDebugState: () => ({
 ...stats,
 inlineDiffToggleCount: win?.__agPrismInlineDiff?.getDebugState?.()?.inlineDiffToggleCount ?? 0,
@@ -1600,6 +1687,7 @@ cachedThemeSig: cachedThemeSample?.sig || null,
     SIDECAR_THEME_VARS,
     syncSettingsDialogChrome,
     createHostEnhancerController,
+    getActiveFiberSubagents: (targetDoc) => (typeof latestFiberProbe === 'function' ? latestFiberProbe(targetDoc) : { activeCount: 0, activeRootIds: [], hasActive: false }),
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   G.__agPrismHostEnhancer = api;

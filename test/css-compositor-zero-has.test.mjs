@@ -709,15 +709,19 @@ test('PR #150: classic obsidian home restores obsidian background and hides host
   const prefix = 'html[data-ag-cs-style][data-ag-cs-palette=obsidian][data-ag-cs-home=classic]:not([data-ag-prism-wallpaper=on])';
   const bgSel = `${prefix}>body:not([data-has-browser-hole=true]):not([data-has-drawer-browser-hole=true]) .agy-home:not([data-has-browser-hole=true])`;
   const wpSel = `${prefix} .agy-home>img[data-testid=plugin-theme-home-wallpaper]`;
+  const wpSel242 = `${prefix} .agy-home>[data-plugin-theme-wallpaper=home]`;
 
   const flatRules = [...flatStyleCss.matchAll(/([^{}]+)\{([^{}]+)\}/g)];
   const bgRule = flatRules.find((m) => m[1].trim() === bgSel);
-  const wpRule = flatRules.find((m) => m[1].trim() === wpSel);
+  const wpRule = flatRules.find((m) => m[1].trim().split(',').map((s) => s.trim()).includes(wpSel));
+  const wpRule242 = flatRules.find((m) => m[1].trim().split(',').map((s) => s.trim()).includes(wpSel242));
 
   assert.ok(bgRule, `flattened CSS must contain obsidian classic home background restore rule: ${bgSel}`);
   assert.ok(bgRule[2].includes('background-color:var(--_cv)!important'), `expected background-color:var(--_cv)!important, got ${bgRule[2]}`);
   assert.ok(wpRule, `flattened CSS must contain host home wallpaper hide rule: ${wpSel}`);
   assert.ok(wpRule[2].includes('display:none!important'), `expected display:none!important, got ${wpRule[2]}`);
+  assert.ok(wpRule242, `flattened CSS must contain v2.42.0 host home wallpaper wrapper hide rule: ${wpSel242}`);
+  assert.ok(wpRule242[2].includes('display:none!important'), `expected display:none!important, got ${wpRule242[2]}`);
   assert.equal(bgSel.includes('*') || wpSel.includes('*'), false, 'PR #150 rules must never introduce universal * selectors');
 });
 

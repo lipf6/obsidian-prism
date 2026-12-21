@@ -11,6 +11,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 // and isolated into serial Stage 2 in full `npm test` and CI runs.
 export const SLOW_INTEGRATION_TESTS = new Set([
   'auto-update.test.mjs',
+  'borealis-transitions.test.mjs',
   'bundle.test.mjs',
   'inline-diff-rpc.test.mjs',
   'install-manifest-atomic.test.mjs',
@@ -19,6 +20,8 @@ export const SLOW_INTEGRATION_TESTS = new Set([
   'omni-server.test.mjs',
   'prompt-suggester.test.mjs',
   'security-daemon.test.mjs',
+  'theme-decoupling-and-interop.test.mjs',
+  'theme-pack.test.mjs',
   'uninstall-and-storage.test.mjs',
   'v107-beta2-thought-proxy.test.mjs',
   'v107-beta3-installer-hardening.test.mjs',
@@ -90,7 +93,7 @@ export function buildTestPlan(argv = process.argv.slice(2), envOpts = {}) {
 
 function runStage(files, concurrency) {
   if (files.length === 0) return 0;
-  const res = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...files], {
+  const res = spawnSync(process.execPath, ['--max-old-space-size=1536', '--test', `--test-concurrency=${concurrency}`, ...files], {
     cwd: ROOT,
     stdio: 'inherit',
   });

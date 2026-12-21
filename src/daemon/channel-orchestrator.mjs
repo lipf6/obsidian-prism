@@ -19,6 +19,7 @@ import {
   buildSidebarCleanupExpression,
 } from './channel-coordinator.mjs';
 import { ChannelServiceManager } from './channel-services.mjs';
+import { getDlcRootDir, verifyDlcPackage } from './dlc-manager-service.mjs';
 import { ComposerDraftsStore, purgeComposerDraftsFileSync } from './composer-drafts-store.mjs';
 import { SwarmSessionManager } from './swarm-session-manager.mjs';
 import {
@@ -300,6 +301,52 @@ export class ChannelOrchestrator {
       return this.setChannelExpr('hostI18n', expr);
     }
 
+    if (id === 'themePack') {
+      if (typeof cdpBuildFn !== 'function' || !this.isChannelEnabled(spec, cfg)) {
+        return this.setChannelExpr(id, '');
+      }
+      const opts = cacheOpts !== undefined ? cacheOpts : this.getChannelCacheOpts(true);
+      const themeId = String(cfg?.themeId || '');
+      const dlcOpts = this._deps.dlcOpts && typeof this._deps.dlcOpts === 'object' ? this._deps.dlcOpts : {};
+      const dlcDir = getDlcRootDir(dlcOpts);
+      const { readVerifiedThemePackFiles } = createRequire(import.meta.url)('../channels/theme-pack-reader.cjs');
+      const signedVerified = readVerifiedThemePackFiles(themeId, {
+        ...dlcOpts,
+        dlcDir,
+        repoRoot: this._rootDir,
+        ...(this._gitRepoDir ? { gitRepoDir: this._gitRepoDir } : {}),
+      });
+      let externalTheme = null;
+      if (!signedVerified) {
+        let verified;
+        try {
+          verified = verifyDlcPackage(themeId, { ...dlcOpts, dlcDir });
+        } catch {
+          return this.setChannelExpr(id, '');
+        }
+        if (!verified?.ok || verified.manifest?.kind !== 'theme' || verified.manifest?.id !== themeId) {
+          return this.setChannelExpr(id, '');
+        }
+        externalTheme = {
+          id: themeId,
+          manifest: verified.manifest,
+          installDir: verified.installDir,
+        };
+      }
+      const buildOpts = {
+        ...(opts || {}),
+        ...dlcOpts,
+        rootDir: this._rootDir,
+        ...(this._gitRepoDir ? { gitRepoDir: this._gitRepoDir } : {}),
+        dlcDir,
+        verifiedThemePack: signedVerified,
+        externalTheme,
+      };
+      const expr = cdpBuildFn(cfg, buildOpts);
+      if (cacheOpts === undefined && opts && this.isRunning()) this.scheduleBundleCacheFlush();
+      return this.setChannelExpr(id, expr);
+    }
+
     if (typeof cdpBuildFn !== 'function') {
       return this.setChannelExpr(id, '');
     }
@@ -485,6 +532,9 @@ export class ChannelOrchestrator {
       this._configFingerprintTracker.recordSelfWrite(next);
       writeFileAtomicSync(cfgPath, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
       cdp?.invalidateConfigCache?.();
+      if (Object.hasOwn(validPatch, 'borealisHomePreset')) {
+        this.services.mirrorBorealisPreset(next.borealisHomePreset);
+      }
       if (Object.prototype.hasOwnProperty.call(expandedPatch, 'autoArchiveOnExit')) {
         this._deps.onAutoArchiveSettingChanged?.();
       }

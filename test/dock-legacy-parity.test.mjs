@@ -166,7 +166,7 @@ test('1. Permanent schema parity gate: 100% of non-meta/non-alias schema.cjs key
   const ALIAS_KEYS = new Set(['lang', 'homeMode', 'ripple', 'composer', 'promptStyle', 'sidebar']);
   const SHELL_META_KEYS = new Set(['configVersion', 'prismDockPinned', 'hiddenDockTabs', 'showDownloadableContent', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin']);
 
-  const dockTabFiles = fs.readdirSync(DOCK_DIR).filter((f) => /^dock-tab-.*\.js$/.test(f));
+  const dockTabFiles = fs.readdirSync(DOCK_DIR).filter((f) => /^(?:dock-tab-|dock-theme-).*\.js$/.test(f));
   const renderBodies = dockTabFiles.map((f) => {
     const src = fs.readFileSync(path.join(DOCK_DIR, f), 'utf8');
     const cut = [src.indexOf('function getSearchItems'), src.indexOf('function getWorkspaceSearchItems'), src.indexOf('const SIDS='), src.indexOf('const ASRCH=')]
@@ -327,7 +327,7 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
   const files = [
     'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
-    'dock-tab-appearance.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
+    'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
     'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
     'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
     'dock-host-trigger.js', 'dock-shell.js',
@@ -563,6 +563,7 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
       ['还原归档', 'system', 'general'],
       ['场景预设', 'appearance', ''],
       ['离电自动省电', 'appearance', ''],
+      ['主题套件', 'themes', ''],
       ['行内差异预览', 'workspace', 'models'],
       ['输入框防自动抢焦点', 'workspace', 'models'],
     ];

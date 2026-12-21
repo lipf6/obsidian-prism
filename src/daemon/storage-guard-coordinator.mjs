@@ -358,10 +358,22 @@ export async function checkStorageGuardAndNotify(upd, _testOverrides = null) {
   const hasHighLsMemory = Number(health.lsMemoryMb || 0) >= conversationArchive.WARN_LS_MEMORY_MB;
   const pressureLevelNum = Number(health.memoryPressureLevel || 0) || 0;
   const warnReasons = Array.isArray(health.warnReasons) ? health.warnReasons : [];
+  const osFreeMb = health.osFreeMb !== null && health.osFreeMb !== undefined && Number.isFinite(Number(health.osFreeMb)) ? Number(health.osFreeMb) : null;
   const onlyMildOsFreeLow =
     pressureLevelNum === 1 &&
     warnReasons.length > 0 &&
     warnReasons.every((r) => r === 'os-free-low');
+  // macOS often reports kernel vm_pressure_level=2 even with >= 2.5 GB free RAM;
+  // when Antigravity DB/brain/LS/family are all below thresholds, do not pop an archive banner.
+  const onlyHealthyHostOsWarn =
+    pressureLevelNum === 2 &&
+    warnReasons.length > 0 &&
+    warnReasons.every((r) => r === 'os-free-warn') &&
+    osFreeMb !== null &&
+    osFreeMb >= 2560;
+  if (onlyHealthyHostOsWarn) {
+    return { shown: false, reason: 'nothing-archivable', health };
+  }
   const hasPressureWarning = pressureLevelNum >= 1 && !onlyMildOsFreeLow;
   if (!hasArchivableSubagents && !hasHighLsMemory && !hasPressureWarning) {
     return { shown: false, reason: 'nothing-archivable', health };

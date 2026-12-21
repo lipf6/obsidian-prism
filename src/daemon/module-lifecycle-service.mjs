@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import schema from '../config/schema.cjs';
 import { assertNotSymlinkSync as noSym, hasSymlinkSegment as hasSymSeg, isPathWithinRoot as inRoot, writeFileAtomicSync as writeAtomic } from './fs-atomic.mjs';
 import { MODULE_MEMORY_FILENAME as MEM_FILE, createSnapshot } from './config-snapshot-service.mjs';
+import { resolveThemeIdFromPackId } from '../channels/theme-pack-reader.cjs';
 import { DLC_PARADIGM_REGISTRY } from '../dlc/dlc-paradigm.mjs';
 import {
   ALLOWED_DOCK_MODULES, PROTECTED_CORE_MODULES, EMBEDDED_MODULES, DOCK_CATALOG_MODULES,
@@ -144,7 +145,7 @@ function dlcStatus(id, cfg, mem, dlcs, packOverride = null) {
   const sleeping = installed && (Boolean(mem.sleepingDlcs[id]) || !parentOn), disabled = Boolean(mem.disabledDlcs[id]);
   let enabled = false;
   if (verified && !sleeping && !disabled) {
-    if (kind === 'theme') enabled = cfg.themeId === id;
+    if (kind === 'theme') enabled = cfg.themeId === resolveThemeIdFromPackId(id, pack) || cfg.themeId === id;
     else if (parentModule === 'periodicModelPicker' && id === 'periodic-keyboard-3d') enabled = parentOn && cfg.periodicModelPicker === 'keyboard3d';
     else enabled = parentOn;
   }
@@ -608,15 +609,16 @@ export function setModuleDlcEnabled(baseDir, dlcId, enabled, currentCfg = null, 
     return { ...res, id, kind, enabled: true, disabled: false, sleeping: false, autoEnabledParent: parentModule };
   }
   const nextCfg = { ...cfg }, isKbd3d = id === 'periodic-keyboard-3d' && parentModule === 'periodicModelPicker';
+  const themeTid = kind === 'theme' ? resolveThemeIdFromPackId(id, pack) : id;
   if (enabled) {
     delete mem.disabledDlcs[id];
     delete mem.sleepingDlcs[id];
     if (isKbd3d) nextCfg.periodicModelPicker = 'keyboard3d';
-    else if (kind === 'theme') nextCfg.themeId = id;
+    else if (kind === 'theme') nextCfg.themeId = themeTid;
   } else {
     mem.disabledDlcs[id] = true;
     if (isKbd3d && cfg.periodicModelPicker === 'keyboard3d') nextCfg.periodicModelPicker = 'standard';
-    else if (kind === 'theme' && cfg.themeId === id) nextCfg.themeId = 'classic';
+    else if (kind === 'theme' && (cfg.themeId === themeTid || cfg.themeId === id)) nextCfg.themeId = 'classic';
   }
   writeState(root, memPath, mem, nextCfg);
   return { ok: true, ...dlcStatus(id, nextCfg, mem, opts.installedDlcs, pack), config: nextCfg };

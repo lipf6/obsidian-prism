@@ -1,4 +1,4 @@
-// Ch22 Visual Accents (v7): user bubbles (prism/aura) & SF Symbols permission icons; default off (0 B)
+// Ch22 Visual Accents (v7)
 (function (root, factory) {
 const api = factory();
 if (root) root.__agPrismVisualAccentsFactory = api;
@@ -14,16 +14,16 @@ const VALID_BUBBLE_STYLES = Object.freeze([CL, 'prism', 'aura']);
 const VALID_PERM_TONES = Object.freeze(['off', DU]);
 const PERM_PRESETS = Object.freeze(['request_review', 'default', 'auto', 'turbo', 'globe']);
 const DT = (s) => `[${TI}="${s}"]`;
-// @host-compat: Antigravity host permission trigger & popup menu selectors
+// host permission selectors
 const SEL_TRIGGER = DT('permissions-selector-trigger'), SEL_MENU = DT('permissions-menu');
-const SEL_PRESET_OPT = `[${TI}^="permissions-preset-option-"]`, SEL_GLOBAL_OPT = DT('permissions-global-settings-option');
+const SEL_PRESET_OPT = `[${TI}^="permissions-preset-option-"]`, SEL_GLOBAL_OPT = `${DT('permissions-use-global-settings')},${DT('permissions-global-settings-option')}`;
 const SF_SHIELD_PATH = 'M12 2.25 C12.35 2.25 12.68 2.34 13.02 2.48 L18.88 4.82 C19.48 5.06 19.85 5.62 19.85 6.26 V11.2 C19.85 16.05 16.72 19.85 12.56 21.56 C12.2 21.71 11.8 21.71 11.44 21.56 C7.28 19.85 4.15 16.05 4.15 11.2 V6.26 C4.15 5.62 4.52 5.06 5.12 4.82 L10.98 2.48 C11.32 2.34 11.65 2.25 12 2.25 Z';
 const SF_REVIEW_CUT = 'M8.65 12.05 L10.95 14.35 L15.65 9.35';
 const SF_DEFAULT_CUT = 'M12 8.25 V14.85 M8.7 11.55 H15.3';
 const SF_AUTO_MAIN = 'M9.8 3.9 C10.12 3.9 10.35 4.12 10.45 4.52 C10.75 8.85 12.83 10.93 17.16 11.23 C17.56 11.33 17.78 11.56 17.78 11.88 C17.78 12.2 17.56 12.43 17.16 12.53 C12.83 12.83 10.75 14.91 10.45 19.24 C10.35 19.64 10.12 19.86 9.8 19.86 C9.48 19.86 9.25 19.64 9.15 19.24 C8.85 14.91 6.77 12.83 2.44 12.53 C2.04 12.43 1.82 12.2 1.82 11.88 C1.82 11.56 2.04 11.33 2.44 11.23 C6.77 10.93 8.85 8.85 9.15 4.52 C9.25 4.12 9.48 3.9 9.8 3.9 Z';
 const SF_AUTO_MINI = 'M18.6 1.95 C18.88 1.95 19.04 2.18 19.14 2.58 C19.42 3.82 20.18 4.58 21.42 4.86 C21.82 4.96 22.05 5.12 22.05 5.4 C22.05 5.68 21.82 5.84 21.42 5.94 C20.18 6.22 19.42 6.98 19.14 8.22 C19.04 8.62 18.88 8.85 18.6 8.85 C18.32 8.85 18.16 8.62 18.06 8.22 C17.78 6.98 17.02 6.22 15.78 5.94 C15.38 5.84 15.15 5.68 15.15 5.4 C15.15 5.12 15.38 4.96 15.78 4.86 C17.02 4.58 17.78 3.82 18.06 2.58 C18.16 2.18 18.32 1.95 18.6 1.95 Z';
 const SF_TURBO_BOLT = 'M13.38 2.68 L5.22 11.92 Q4.56 12.7 5.66 12.8 L11.18 13.25 L10.08 21.12 Q9.94 22.1 10.62 21.32 L18.78 12.08 Q19.44 11.3 18.34 11.2 L12.82 10.75 L13.92 2.88 Q14.06 1.9 13.38 2.68 Z';
-// @host-compat: 9-locale fallback preset labels
+// 9-locale preset labels
 const TEXT_PRESET_RULES = [
 ['request_review', /(?:request\s*review|ask\s*before|review\s*required|(?:^|[\s\-_/·:])review(?:$|[\s\-_/·:])|请求审查|請求審查|审查|審查|レビュー|검토\s*요청|검토|solicitar\s*revisi[oó]n|revisi[oó]n|demander\s*(?:une\s*)?r[eé]vision|r[eé]vision|überprüfung|ueberpruefung|prüfen|pruefen|inceleme\s*iste|inceleme|onay\s*iste)/i],
 ['turbo', /(?:^|[\s\-_/·:])(?:turbo|极速|極速|ターボ|터보|h[ıi]zl[ıi])(?:$|[\s\-_/·:])|(?:turbo|极速|極速|ターボ|터보)/i],
@@ -77,7 +77,7 @@ const normalizePresetId = (raw) => (isStr(raw) ? PRESET_MAP[raw.trim().replace(/
 function detectPresetFromTestId(tid) {
 if (!isStr(tid) || !tid) return '';
 const low = tid.trim().toLowerCase();
-if (low === 'permissions-global-settings-option' || low.includes('global-settings')) return 'globe';
+if (low === 'permissions-use-global-settings' || low === 'permissions-global-settings-option' || low.includes('global-settings')) return 'globe';
 const pre = 'permissions-preset-option-';
 if (!low.startsWith(pre)) return '';
 const t = low.slice(pre.length);
@@ -90,7 +90,7 @@ if (!c) return '';
 for (const [preset, re] of TEXT_PRESET_RULES) if (re.test(c)) return preset;
 return '';
 }
-// @host-compat: read React Fiber props safely with cached fiber key
+// cached Fiber reader
 function readReactFiber(el) {
 if (!el || typeof el !== 'object') return null;
 if (cachedFiberKey && el[cachedFiberKey]) return el[cachedFiberKey];
@@ -354,12 +354,12 @@ if(!el&&isFn(doc.createElement)){el=doc.createElement('style');el.id=STYLE_ID;sa
 if(el&&(sig!==lastCssSig||!el.textContent)){el.textContent=buildVisualAccentsCss(opt);lastCssSig=sig;}
 return el;
 }
-const isGone=()=>st.status==='destroyed',duoOn=()=>st.permTone===DU;
+const isGone=()=>st.status==='destroyed',isBor=()=>ga(doc?.documentElement,'data-ag-theme-id')==='borealis',duoOn=()=>st.permTone===DU&&!isBor();
 function aRO(){
 if(rootObs||st.status!=='active'||!doc?.documentElement)return;
 const MO=win?.MutationObserver||(typeof MutationObserver!=='undefined'?MutationObserver:null);
 if(!isFn(MO))return;
-try{rootObs=new MO(()=>{if(st.status==='active'){eSty();if(duoOn())sScan();}});rootObs.observe(doc.documentElement,{attributes:!0,attributeFilter:ROOT_ATTR_FILTER});}catch{rootObs=null;}
+try{rootObs=new MO(()=>{if(st.status==='active'){if(isBor())return clearIcons();eSty();if(duoOn())sScan();}});rootObs.observe(doc.documentElement,{attributes:!0,attributeFilter:ROOT_ATTR_FILTER});}catch{rootObs=null;}
 }
 const dRO=()=>{if(rootObs){try{rootObs.disconnect?.();}catch{}rootObs=null;}};
 const saDiff=(n,k,val)=>{if(ga(n,k)!==val)sa(n,k,val);};
@@ -398,7 +398,7 @@ return count;
 function sScan(){if(isGone()||!duoOn()||scanT)return;scanT=setTimeout(()=>{scanT=0;scanNow();},24);if(scanT&&isFn(scanT.unref))scanT.unref();}
 function dBus(){if(unsub){try{unsub();}catch{}unsub=null;}if(popBound){try{win?.removeEventListener?.('popstate',sScan);}catch{}popBound=!1;}if(scanT){clearTimeout(scanT);scanT=0;}}
 const permAnc=nd=>{for(let c=nd,n=0;c&&n<6;c=c.parentElement||c.parentNode,n++)if(c.nodeType===1&&isPermTid(ga(c,TI)))return c;return null;};
-const expK=anc=>ga(anc,TI)==='permissions-global-settings-option'?'globe':detectPresetFromElement(anc,ga(anc,TI)==='permissions-selector-trigger');
+const expK=anc=>{const t=ga(anc,TI);return t==='permissions-use-global-settings'||t==='permissions-global-settings-option'?'globe':detectPresetFromElement(anc,t==='permissions-selector-trigger');};
 function isTextZone(nd){
 for(let c=nd,n=0;c&&n<10;c=c.parentElement||c.parentNode,n++){
 if(c.nodeType!==1)continue;
@@ -449,7 +449,7 @@ function sync(nextCfg){
 const cfg=nextCfg&&typeof nextCfg==='object'?nextCfg:{};
 lastCfg=cfg;
 const nb=normalizeBubbleStyle(cfg.userBubbleStyle),np=normalizePermTone(cfg.permissionIconTone);
-if(nb===CL&&np==='off'){destroy();return getStatus();}
+if((nb===CL&&np==='off')||isBor()){destroy();return getStatus();}
 st.status='active';st.bubbleStyle=nb;st.permTone=np;eSty();aRO();
 const html=doc?.documentElement;
 if(nb===CL)ra(html,ATTR_BUBBLE);else saDiff(html,ATTR_BUBBLE,nb);

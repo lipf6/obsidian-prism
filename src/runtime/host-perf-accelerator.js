@@ -220,9 +220,17 @@ const clrView = () => {
 if (viewRaf) { safe(() => win?.cancelAnimationFrame?.(viewRaf)); viewRaf = 0; }
 if (viewTmr) { safe(() => (win?.clearTimeout || clearTimeout)(viewTmr)); viewTmr = 0; }
 };
-const pickTurnContainer = (turnCtx) => (turnCtx.turns.length ? (turnCtx.container || turnCtx.convView || null) : null);
-const resyncTurns = () => { const t = resolveTurnContainerAndTurns(doc); syncStreamingState(t); return t; };
-const flushView = () => { viewRaf = viewTmr = 0; if (state.status === 'active') reconcileAllTracked(resyncTurns()); };
+const pickTurnContainer=(tc)=>(tc.turns.length?(tc.container||tc.convView||null):null);
+const resyncTurns=()=>{const t=resolveTurnContainerAndTurns(doc);syncStreamingState(t);return t;};
+const isBusGuarded=()=>Boolean(win?.__agPrismDomBus?.isTransitionGuarded?.());
+let lastViewFlushAt=0;
+const flushView=()=>{
+viewRaf=viewTmr=0;if(state.status!=='active')return;
+if(isBusGuarded()){viewTmr=(win?.setTimeout||setTimeout)(flushView,160);return;}
+const now=Date.now();
+if(state.streamingActive&&lastViewFlushAt&&now-lastViewFlushAt<120){viewTmr=(win?.setTimeout||setTimeout)(flushView,120);return;}
+lastViewFlushAt=now;reconcileAllTracked(resyncTurns());
+};
 const detachViewObserver = () => { clrView(); viewMo = discMo(viewMo); observedView = null; };
 const clearHistSet = () => { clrSetAttr(histNodes, ATTR_HIST); histNodes.clear(); };
 function clearHistMarks() {
@@ -248,151 +256,164 @@ for (const node of nextHist) histNodes.add(node);
 state.histTurnsCount = histNodes.size;
 return turnCtx;
 }
-const observeTrackEl = (obs, el) => { if (obs && !observedSet.has(el)) safe(() => { obs.observe(el); observedSet.add(el); }); };
-const getMoCtor = () => win?.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
-const syncCounts = () => { state.observedCount = trackedNodes.size; state.offscreenCount = offscreenNodes.size; };
-function scanAnimations(turnCtxArg = null) {
-if (state.status !== 'active' || !doc) return;
-const obs = ensureIo(), turnCtx = turnCtxArg || resolveTurnContainerAndTurns(doc);
-lastTurnContainer = pickTurnContainer(turnCtx); hasInitialScan = true;
-const liveSet = new Set([...qsa(doc, ANIM_SELECTOR), ...qsa(doc, '[aria-expanded="false"]')].filter(matchesTrackSelector)), exemptMemo = new WeakMap();
-for (const prev of [...trackedNodes]) if (!liveSet.has(prev) || prev.isConnected === false) untrackNode(prev, obs);
-for (const el of liveSet) { trackedNodes.add(el); reconcileOffscreenNode(el, turnCtx, exemptMemo); observeTrackEl(obs, el); }
+const observeTrackEl=(obs,el)=>{if(obs&&!observedSet.has(el))safe(()=>{obs.observe(el);observedSet.add(el);});};
+const getMoCtor=()=>win?.MutationObserver||(typeof MutationObserver!=='undefined'?MutationObserver:null);
+const syncCounts=()=>{state.observedCount=trackedNodes.size;state.offscreenCount=offscreenNodes.size;};
+function scanAnimations(tArg=null,scoped=false){
+if(state.status!=='active'||!doc)return;
+const obs=ensureIo(),tc=tArg||resolveTurnContainerAndTurns(doc);
+lastTurnContainer=pickTurnContainer(tc);hasInitialScan=true;
+const live=new Set([...qsa(scoped&&tc.convView?tc.convView:doc,ANIM_SELECTOR),...qsa(tc.convView||doc,'[aria-expanded="false"]')].filter(matchesTrackSelector)),em=new WeakMap();
+for(const p of[...trackedNodes])if(!live.has(p)||p.isConnected===false)untrackNode(p,obs);
+for(const el of live){trackedNodes.add(el);reconcileOffscreenNode(el,tc,em);observeTrackEl(obs,el);}
 syncCounts();
 }
-function scanNow() {
-if (state.status !== 'active') return getStatus();
+function scanNow(){
+if(state.status!=='active')return getStatus();
 ensureStyleTag();
-const rootEl = docRoot();
-syncFlag(rootEl, ATTR_HOST_PERF, true); syncFlag(rootEl, ATTR_PUBLIC_HP, true); syncBlurState();
+const rootEl=docRoot();
+syncFlag(rootEl,ATTR_HOST_PERF,true);syncFlag(rootEl,ATTR_PUBLIC_HP,true);syncBlurState();
 scanAnimations(resyncTurns());
 return getStatus();
 }
-function attachViewObserver(targetContainer) {
-if (!targetContainer || state.status !== 'active') { detachViewObserver(); return; }
-if (observedView === targetContainer && viewMo) return;
+function attachViewObserver(targetContainer){
+if(!targetContainer||state.status!=='active'){detachViewObserver();return;}
+if(observedView===targetContainer&&viewMo)return;
 detachViewObserver();
-const MO = getMoCtor();
-if (!isFn(MO)) return;
-safe(() => {
-viewMo = new MO(() => {
-if (state.status !== 'active' || viewRaf || viewTmr) return;
-if (isFn(win?.requestAnimationFrame)) viewRaf = win.requestAnimationFrame(flushView);
-else viewTmr = (win?.setTimeout || setTimeout)(flushView, 16);
+const MO=getMoCtor();
+if(!isFn(MO))return;
+safe(()=>{
+viewMo=new MO(()=>{
+if(state.status!=='active'||viewRaf||viewTmr)return;
+if(isFn(win?.requestAnimationFrame))viewRaf=win.requestAnimationFrame(flushView);
+else viewTmr=(win?.setTimeout||setTimeout)(flushView,16);
 });
-viewMo.observe(targetContainer, { childList: true }); observedView = targetContainer;
+viewMo.observe(targetContainer,{childList:true});observedView=targetContainer;
 });
 }
-function collectAnimInSubtree(node, outSet) {
-if (!node || (node.nodeType && node.nodeType !== 1)) return;
-if (matchesTrackSelector(node)) outSet.add(node);
-for (const el of qsa(node, TRACK_SELECTOR)) if (matchesTrackSelector(el)) outSet.add(el);
+function collectAnimInSubtree(node,outSet){
+if(!node||(node.nodeType&&node.nodeType!==1))return;
+if(matchesTrackSelector(node))outSet.add(node);
+for(const el of qsa(node,TRACK_SELECTOR))if(matchesTrackSelector(el))outSet.add(el);
 }
-function handleDomBusRecords(recs) {
-if (state.status !== 'active' || !doc) return;
-if (!hasInitialScan) { scanNow(); return; }
-const list = Array.isArray(recs) ? recs : [];
-const turnCtx = resolveTurnContainerAndTurns(doc, lastTurnContainer?.isConnected ? lastTurnContainer : null);
-const nextContainer = pickTurnContainer(turnCtx);
-if (state.streamingActive || ga(doc.documentElement, ATTR_STREAM_ACTIVE) === '1') syncStreamingState(turnCtx);
-if (nextContainer !== lastTurnContainer) { lastTurnContainer = nextContainer; scanAnimations(turnCtx); return; }
-const obs = ensureIo(), toAdd = new Set(), toRemove = new Set(), toReconcile = new Set();
-let needsStreamResync = false;
-for (const m of list) {
-if (!m) continue;
-if (m.type === 'childList') {
-const scanNodes = (nodes, out, chk) => {
-for (const nd of nodes || []) {
-if (chk && (!nd || nd.isConnected === false)) continue;
-collectAnimInSubtree(nd, out);
-if (state.streamingActive && !needsStreamResync && hasExemptRunningIndicator(nd)) needsStreamResync = true;
+function handleDomBusRecords(recs){
+if(state.status!=='active'||!doc)return;
+if(!hasInitialScan){scanNow();return;}
+if(isBusGuarded()){
+const b0=win?.__agPrismDomBus;
+if(isFn(b0?.scheduleTask))b0.scheduleTask('hp:route-scan',()=>state.status==='active'&&!isBusGuarded()&&scanAnimations(resolveTurnContainerAndTurns(doc),true),{priority:'background',delay:180});
+return;
+}
+const list=Array.isArray(recs)?recs:[];
+const turnCtx=resolveTurnContainerAndTurns(doc,lastTurnContainer?.isConnected?lastTurnContainer:null);
+const nextContainer=pickTurnContainer(turnCtx);
+if(state.streamingActive||ga(doc.documentElement,ATTR_STREAM_ACTIVE)==='1')syncStreamingState(turnCtx);
+if(nextContainer!==lastTurnContainer){
+lastTurnContainer=nextContainer;
+const b=win?.__agPrismDomBus;
+if(isFn(b?.scheduleTask))b.scheduleTask('hp:route-scan',()=>state.status==='active'&&scanAnimations(resolveTurnContainerAndTurns(doc),true),{priority:'background'});
+else scanAnimations(turnCtx,true);
+return;
+}
+const obs=ensureIo(),toAdd=new Set(),toRemove=new Set(),toReconcile=new Set();
+let needsStreamResync=false;
+for(const m of list){
+if(!m)continue;
+if(m.type==='childList'){
+const scanNodes=(nodes,out,chk)=>{
+for(const nd of nodes||[]){
+if(chk&&(!nd||nd.isConnected===false))continue;
+collectAnimInSubtree(nd,out);
+if(state.streamingActive&&!needsStreamResync&&hasExemptRunningIndicator(nd))needsStreamResync=true;
 }
 };
-scanNodes(m.removedNodes, toRemove, 0); scanNodes(m.addedNodes, toAdd, 1);
-if (state.streamingActive && m.target && (m.target === nextContainer || m.target === turnCtx.convView)) needsStreamResync = true;
-} else if (m.type === 'attributes' && m.target) {
-const tgt = m.target;
-if (m.attributeName === 'aria-expanded') {
-if (matchesTrackSelector(tgt)) {
-if (!trackedNodes.has(tgt) && tgt.isConnected !== false) toAdd.add(tgt);
-else if (trackedNodes.has(tgt)) toReconcile.add(tgt);
-} else if (trackedNodes.has(tgt) && !matchesAnimSelector(tgt)) toRemove.add(tgt);
-} else {
-if (trackedNodes.has(tgt)) toReconcile.add(tgt);
-for (const el of qsa(tgt, TRACK_SELECTOR)) if (matchesTrackSelector(el)) {
-if (trackedNodes.has(el)) toReconcile.add(el); else if (el.isConnected !== false) toAdd.add(el);
+scanNodes(m.removedNodes,toRemove,0);scanNodes(m.addedNodes,toAdd,1);
+if(state.streamingActive&&m.target&&(m.target===nextContainer||m.target===turnCtx.convView))needsStreamResync=true;
+}else if(m.type==='attributes'&&m.target){
+const tgt=m.target;
+if(m.attributeName==='aria-expanded'){
+if(matchesTrackSelector(tgt)){
+if(!trackedNodes.has(tgt)&&tgt.isConnected!==false)toAdd.add(tgt);
+else if(trackedNodes.has(tgt))toReconcile.add(tgt);
+}else if(trackedNodes.has(tgt)&&!matchesAnimSelector(tgt))toRemove.add(tgt);
+}else{
+if(trackedNodes.has(tgt))toReconcile.add(tgt);
+for(const el of qsa(tgt,TRACK_SELECTOR))if(matchesTrackSelector(el)){
+if(trackedNodes.has(el))toReconcile.add(el);else if(el.isConnected!==false)toAdd.add(el);
 }
 }
-if (state.streamingActive && STREAM_RESYNC_ATTRS.has(m.attributeName)) needsStreamResync = true;
+if(state.streamingActive&&STREAM_RESYNC_ATTRS.has(m.attributeName))needsStreamResync=true;
 }
 }
-if (needsStreamResync) syncStreamingState(turnCtx);
-for (const prev of [...trackedNodes]) if ((prev.isConnected === false || toRemove.has(prev)) && !toAdd.has(prev)) untrackNode(prev, obs);
-const exemptMemo = new WeakMap();
-for (const el of toAdd) { if (el.isConnected !== false) { trackedNodes.add(el); observeTrackEl(obs, el); toReconcile.add(el); } }
-if (needsStreamResync) for (const node of trackedNodes) toReconcile.add(node);
-for (const el of toReconcile) if (trackedNodes.has(el)) reconcileOffscreenNode(el, turnCtx, exemptMemo);
+if(needsStreamResync)syncStreamingState(turnCtx);
+for(const prev of[...trackedNodes])if((prev.isConnected===false||toRemove.has(prev))&&!toAdd.has(prev))untrackNode(prev,obs);
+const exemptMemo=new WeakMap();
+for(const el of toAdd){if(el.isConnected!==false){trackedNodes.add(el);observeTrackEl(obs,el);toReconcile.add(el);}}
+if(needsStreamResync)for(const node of trackedNodes)toReconcile.add(node);
+for(const el of toReconcile)if(trackedNodes.has(el))reconcileOffscreenNode(el,turnCtx,exemptMemo);
 syncCounts();
 }
-function attachObservers() {
-const rootEl = docRoot();
-if (state.status !== 'active' || !rootEl) return;
-const MO = getMoCtor();
-if (!rootMo && isFn(MO)) {
-safe(() => {
-rootMo = new MO(() => {
-if (state.status !== 'active') return;
+function attachObservers(){
+const rootEl=docRoot();
+if(state.status!=='active'||!rootEl)return;
+const MO=getMoCtor();
+if(!rootMo&&isFn(MO)){
+safe(()=>{
+rootMo=new MO(()=>{
+if(state.status!=='active')return;
 syncBlurState();
-const turnCtx = resyncTurns();
-if (pickTurnContainer(turnCtx) !== lastTurnContainer || !hasInitialScan) { scanAnimations(turnCtx); return; }
+if(isBusGuarded())return;
+const turnCtx=resyncTurns();
+if(pickTurnContainer(turnCtx)!==lastTurnContainer||!hasInitialScan){scanAnimations(turnCtx);return;}
 reconcileAllTracked(turnCtx);
 });
-rootMo.observe(rootEl, { attributes: true, attributeFilter: [ATTR_STREAM_ACTIVE, ATTR_WIN_BLUR, ATTR_PERF_MODE] });
+rootMo.observe(rootEl,{attributes:true,attributeFilter:[ATTR_STREAM_ACTIVE,ATTR_WIN_BLUR,ATTR_PERF_MODE]});
 });
 }
-if (!blurBound) { blurBound = true; toggleBlurListeners(true); }
-const bus = win?.__agPrismDomBus;
-if (!domBusUnsub && isFn(bus?.subscribe)) {
-safe(() => {
-domBusUnsub = bus.subscribe('host-perf-accelerator', handleDomBusRecords, {
-doc, win, priority: 'low', throttleMs: 60,
-observeOptions: { childList: true, subtree: true, attributes: true, attributeFilter: BUS_ATTR_FILTER },
+if(!blurBound){blurBound=true;toggleBlurListeners(true);}
+const bus=win?.__agPrismDomBus;
+if(!domBusUnsub&&isFn(bus?.subscribe)){
+safe(()=>{
+domBusUnsub=bus.subscribe('host-perf-accelerator',handleDomBusRecords,{
+doc,win,priority:'low',throttleMs:60,
+observeOptions:{childList:true,subtree:true,attributes:true,attributeFilter:BUS_ATTR_FILTER},
 });
 });
 }
 }
-function detachObservers() {
-io = discMo(io); observedSet = new WeakSet(); rootMo = discMo(rootMo); detachViewObserver();
-if (domBusUnsub) { safe(domBusUnsub); domBusUnsub = null; }
-if (blurBound) { blurBound = false; toggleBlurListeners(false); }
+function detachObservers(){
+io=discMo(io);observedSet=new WeakSet();rootMo=discMo(rootMo);detachViewObserver();
+if(domBusUnsub){safe(domBusUnsub);domBusUnsub=null;}
+safe(()=>win?.__agPrismDomBus?.cancelTask?.('hp:route-scan'));
+if(blurBound){blurBound=false;toggleBlurListeners(false);}
 }
-function destroy() {
-if (state.status === 'destroyed') return getStatus();
-state.status = 'destroyed'; isWinBlurred = false; state.winBlurred = false;
-detachObservers(); clrSetAttr(trackedNodes, ATTR_OFFSCREEN);
-offscreenNodes.clear(); trackedNodes.clear(); lastIntersectingMap = new WeakMap();
-hasInitialScan = false; lastTurnContainer = null; clearHistMarks();
-safe(() => win?.__agPrismHostMediaReclaim?.destroy?.());
-clrSetAttr(qsa(doc, `[${ATTR_OFFSCREEN}]`), ATTR_OFFSCREEN);
-safe(() => doc?.getElementById?.(STYLE_ID)?.remove?.());
-for (const attr of [ATTR_STREAMING, ATTR_HOST_PERF, ATTR_PUBLIC_HP, ATTR_BLUR, ATTR_HIDDEN]) ra(docRoot(), attr);
-state.observedCount = state.offscreenCount = state.histTurnsCount = 0; state.streamingActive = false;
+function destroy(){
+if(state.status==='destroyed')return getStatus();
+state.status='destroyed';isWinBlurred=false;state.winBlurred=false;
+detachObservers();clrSetAttr(trackedNodes,ATTR_OFFSCREEN);
+offscreenNodes.clear();trackedNodes.clear();lastIntersectingMap=new WeakMap();
+hasInitialScan=false;lastTurnContainer=null;clearHistMarks();
+safe(()=>win?.__agPrismHostMediaReclaim?.destroy?.());
+clrSetAttr(qsa(doc,`[${ATTR_OFFSCREEN}]`),ATTR_OFFSCREEN);
+safe(()=>doc?.getElementById?.(STYLE_ID)?.remove?.());
+for(const attr of[ATTR_STREAMING,ATTR_HOST_PERF,ATTR_PUBLIC_HP,ATTR_BLUR,ATTR_HIDDEN])ra(docRoot(),attr);
+state.observedCount=state.offscreenCount=state.histTurnsCount=0;state.streamingActive=false;
 return getStatus();
 }
-function sync(nextCfg) {
-const cfg = nextCfg && typeof nextCfg === 'object' ? nextCfg : {};
-if (!isEnabledCfg(cfg)) return destroy();
-state.status = 'active';
-state.motionLevel = String(cfg.motionLevel || state.motionLevel || 'ultra');
-state.performanceMode = String(cfg.performanceMode || state.performanceMode || 'balanced');
-if (state.performanceMode !== 'performance') ra(docRoot(), ATTR_BLUR);
-attachObservers(); safe(() => win?.__agPrismHostMediaReclaim?.sync?.(cfg));
+function sync(nextCfg){
+const cfg=nextCfg&&typeof nextCfg==='object'?nextCfg:{};
+if(!isEnabledCfg(cfg))return destroy();
+state.status='active';
+state.motionLevel=String(cfg.motionLevel||state.motionLevel||'ultra');
+state.performanceMode=String(cfg.performanceMode||state.performanceMode||'balanced');
+if(state.performanceMode!=='performance')ra(docRoot(),ATTR_BLUR);
+attachObservers();safe(()=>win?.__agPrismHostMediaReclaim?.sync?.(cfg));
 return scanNow();
 }
-const getStatus = () => ({ ...state });
-const getDebugState = () => ({ destroyed: state.status === 'destroyed', hasIo: Boolean(io), hasRootMo: Boolean(rootMo), hasViewMo: Boolean(viewMo), observedView, hasDomBus: Boolean(domBusUnsub), ...state });
-if (!isEnabledCfg(o.config)) destroy(); else sync(o.config || {});
-return { sync, destroy, scanNow, getStatus, getDebugState, _onIntersect: onIntersect };
+const getStatus=()=>({...state});
+const getDebugState=()=>({destroyed:state.status==='destroyed',hasIo:Boolean(io),hasRootMo:Boolean(rootMo),hasViewMo:Boolean(viewMo),observedView,hasDomBus:Boolean(domBusUnsub),...state});
+if(!isEnabledCfg(o.config))destroy();else sync(o.config||{});
+return{sync,destroy,scanNow,getStatus,getDebugState,_onIntersect:onIntersect};
 }
-return { STYLE_ID, ANIM_SELECTOR, HOST_PERF_CSS, resolveTurnContainerAndTurns, isElementExempt, mountHostPerfAccelerator };
+return{STYLE_ID,ANIM_SELECTOR,HOST_PERF_CSS,resolveTurnContainerAndTurns,isElementExempt,mountHostPerfAccelerator};
 });

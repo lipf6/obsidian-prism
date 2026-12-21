@@ -88,7 +88,7 @@ test('light-theme overlays avoid specificity inversion and dark fallback leaks a
   //    must NOT be stripped transparent by the inner bare-[role="menu"] reset rule (fixes transparent submenu in host palette).
   const nestedMenuResetLine = baseSection
     .split(/\r?\n/)
-    .find((l) => l.includes('& .agy-overlay [role="menu"]') && l.includes('background:transparent'));
+    .find((l) => l.includes('& .agy-overlay [role="menu"]') && (l.includes('background:transparent') || l.includes('background:0 0')));
   assert.ok(nestedMenuResetLine, 'inner [role="menu"] reset rule should remain intact');
   assert.ok(
     nestedMenuResetLine.includes(':not(.agy-overlay)'),

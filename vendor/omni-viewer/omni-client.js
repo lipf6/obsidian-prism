@@ -26,7 +26,7 @@
   const G = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : {});
   const _urlPathMod = G.__agPrismOmniUrlPath || (typeof module === 'object' && typeof require === 'function' ? require('./omni-url-path.js') : null);
   const _auxOverlayMod = G.__agPrismOmniAuxOverlay || (typeof module === 'object' && typeof require === 'function' ? require('./omni-aux-overlay.js') : null);
-  const VERSION = '1.1.0-beta.6';
+  const VERSION = '1.1.1';
   const STYLE_EL_ID = 'ag-prism-omni-css';
   const HL_URL_NAME = 'ag-omni-url';
   const HL_PATH_NAME = 'ag-omni-path';
@@ -340,6 +340,8 @@
       };
       const rawPalette = getAttr('data-ag-cs-palette', 'obsidian');
       return {
+        themeId: getAttr('data-ag-theme-id', ''),
+        borealisPreset: getAttr('data-ag-borealis-preset', ''),
         theme: getAttr('data-ag-cs-theme', 'dark') === 'light' ? 'light' : 'dark',
         palette: rawPalette === 'claude' ? 'warm' : rawPalette,
         lightPreset: getAttr('data-ag-cs-light-preset', 'crystal'),
@@ -810,6 +812,8 @@
         ['theme', vs.theme], ['palette', vs.palette], ['lightPreset', vs.lightPreset],
         ['accent', vs.accent], ['corners', vs.corners], ['lang', vs.lang],
       ];
+      if (vs.themeId) pairs.push(['themeId', vs.themeId]);
+      if (vs.borealisPreset) pairs.push(['borealisPreset', vs.borealisPreset]);
       if (opts.embed) pairs.push(['embed', String(opts.embed)]);
       if (W?.location?.origin && W.location.origin !== 'null') pairs.push(['parentOrigin', String(W.location.origin)]);
       if (opts.name) pairs.push(['name', String(opts.name)]);
@@ -827,7 +831,14 @@
       try {
         const cs = D?.documentElement && typeof W?.getComputedStyle === 'function' ? W.getComputedStyle(D.documentElement) : null;
         if (!cs) return out;
-        for (const k of ['--ag-cs-tonal-0', '--ag-cs-tonal-1', '--ag-cs-tonal-2', '--ag-cs-tonal-3', '--font-sans', '--ag-prism-bg-popover', '--ag-prism-border-default', '--ag-prism-text-primary']) {
+        for (const k of [
+          '--ag-cs-tonal-0', '--ag-cs-tonal-1', '--ag-cs-tonal-2', '--ag-cs-tonal-3', '--font-sans',
+          '--ag-prism-bg-popover', '--ag-prism-border-default', '--ag-prism-text-primary',
+          '--ag-borealis-shell', '--ag-borealis-canvas', '--ag-borealis-surface', '--ag-borealis-surface-high',
+          '--ag-borealis-well', '--ag-borealis-hover', '--ag-borealis-ink-1', '--ag-borealis-ink-2', '--ag-borealis-ink-3',
+          '--ag-borealis-border-soft', '--ag-borealis-shadow-e2', '--ag-borealis-shadow-e3',
+          '--ag-borealis-sans', '--ag-borealis-mono', '--ag-borealis-scroll-thumb', '--ag-borealis-scroll-hover',
+        ]) {
           const v = String(cs.getPropertyValue(k) || '').trim();
           if (v) out[k] = v;
         }
@@ -836,10 +847,10 @@
     }
 
     function buildSyncPayload(sessionOverride) {
-      const { theme, palette, lightPreset, accent, corners, lang } = readVisualState();
+      const { theme, palette, lightPreset, accent, corners, lang, themeId, borealisPreset } = readVisualState();
       return {
         type: 'ag-prism-workbench-sync',
-        theme, palette, lightPreset, accent, corners, lang,
+        theme, palette, lightPreset, accent, corners, lang, themeId, borealisPreset,
         cssVariables: readHostCssVariables(),
         path: sessionOverride?.filePath || '',
         ...(typeof sessionOverride?.floatingComposerInset === 'number' ? { floatingComposerInset: sessionOverride.floatingComposerInset } : {}),
@@ -2046,7 +2057,7 @@ if (artifactPolishCtl) { try { artifactPolishCtl.destroy(); } catch (_) {} artif
 function getDomBus() { return (W && (W.__agDomBus || W.__agPrismDomBus)) || null; }
 function ensureRootAttrObserver() {
 if (!D?.documentElement || !W || rootAttrObserver) return;
-const rootAttrFilter = ['data-ag-cs-theme', 'data-ag-cs-palette', 'data-ag-cs-light-preset', 'data-ag-cs-accent', 'data-ag-cs-corners', 'data-ag-cs-motion', 'data-ag-cs-lang', 'data-ag-prism-omni', 'data-ag-prism-link-target'];
+const rootAttrFilter = ['data-ag-theme-id', 'data-ag-borealis-polarity', 'data-ag-borealis-preset', 'data-ag-cs-theme', 'data-ag-cs-palette', 'data-ag-cs-light-preset', 'data-ag-cs-accent', 'data-ag-cs-corners', 'data-ag-cs-motion', 'data-ag-cs-lang', 'data-ag-prism-omni', 'data-ag-prism-link-target'];
 const onRootAttrs = (mutations) => {
 let needSync = false;
 for (const m of mutations) {

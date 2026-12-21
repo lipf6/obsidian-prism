@@ -5,6 +5,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { readBoundedRegularFileSync } = require('../utils/fs-safe.cjs');
 const { PERIODIC_3D_ONLY_FILES } = require('../channels/builders-studio.cjs');
 const {
   DEFAULT_SYNC_SUBDIRS,
@@ -16,17 +17,28 @@ const {
 } = require('../utils/sync-manifest.cjs');
 
 const INSTALL_MANIFEST_FILENAME = 'install-manifest.json';
+const MAX_INSTALL_MANIFEST_BYTES = 4 * 1024 * 1024;
 const INSTALL_MANIFEST_SCHEMA_VERSION = 2;
 const INSTALL_MANIFEST_LAYOUT_VERSION = 2;
 const VALID_SCOPES = Object.freeze(['install', 'plugin', 'both']);
 const PERIODIC_3D_ONLY_PATHS = Object.freeze(PERIODIC_3D_ONLY_FILES.map((name) => `vendor/periodic-picker/${name}`));
+const THEME_PACK_DLC_PREFIXES = Object.freeze(['vendor/borealis/']);
+const THEME_PACK_BRIDGE_KEEP = new Set(['vendor/borealis/borealis-asset-bridge.js', 'src/runtime/theme-asset-bridge.js']);
 
 function isPeriodic3dSourcePath(relPath) {
   return PERIODIC_3D_ONLY_PATHS.includes(relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase());
 }
 
-function shouldExcludeSyncRelPath(relPath) {
-  return shouldExcludeBaseSyncRelPath(relPath) || isPeriodic3dSourcePath(relPath);
+function isThemePackDlcSourcePath(relPath) {
+  const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase().replace(/^native-plugin\//, '');
+  if (!clean || THEME_PACK_BRIDGE_KEEP.has(clean)) return false;
+  return clean === 'vendor/borealis' || THEME_PACK_DLC_PREFIXES.some((pre) => clean.startsWith(pre));
+}
+
+function shouldExcludeSyncRelPath(relPath, opts = null) {
+  if (shouldExcludeBaseSyncRelPath(relPath) || isPeriodic3dSourcePath(relPath)) return true;
+  const allowDevTheme = opts?.includeThemePackDlcSources === true || process.env.PRISM_LOCAL_DLC_DEV === '1';
+  return !allowDevTheme && isThemePackDlcSourcePath(relPath);
 }
 
 function collectManagedSubdirFiles(rootDir, subDir, opts) {
@@ -55,6 +67,7 @@ const PURGE_DATA_FILES = Object.freeze([
   'obsidian-prism-network-proxy.json',
   'obsidian-prism-we-props.json',
   'obsidian-prism-drafts.json',
+  'obsidian-prism-mascot-bond.json',
 ]);
 const DEFAULT_OBSOLETE_PATHS = Object.freeze([
   // 历史已退役模块（原 Swarm 独立包与废弃壁纸 Studio 独立网页前端，仓内已清零）
@@ -90,12 +103,66 @@ const DEFAULT_OBSOLETE_PATHS = Object.freeze([
   'src/daemon/wallpaper-scene-tex.mjs',
   'src/daemon/wallpaper-scene-util.mjs',
   ...PERIODIC_3D_ONLY_PATHS,
+  // 已迁出至独立私有仓/签名 DLC 的 Borealis 主题旧源码（安全清理老插件目录残留）
+  'vendor/borealis/assets/google-sans-flex-latin-full-normal.woff2',
+  'vendor/borealis/assets/sticker_banana.png',
+  'vendor/borealis/assets/sticker_lab_tag.png',
+  'vendor/borealis/assets/velvet_micro_normal_2k.webp',
+  'vendor/borealis/assets/velvet_micro_pile_2k.webp',
+  'vendor/borealis/borealis-account-hero.js',
+  'vendor/borealis/borealis-action-orb.js',
+  'vendor/borealis/borealis-ambient-stage.js',
+  'vendor/borealis/borealis-asset-bridge.js',
+  'vendor/borealis/borealis-bus-router.js',
+  'vendor/borealis/borealis-celebrate-fx.js',
+  'vendor/borealis/borealis-ceramic-audio.js',
+  'vendor/borealis/borealis-client.js',
+  'vendor/borealis/borealis-composer-attachments.js',
+  'vendor/borealis/borealis-conversation-fx.js',
+  'vendor/borealis/borealis-dock-themes-slot.js',
+  'vendor/borealis/borealis-home-living.js',
+  'vendor/borealis/borealis-home-popovers.js',
+  'vendor/borealis/borealis-home-stage.js',
+  'vendor/borealis/borealis-home-theater.js',
+  'vendor/borealis/borealis-icon-kit.js',
+  'vendor/borealis/borealis-icons-status.js',
+  'vendor/borealis/borealis-model-fiber.js',
+  'vendor/borealis/borealis-model-picker.js',
+  'vendor/borealis/borealis-prism-compat.js',
+  'vendor/borealis/borealis-quick-settings.js',
+  'vendor/borealis/borealis-session-masthead.js',
+  'vendor/borealis/borealis-styles-composer.css',
+  'vendor/borealis/borealis-styles-home.css',
+  'vendor/borealis/borealis-styles-host-native.css',
+  'vendor/borealis/borealis-styles-islands.css',
+  'vendor/borealis/borealis-styles-living.css',
+  'vendor/borealis/borealis-styles-motion.css',
+  'vendor/borealis/borealis-styles-prism-addons.css',
+  'vendor/borealis/borealis-styles-sidebar.css',
+  'vendor/borealis/borealis-styles-tokens.css',
+  'vendor/borealis/borealis-styles-workspace.css',
+  'vendor/borealis/borealis-swarm-glyphs.js',
+  'vendor/borealis/borealis-user-profile.js',
+  'vendor/borealis/borealis-workspace-fx.js',
+  'vendor/borealis/engines/borealis-fluid-stage.bundle.js',
+  'vendor/borealis/engines/borealis-kit-status.bundle.js',
+  'vendor/borealis/engines/borealis-orb-v7.bundle.js',
+  'vendor/borealis/engines/borealis-props-3d.bundle.js',
 ]);
 const ATOMIC_UPGRADE_RETRY_BACKOFFS_MS = Object.freeze([100, 250, 500]);
 
 function computeBufferSha256(buf) {
   const raw = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf ?? ''), 'utf8');
   return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+function hashBoundedInstallFile(filePath, expectedBytes) {
+  try {
+    const bytes = readBoundedRegularFileSync(filePath, expectedBytes);
+    return bytes.length === expectedBytes ? computeBufferSha256(bytes) : 'unexpected size';
+  } catch {
+    return 'unreadable';
+  }
 }
 
 function computeFileSha256(filePath) {
@@ -156,7 +223,7 @@ function buildInstallManifest({
     if (!item || typeof item !== 'object') continue;
     const rawPath = String(item.path ?? item.name ?? '').replace(/\\/g, '/');
     if (!isSafeManagedRelPath(rawPath)) throw new Error(`Unsafe managed entry path in manifest: "${rawPath}"`);
-    if (isPeriodic3dSourcePath(rawPath)) continue;
+    if (isPeriodic3dSourcePath(rawPath) || isThemePackDlcSourcePath(rawPath)) continue;
     const scope = VALID_SCOPES.includes(item.scope) ? item.scope : 'plugin';
     let sha256 = typeof item.sha256 === 'string' ? item.sha256.trim().toLowerCase() : '';
     let size = Number.isInteger(item.size) && item.size >= 0 ? item.size : -1;
@@ -198,13 +265,18 @@ function buildInstallManifest({
   };
 }
 
-function readInstallManifestFromDir(dirPath) {
+function readInstallManifestFromDir(dirPath, { requireSafeRead = false } = {}) {
   if (!dirPath) return null;
   const manifestPath = path.join(dirPath, INSTALL_MANIFEST_FILENAME);
+  let bytes;
   try {
-    const st = fs.lstatSync(manifestPath);
-    if (st.isSymbolicLink() || !st.isFile()) return null;
-    const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, ''));
+    bytes = readBoundedRegularFileSync(manifestPath, MAX_INSTALL_MANIFEST_BYTES);
+  } catch (err) {
+    if (requireSafeRead && err.code !== 'ENOENT') throw err;
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''));
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
@@ -302,7 +374,7 @@ function pruneEmptyParentDirs(filePath, stopRoot) {
     if (cmpCur === cmpStop || !cmpCur.startsWith(prefix)) break;
     try {
       const st = fs.lstatSync(cur);
-      if (st.isSymbolicLink() || !st.isDirectory() || fs.readdirSync(cur).length > 0) break;
+      if (st.isSymbolicLink() || !st.isDirectory()) break;
       fs.rmdirSync(cur);
       cur = path.dirname(cur);
     } catch { break; }
@@ -456,9 +528,8 @@ function applyManifestAtomicUpgrade({
     }
     if (typeof hooks.afterStage === 'function') hooks.afterStage({ stagingDir, deployPlan });
     for (const item of deployPlan) {
-      const actualBuf = fs.readFileSync(item.stageAbs);
-      const actualSha = computeBufferSha256(actualBuf);
-      if (actualBuf.length !== item.entry.size || actualSha !== item.entry.sha256) {
+      const actualSha = hashBoundedInstallFile(item.stageAbs, item.buf.length);
+      if (item.buf.length !== item.entry.size || actualSha !== item.entry.sha256) {
         const err = new Error(`SHA256_MISMATCH for "${item.entry.path}": expected ${item.entry.sha256}, got ${actualSha}`);
         err.code = 'SHA256_MISMATCH';
         throw err;
@@ -532,7 +603,7 @@ function applyManifestAtomicUpgrade({
     // Stage 4: 完整性复核
     if (typeof hooks.beforeVerify === 'function') hooks.beforeVerify({ targetDir: absTarget, deployPlan });
     for (const item of deployPlan) {
-      const diskSha = computeFileSha256(item.destAbs);
+      const diskSha = hashBoundedInstallFile(item.destAbs, item.buf.length);
       if (diskSha !== item.entry.sha256) {
         const err = new Error(`POST_COMMIT_VERIFY_FAILED for "${item.entry.path}": expected ${item.entry.sha256}, got ${diskSha}`);
         err.code = 'POST_COMMIT_VERIFY_FAILED';
@@ -584,6 +655,7 @@ module.exports = {
   computeFileSha256,
   isSafeManagedRelPath,
   isPeriodic3dSourcePath,
+  isThemePackDlcSourcePath,
   shouldExcludeSyncRelPath,
   normalizeSyncSubdirs,
   collectManagedSubdirFiles,

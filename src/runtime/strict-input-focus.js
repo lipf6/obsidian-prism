@@ -14,6 +14,7 @@
   const EXCLUDED_TIDS = new Set(['ag-prism-dock-host', 'conversation-list-sidebar', 'prism-prompt-enhancer-panel']);
   const EXCLUDED_IDS = new Set(['ag-cs-settings-sec', 'ag-prism-periodic-picker-root']);
   const SEND_TIDS = new Set(['input-send-button', 'send-button']), FOOTER_TIDS = new Set(['composer-footer', 'agent-input-footer', 'input-box-bottom-toolbar']);
+  const SELECTION_ACTION_TIDS = new Set(['selection-quote-button', 'selection-btw-button']);
   const NON_TEXT_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'hidden', 'image', 'range', 'color']);
   const INTERACTIVE_ROLES = new Set(['button', 'menuitem', 'switch', 'slider', 'combobox', 'listbox', 'option']);
   const FOCUS_SHORTCUT_KEYS = new Set(['l', 'k', 'i', '/']), FOCUS_SHORTCUT_CODES = new Set(['KeyL', 'KeyK', 'KeyI', 'Slash']);
@@ -87,6 +88,10 @@
     return FOCUS_SHORTCUT_KEYS.has(key) || FOCUS_SHORTCUT_CODES.has(String(ev.code || ''));
   }
   const isPromptEnhancerControl = (target) => Boolean(walkAncestors(target, 10, (cur) => { const tid = getTid(cur); if (tid === 'prism-prompt-enhancer-btn' || tid === 'prism-prompt-enhancer-restore' || tid === 'prism-prompt-enhancer-replace') return true; }));
+  const isSelectionActionControl = (target) => Boolean(walkAncestors(target, 8, (cur) => {
+    if (SELECTION_ACTION_TIDS.has(getTid(cur))) return true;
+    if (getTag(cur) === 'BUTTON' && walkAncestors(cur, 4, (anc) => (hasCls(anc, 'selection-quote-popup') || hasCls(anc, 'agy-selection-pill') ? true : undefined))) return true;
+  }));
   const isSlashMenuTarget = (target) => Boolean(walkAncestors(target, 12, (cur) => { const tid = getTid(cur), id = getId(cur), role = getAttr(cur, 'role'); if (tid === 'slash-command-menu' || tid.includes('slash') || tid.includes('typeahead') || (role === 'option' && (id.startsWith('typeahead-item-') || getAttr(parentOf(cur), 'role') === 'listbox'))) return true; }));
   const hasSlashMenuOpen = (doc, activeEl) => {
     if (activeEl && (getAttr(activeEl, 'aria-activedescendant') || getAttr(activeEl, 'aria-expanded') === 'true')) return true;
@@ -139,6 +144,7 @@
       const target = normalizeEl(rawTarget);
       if (!target) return { kind: 'outside', container: null };
       if (isPromptEnhancerControl(target)) return { kind: 'enhancer-control', container: null };
+      if (isSelectionActionControl(target)) return { kind: 'selection-action', container: null };
       if (isSlashMenuTarget(target)) return { kind: 'slash-menu', container: null };
       const container = findComposerContainer(target);
       if (!container) {
@@ -158,6 +164,7 @@
       if (!enabled || destroyed || !ev) return;
       const now = getNow(), cls = classifyPointer((isFn(ev.composedPath) ? ev.composedPath()[0] : null) || ev.target);
       if (cls.kind === 'input') return grantAuth(cls.container, authWindowMs, now);
+      if (cls.kind === 'selection-action') return grantAuth(null, authWindowMs, now);
       if (cls.kind === 'slash-menu' || cls.kind === 'enhancer-control') {
         const ae = normalizeEl(doc.activeElement), refEl = cls.kind === 'enhancer-control' ? (authorizedInputEl || ae) : ae;
         if (!gestureRevoked && now >= postSendBlockUntil && isComposerInputElement(refEl)) grantAuth(findComposerContainer(refEl) || refEl, authWindowMs, now);

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 import { PrismDaemon } from '../sidecars/daemon/main.mjs';
-import { buildRendererRpcExpression } from '../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
+import { buildRendererRpcExpression, normalizeRendererSummaries } from '../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
 import { buildUsageDiskCacheSerialized, ensureMetricsCollector } from '../src/daemon/telemetry-cache.mjs';
 import { hasAnyLocalConversationFile } from '../src/daemon/telemetry-service.mjs';
 import { RPC_ROUTE_STORAGE } from '../src/daemon/constants.mjs';
@@ -276,6 +276,22 @@ test('renderer-rpc-adapter preserves older main sessions ahead of massive subage
   };
   const resRedux = await vm.runInNewContext(exprDirect, makeCtx(lsRedux, reduxStore));
   assert.equal(resRedux.ok, true);
+  // Antigravity 2.41.1 can return search results on an empty home page.
+  const search = async (fn, store) => {
+    const res = await vm.runInNewContext(exprMax4096, makeCtx({ ...lsRedux, searchConversations: fn }, store));
+    assert.equal(res.ok, true);
+    return normalizeRendererSummaries(res.data);
+  };
+  const valid = await search(async () => ({ results: [{ cascadeId: mainIds[0] }] }));
+  assert.ok(valid.trajectorySummaries[mainIds[0]]);
+  assert.ok(!valid.truncated);
+  assert.equal((await search(async () => ({}))).truncated, true);
+  assert.equal((await search(async () => ({ results: [], hasMore: true }))).truncated, true);
+  const failedMerge = await search(async () => { throw new Error('offline'); }, reduxStore);
+  assert.equal(failedMerge.truncated, true);
+  assert.ok(failedMerge.trajectorySummaries[mainIds[0]]);
+  assert.equal(normalizeRendererSummaries(resDirect.data).truncated, true);
+  assert.ok(!normalizeRendererSummaries(resMax4096.data).truncated);
   const reduxKeys = Object.keys(resRedux.data.trajectorySummaries);
   assert.equal(reduxKeys.length, 1024);
   for (const id of mainIds) {

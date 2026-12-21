@@ -46,7 +46,7 @@
     else if (RE_ZC.test(base)) brand = 'zcode';
     else if (RE_DS.test(base) || base.includes('深度求索')) brand = 'deepseek';
     else if (RE_GPT.test(base)) brand = 'openai';
-    else if (isOrchestrator || (/\bantigravity\b/.test(base) && !/\b(gemini|neon|argon|carbon|hydrogen|flash)\b/.test(base))) brand = 'antigravity';
+    else if (isOrchestrator || (/\bantigravity\b/.test(base) && !/\b(gemini|neon|argon|carbon|hydrogen|helium|flash)\b/.test(base))) brand = 'antigravity';
 
     const tier = /\b(gpt-oss|fixed)\b|固定/.test(norm) ? 'fixed'
       : /\b(xhigh|extra)\b|超高|极高|超深/.test(norm) ? 'xhigh'

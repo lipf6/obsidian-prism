@@ -1523,7 +1523,7 @@ test('Remote plain HTTP requires explicit allowInsecureHttp opt-in while restric
   });
 
   // 1) Default remote plain http:// is rejected across saveProfile / testProfile / fetchModels / validateAndSaveProfile / validateOutboundProfileUrl
-  const draft = { id: 'relay1', name: 'Relay', protocol: 'openai-compat', baseUrl: 'http://example.com/v1', apiKey: 'sk-relay-secret-111', defaultModel: 'relay-gpt-4o' };
+  const draft = { id: 'relay1', name: 'Relay', protocol: 'openai-compat', baseUrl: 'http://example.com/v1', defaultModel: 'relay-gpt-4o' };
   const saveDenied = svc.saveProfile(draft);
   assert.equal(saveDenied.ok, false);
   assert.equal(saveDenied.code, 'invalid_url');
@@ -1551,8 +1551,32 @@ test('Remote plain HTTP requires explicit allowInsecureHttp opt-in while restric
   await assert.rejects(() => validateOutboundProfileUrl('http://example.com/v1'), /HTTPS/i);
   assert.equal(fetched.length, 0);
 
-  // 2) With allowInsecureHttp: true, full lifecycle succeeds
+  // #437: explicit allowInsecureHttp allows keyed requests on RFC1918/Tailscale LAN IPv4 (never link-local 169.254.* or public HTTP)
+  const lanKeyed = { id: 'lan-437', name: 'LAN Ollama', protocol: 'openai-compat', baseUrl: 'http://192.168.1.10:11434/v1', apiKey: 'sk-lan-437-key', defaultModel: 'qwen', allowInsecureHttp: true, useProxy: false };
+  const lanSaveOk = svc.saveProfile(lanKeyed);
+  assert.equal(lanSaveOk.ok, true, lanSaveOk.error);
+  const linkLocalBlocked = svc.saveProfile({ ...lanKeyed, id: 'll-blocked', baseUrl: 'http://169.254.169.254/v1' });
+  assert.equal(linkLocalBlocked.ok, false);
+  assert.match(linkLocalBlocked.error, /Invalid or unsupported endpoint URL|SSRF|Blocked/i);
+
+  // Explicit allowInsecureHttp: true allows keyed requests on non-loopback plain HTTP; false/omitted refuses them.
   const optInDraft = { ...draft, allowInsecureHttp: true };
+  for (const protocol of ['openai-compat', 'gemini', 'anthropic']) {
+    const deniedKeyed = { ...draft, protocol, apiKey: 'test-only-key', allowInsecureHttp: false };
+    for (const refusal of [
+      svc.saveProfile(deniedKeyed), await svc.testProfile(deniedKeyed),
+      await svc.fetchModels(deniedKeyed), await svc.validateAndSaveProfile(deniedKeyed),
+    ]) {
+      assert.equal(refusal.ok, false);
+      assert.equal(refusal.code, 'insecure_http_blocked');
+      assert.match(refusal.error, /credentials require HTTPS/i);
+      assert.doesNotMatch(JSON.stringify(refusal), /test-only-key/);
+    }
+    const allowedKeyed = svc.saveProfile({ ...optInDraft, id: `opt-${protocol}`, protocol, apiKey: 'test-only-key' });
+    assert.equal(allowedKeyed.ok, true, allowedKeyed.error);
+    svc.deleteProfile(`opt-${protocol}`);
+  }
+  assert.equal(fetched.length, 0);
   const valSaveOk = await svc.validateAndSaveProfile(optInDraft);
   assert.equal(valSaveOk.ok, true, valSaveOk.error);
   assert.equal(valSaveOk.profile.allowInsecureHttp, true);
@@ -1620,7 +1644,7 @@ test('Legacy persisted non-loopback http profiles default allowInsecureHttp to f
         name: 'Legacy Relay',
         protocol: 'openai-compat',
         baseUrl: 'http://216.36.109.246/v1',
-        apiKey: 'sk-legacy-relay-7777',
+        apiKey: '',
         defaultModel: 'old-relay-model',
         timeoutMs: 12000,
         useProxy: true,
@@ -1645,7 +1669,7 @@ test('Legacy persisted non-loopback http profiles default allowInsecureHttp to f
         name: 'Explicit Denied',
         protocol: 'openai-compat',
         baseUrl: 'http://216.36.109.246/v1',
-        apiKey: 'sk-explicit-denied-8888',
+        apiKey: '',
         defaultModel: 'm1',
         allowInsecureHttp: false,
         enabled: true,
@@ -1678,11 +1702,15 @@ test('Legacy persisted non-loopback http profiles default allowInsecureHttp to f
   assert.equal(blockedOmitted.ok, false);
   assert.equal(blockedOmitted.reason, 'http_requires_opt_in');
 
+  const allowedOptedIn = await svc.fetchModels('legacy-opted-in');
+  assert.equal(allowedOptedIn.ok, true, allowedOptedIn.error);
+  assert.deepEqual(allowedOptedIn.models, ['new-relay-model']);
+  assert.equal(svc.getSanitizedState().profiles.find(p => p.id === 'legacy-opted-in').hasApiKey, true);
+
+  const edited = svc.saveProfile({ id: 'legacy-opted-in', defaultModel: 'new-relay-model', clearApiKey: true });
   const fetched = await svc.fetchModels('legacy-opted-in');
   assert.equal(fetched.ok, true, fetched.error);
   assert.deepEqual(fetched.models, ['new-relay-model']);
-
-  const edited = svc.saveProfile({ id: 'legacy-opted-in', defaultModel: 'new-relay-model' });
   assert.equal(edited.ok, true);
   assert.equal(edited.profile.allowInsecureHttp, true);
   assert.equal(edited.profile.defaultModel, 'new-relay-model');
@@ -1702,11 +1730,17 @@ test('Legacy persisted non-loopback http profiles default allowInsecureHttp to f
       { id: 't-http-opt', name: 'Thought HTTP Opt', baseUrl: 'http://216.36.109.246/v1', apiKey: 'sk-thought-opt-999', model: 'm-http-opt', allowInsecureHttp: true },
     ],
   }, null, 2), 'utf8');
-  const svcLegacy = createLlmProfilesService({ configDir: legacyDir });
+  const svcLegacy = createLlmProfilesService({
+    configDir: legacyDir,
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ data: [{ id: 'm-http-opt' }] }) }),
+  });
   const imported = svcLegacy.getSanitizedState();
   assert.equal(imported.profiles.find((p) => p.id === 't-http')?.allowInsecureHttp, false);
   assert.equal(imported.profiles.find((p) => p.id === 't-http-opt')?.allowInsecureHttp, true);
-  assert.equal((await svcLegacy.fetchModels('t-http')).reason, 'http_requires_opt_in');
+  assert.equal((await svcLegacy.fetchModels('t-http')).reason, 'insecure_http_blocked');
+  const legacyOptRes = await svcLegacy.fetchModels('t-http-opt');
+  assert.equal(legacyOptRes.ok, true, legacyOptRes.error);
+  assert.deepEqual(legacyOptRes.models, ['m-http-opt']);
 
   // 3) P1-2: Non-legacy profile in llm-profiles.json omitting allowInsecureHttp keeps false and is blocked on fetch/test
   const nonLegacyDir = mkTmp('prism-llm-nonlegacy-http-');
@@ -1719,7 +1753,7 @@ test('Legacy persisted non-loopback http profiles default allowInsecureHttp to f
         name: 'Manual HTTP',
         protocol: 'openai-compat',
         baseUrl: 'http://216.36.109.246/v1',
-        apiKey: 'sk-manual-http-111',
+        apiKey: '',
         defaultModel: 'm-manual',
         enabled: true,
       },
@@ -1792,7 +1826,7 @@ test('Legacy persisted non-loopback http profiles default allowInsecureHttp to f
   const afterResync = svcResync.getSanitizedState().profiles.find((p) => p.id === 't-resync');
   assert.equal(afterResync?.defaultModel, 'm-2');
   assert.equal(afterResync?.allowInsecureHttp, false, 'Re-sync must preserve existing allowInsecureHttp: false');
-  assert.equal((await svcResync.fetchModels('t-resync')).reason, 'http_requires_opt_in');
+  assert.equal((await svcResync.fetchModels('t-resync')).reason, 'insecure_http_blocked');
 
   // 5) P1-2: Legacy file with root allowInsecureHttp: false keeps migrated profiles allowInsecureHttp: false
   const rootDeniedDir = mkTmp('prism-llm-legacy-root-denied-');
@@ -1809,7 +1843,7 @@ test('Legacy persisted non-loopback http profiles default allowInsecureHttp to f
   const rootDeniedState = svcRootDenied.getSanitizedState();
   assert.equal(rootDeniedState.profiles.length, 1);
   assert.equal(rootDeniedState.profiles[0].allowInsecureHttp, false);
-  assert.equal((await svcRootDenied.testProfile('t-root-denied')).reason, 'http_requires_opt_in');
+  assert.equal((await svcRootDenied.testProfile('t-root-denied')).reason, 'insecure_http_blocked');
 });
 
 test('Proxied remote http endpoint tolerates Clash fake-ip / ENOTFOUND while still blocking DNS rebinding and proxy loopback SSRF', async (t) => {
@@ -1845,7 +1879,6 @@ test('Proxied remote http endpoint tolerates Clash fake-ip / ENOTFOUND while sti
     {
       protocol: 'openai-compat',
       baseUrl: 'http://relay.unresolvable.example/v1',
-      apiKey: 'sk-http-proxy-secret-42',
       useProxy: true,
       allowInsecureHttp: true,
     },
@@ -1856,7 +1889,7 @@ test('Proxied remote http endpoint tolerates Clash fake-ip / ENOTFOUND while sti
   assert.ok(dnsCalls >= 1, 'Local DNS lookup must still run for SSRF / DNS rebinding inspection');
   assert.equal(seenRequests.length, 1);
   assert.equal(seenRequests[0].url, 'http://relay.unresolvable.example/v1/models');
-  assert.equal(seenRequests[0].auth, 'Bearer sk-http-proxy-secret-42');
+  assert.equal(seenRequests[0].auth, '');
   assert.ok(seenRequests[0].proxyAuth.startsWith('Basic '));
 
   // (a2) ENOTFOUND succeeds via proxy and forwards original hostname
@@ -1865,7 +1898,6 @@ test('Proxied remote http endpoint tolerates Clash fake-ip / ENOTFOUND while sti
     {
       protocol: 'openai-compat',
       baseUrl: 'http://relay.unresolvable.example/v1',
-      apiKey: 'sk-http-proxy-secret-42',
       useProxy: true,
       allowInsecureHttp: true,
     },
@@ -2252,7 +2284,7 @@ test('Redteam R2 P1-1 & P1-4: 198.18.0.0/15 literal/direct SSRF blocked, allowUn
     dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
   });
   const pinnedHttpRes = await svc.fetchModels(
-    { protocol: 'openai-compat', baseUrl: 'http://api.example.com/v1', apiKey: 'sk-http-pin', useProxy: true, allowInsecureHttp: true },
+    { protocol: 'openai-compat', baseUrl: 'http://api.example.com/v1', useProxy: true, allowInsecureHttp: true },
     { env: { HTTP_PROXY: `http://127.0.0.1:${hpPort}` }, platform: 'linux' }
   );
   assert.equal(pinnedHttpRes.ok, true, pinnedHttpRes.error);
@@ -2303,7 +2335,7 @@ test('Redteam R2 P1-1 & P1-4: 198.18.0.0/15 literal/direct SSRF blocked, allowUn
     dnsLookup: async () => [{ address: '198.18.0.1', family: 4 }],
   });
   const s5FakeRes = await svcFakeS5.fetchModels(
-    { protocol: 'openai-compat', baseUrl: 'http://fakeip-s5.example/v1', apiKey: 'sk-s5', useProxy: true, allowInsecureHttp: true },
+    { protocol: 'openai-compat', baseUrl: 'http://fakeip-s5.example/v1', useProxy: true, allowInsecureHttp: true },
     { env: { ALL_PROXY: `socks5://127.0.0.1:${s5Port}` }, platform: 'linux' }
   );
   assert.equal(s5FakeRes.ok, true, s5FakeRes.error);
@@ -2509,4 +2541,54 @@ test('Issue #347: LlmProfilesService preserves custom routes without /v1 and pro
     'https://relay.example.com/models',
     'https://relay.example.com/v1/models',
   ]);
+});
+
+test('Profile probe passes all validated dual-stack addresses with autoSelectFamily while keeping DNS single-lookup', async () => {
+  const tmpDir = mkTmp('ag-prism-dual-pin-');
+  try {
+    const svc = createLlmProfilesService({ configDir: tmpDir });
+    let dnsCalls = 0;
+    let capturedOpts = null;
+    const res = await svc.testProfile(
+      { protocol: 'openai-compat', baseUrl: 'https://dual.example/v1', apiKey: 'sk-dual-123456', useProxy: false },
+      {
+        dnsLookup: async () => {
+          dnsCalls += 1;
+          return [
+            { address: '2606:4700::6812:b42', family: 6 },
+            { address: '104.18.10.66', family: 4 },
+          ];
+        },
+        requestImpl: (reqOpts, onRes) => {
+          capturedOpts = reqOpts;
+          const req = new EventEmitter();
+          req.destroy = () => {};
+          req.end = () => {
+            const incoming = new EventEmitter();
+            incoming.statusCode = 200;
+            incoming.complete = true;
+            incoming.resume = () => {};
+            incoming.destroy = () => {};
+            process.nextTick(() => onRes(incoming));
+          };
+          return req;
+        },
+      }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(dnsCalls, 1);
+    assert.equal(capturedOpts.autoSelectFamily, true);
+    assert.equal(capturedOpts.autoSelectFamilyAttemptTimeout, 250);
+    assert.equal(capturedOpts.headers.Host, 'dual.example');
+    assert.equal(capturedOpts.servername, 'dual.example');
+    const allAddrs = await new Promise((resolve, reject) =>
+      capturedOpts.lookup('dual.example', { all: true }, (err, list) => (err ? reject(err) : resolve(list)))
+    );
+    assert.deepEqual(allAddrs, [
+      { address: '2606:4700::6812:b42', family: 6 },
+      { address: '104.18.10.66', family: 4 },
+    ]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

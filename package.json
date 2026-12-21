@@ -1,6 +1,6 @@
 {
   "name": "obsidian-prism",
-  "version": "1.1.0-beta.6",
+  "version": "1.1.1",
   "description": "Obsidian Prism (黑曜棱镜) — Optical UI & Motion Suite for Antigravity. Unified 4-tier spring choreography, daylight crystal themes, 512K telemetry vial, reasoning effort slider, and dual-mode thought translator.",
   "license": "GPL-3.0-only",
   "author": "RMvdesi",
@@ -26,7 +26,7 @@
     "thought-translator"
   ],
   "scripts": {
-    "test": "node --test --test-concurrency=4 test/*.test.mjs test/gates/*.test.mjs",
+    "test": "node --max-old-space-size=1536 --test --test-concurrency=4 test/*.test.mjs test/gates/*.test.mjs",
     "test:gates": "node scripts/run-tests.mjs --gates",
     "test:fast": "node scripts/run-tests.mjs --fast",
     "version:check": "node scripts/bump-version.mjs --check",
@@ -34,7 +34,7 @@
     "workbench": "node workbench/server.cjs",
     "inject": "node inject.js",
     "watch": "node inject.js --watch",
-    "daemon": "node sidecars/daemon/main.mjs",
+    "daemon": "node --max-old-space-size=768 sidecars/daemon/main.mjs",
     "remove": "node remove.js",
     "install:plugin": "node tools/install-plugin.cjs --install",
     "archive:conversations": "node sidecars/daemon/conversation-archive.mjs",

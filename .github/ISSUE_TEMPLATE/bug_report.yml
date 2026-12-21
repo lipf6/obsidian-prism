@@ -31,7 +31,7 @@ body:
     attributes:
       label: Antigravity Host Version / Antigravity 宿主版本
       description: Check Help -> About in Antigravity (or run `npm run compat:probe`) / 可在 Antigravity 菜单查看或运行 `npm run compat:probe`
-      placeholder: "e.g. 2.35.2"
+      placeholder: "e.g. 2.42.0"
     validations:
       required: true
 
@@ -40,7 +40,7 @@ body:
     attributes:
       label: Obsidian Prism Version / Obsidian Prism 版本
       description: Version shown in Obsidian Prism Settings or `package.json` / 设置面板底栏或 `package.json` 中显示的版本号
-      placeholder: "v1.1.0-beta.6"
+      placeholder: "v1.1.1"
     validations:
       required: true
 
@@ -68,6 +68,18 @@ body:
         - Unknown / 未确认或未更改
     validations:
       required: true
+
+  - type: dropdown
+    id: active_theme
+    attributes:
+      label: Active Theme / 当前主题
+      description: Optional — which theme is currently active? / 可选：当前启用的主题
+      options:
+        - Classic Obsidian (Default / 默认经典黑曜)
+        - Borealis DLC (主题 DLC)
+        - Other / Unsure / 其他或未确认
+    validations:
+      required: false
 
   - type: textarea
     id: repro_steps

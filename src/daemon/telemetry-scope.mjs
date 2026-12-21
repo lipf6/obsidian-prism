@@ -258,7 +258,7 @@ export function getRendererRpcCandidates(tel, opts = null) {
     preferredEntry &&
       preferredEntry.session &&
       !preferredEntry.session.closed &&
-      !/^(?:devtools|chrome-extension|chrome|about):/i.test(String(preferredEntry.url || ''))
+      !/^(?:devtools|chrome(?:-extension)?|about|agy-(?:mcp-app|browser-stream|favicon)):/i.test(String(preferredEntry.url || ''))
   );
   if (opts?.strictEntry === true) {
     return preferredValid ? [preferredEntry] : [];
@@ -272,7 +272,7 @@ export function getRendererRpcCandidates(tel, opts = null) {
     for (const entry of sessions.values()) {
       if (!entry || entry === preferredEntry || !entry.session || entry.session.closed) continue;
       const url = String(entry.url || '');
-      if (/^(?:devtools|chrome-extension|chrome|about):/i.test(url)) continue;
+      if (/^(?:devtools|chrome(?:-extension)?|about|agy-(?:mcp-app|browser-stream|favicon)):/i.test(url)) continue;
       const entryScope = resolveEntryScopeKey(entry);
       if (targetScope && entryScope !== targetScope) continue;
       const isLocalHost = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(url);

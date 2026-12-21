@@ -6,8 +6,8 @@ abstract: "Modular optical UI themes, split-rate WebGL2 rendering, host workbenc
 authors:
   - name: "RMvdesi"
     website: "https://github.com/RMvdesi"
-version: 1.1.0-beta.6
-date-released: "2026-11-28"
+version: 1.1.1
+date-released: "2026-12-20"
 license: GPL-3.0-only
 repository-code: "https://github.com/RMvdesi/obsidian-prism"
 url: "https://github.com/RMvdesi/obsidian-prism"

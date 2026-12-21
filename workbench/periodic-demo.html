@@ -787,7 +787,7 @@
             </div>
 
             <div class="ag-msg-user">
-              在锁定 V13.1 CNC 三联硬件底座的基础上升级 V14 视觉系统：对标 Google DeepMind 官方 Gemini 4 发布配图光谱（6C 皇家钴蓝虹彩晶簇、10Ne 清透珊瑚暖金莫比乌斯玻璃带、18Ar 电光靛紫同心透镜、1H 晴空冰蓝星环），内嵌 1600×480 显示屏升级为深浅双模全幅静态官方雕塑 Banner（零程序化多面体动画、浅色模式告别黑砖屏），并升级磨砂海玻璃宝石键帽与双色折射晶轴！
+              在锁定 V13.1 CNC 三联硬件底座的基础上升级 V14 视觉系统：对标 Google DeepMind 官方元素模型光谱（1H 晴空冰蓝星环、2He 501.6nm 翡翠青碧高速执行核、6C 皇家钴蓝虹彩晶簇、10Ne 清透珊瑚暖金莫比乌斯玻璃带，并保留 18Ar 历史兼容），内嵌 1600×480 显示屏升级为深浅双模全幅静态官方雕塑 Banner（零程序化多面体动画、浅色模式告别黑砖屏），并升级磨砂海玻璃宝石键帽与双色折射晶轴！
             </div>
 
             <article class="ag-msg-agent">
@@ -857,7 +857,7 @@
         <div class="demo-card">
           <span class="demo-card-lbl">Orchestrator 白名单与 orchestratorPick 契约</span>
           <div class="demo-stat-orch" id="demo-orch-state">orchLatched = false (单模型直连)</div>
-          <div class="demo-stat-sub" id="demo-orch-log">白名单主核：10Ne · 6C · 18Ar · Opus 5.5（锁存 #0 时 1H / Flash / Sonnet / GPT 自动熄灯锁定）</div>
+          <div class="demo-stat-sub" id="demo-orch-log">白名单主核：10Ne · 6C · Opus 5.5（锁存 #0 时 1H / 2He / Flash / Sonnet / GPT 自动熄灯锁定）</div>
         </div>
         <div class="demo-card">
           <span class="demo-card-lbl">套件与模型矩阵盘点</span>
@@ -868,7 +868,7 @@
           <div><span class="tok-cm">// V12 Host Orchestrator Planner Contract</span></div>
           <div><span class="tok-kw">const</span> MAX_CTX = <span class="tok-num">524288</span>; <span class="tok-cm">// 512K</span></div>
           <div><span class="tok-fn">orchestratorPick</span>.<span class="tok-fn">select</span>(plannerOpt.value);</div>
-          <div><span class="tok-cm">// Allowed: 10Ne, 6C, 18Ar, Claude Opus 5.5</span></div>
+          <div><span class="tok-cm">// Allowed: 10Ne, 6C, Claude Opus 5.5 (1H &amp; 2He non-planner)</span></div>
         </div>
       </aside>
     </div>
@@ -905,6 +905,12 @@
         { label: 'Gemini 4 Hydrogen (Medium)', value: 'gemini-4-hydrogen-medium', modelId: 'gemini-4-hydrogen-medium' },
         { label: 'Gemini 4 Hydrogen (High)', value: 'gemini-4-hydrogen-high', modelId: 'gemini-4-hydrogen-high' },
         { label: 'Gemini 4 Hydrogen (XHigh)', value: 'gemini-4-hydrogen-xhigh', modelId: 'gemini-4-hydrogen-xhigh' },
+
+        /* 2 He · Gemini Helium (4 tiers — speed & efficiency execution core, non-planner in Orchestrator) */
+        { label: 'Gemini Helium (Low)', value: 'gemini-helium-low', modelId: 'gemini-helium-low' },
+        { label: 'Gemini Helium (Medium)', value: 'gemini-helium-medium', modelId: 'gemini-helium-medium' },
+        { label: 'Gemini Helium (High)', value: 'gemini-helium-high', modelId: 'gemini-helium-high' },
+        { label: 'Gemini Helium (Extra High)', value: 'gemini-helium-xhigh', modelId: 'gemini-helium-xhigh' },
 
         /* 6 C · Carbon (3 tiers — allowed Orchestrator planner) */
         { label: 'Gemini 4 Carbon (Low)', value: 'gemini-4-carbon-low', modelId: 'gemini-4-carbon-low' },
@@ -1096,13 +1102,14 @@
       var rawElParam = (params.get('el') || params.get('z') || '6').trim().toLowerCase();
       var elAliasToZ = {
         '1': 1, h: 1, hydrogen: 1,
+        '2': 2, he: 2, helium: 2,
         '6': 6, c: 6, carbon: 6,
         '10': 10, ne: 10, neon: 10,
         '18': 18, ar: 18, argon: 18
       };
       var initZParam = elAliasToZ[rawElParam] || parseInt(rawElParam, 10) || 6;
       var initEffortParam = (params.get('effort') || 'high').trim().toLowerCase();
-      if (initEffortParam === 'extra') initEffortParam = 'xhigh';
+      if (initEffortParam === 'extra' || initEffortParam === 'extra high') initEffortParam = 'xhigh';
       if (initEffortParam === 'med') initEffortParam = 'medium';
 
       function findOptionByModelIdPrefix(prefix) {
@@ -1114,15 +1121,15 @@
 
       var carbonHighOption = findOptionByModelIdPrefix('gemini-4-carbon-high');
       var defaultElementOption = carbonHighOption;
-      var zPrefixMap = { 1: 'hydrogen', 6: 'carbon', 10: 'neon', 18: 'argon' };
-      var targetSlug = zPrefixMap[initZParam] || 'carbon';
+      var zPrefixMap = { 1: 'gemini-4-hydrogen-', 2: 'gemini-helium-', 6: 'gemini-4-carbon-', 10: 'gemini-4-neon-', 18: 'gemini-4-argon-' };
+      var targetPrefix = zPrefixMap[initZParam] || 'gemini-4-carbon-';
       var exactMatchedOption = null;
       var sameElementFallbackOption = null;
       for (var oi = 0; oi < MOCK_OPTIONS.length; oi += 1) {
         var mId = MOCK_OPTIONS[oi].modelId || '';
-        if (mId.indexOf('gemini-4-' + targetSlug + '-') === 0) {
+        if (mId.indexOf(targetPrefix) === 0) {
           sameElementFallbackOption = MOCK_OPTIONS[oi];
-          if (mId.indexOf('gemini-4-' + targetSlug + '-' + initEffortParam) === 0) {
+          if (mId.indexOf(targetPrefix + initEffortParam) === 0) {
             exactMatchedOption = MOCK_OPTIONS[oi];
             break;
           }
@@ -1378,6 +1385,7 @@
       var previewShortItems = [
         carbonHighOption,
         findOptionByModelIdPrefix('gemini-4-hydrogen-high'),
+        findOptionByModelIdPrefix('gemini-helium-high'),
         findOptionByModelIdPrefix('gemini-4-neon-high'),
         orchestratorOption,
         flashOption,

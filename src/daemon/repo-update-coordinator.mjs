@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { isBlockedUncPath } from '../../vendor/omni-viewer/omni-server.mjs';
 import { RELEASES_PAGE_URL } from '../../sidecars/daemon/update-service.mjs';
 import { createProxyFetch } from '../../sidecars/daemon/proxy-fetch.mjs';
@@ -10,6 +11,12 @@ import { copyUpdatedRuntimeFromRepo } from '../platform/repo-sync.cjs';
 import { PKG_VERSION } from './constants.mjs';
 import { execGit, sanitizeGitRemoteUrl } from './fs-atomic.mjs';
 import { readProxySnapshotSync, resolveNetworkProxyPaths } from './network-proxy-store.mjs';
+import { createDlcManagerService } from './dlc-manager-service.mjs';
+import { checkAndAutoUpdateThemes } from './theme-auto-updater.mjs';
+import { isAutomatedTestRuntime } from './pid-lock.mjs';
+
+const require = createRequire(import.meta.url);
+const { isValidLocalGitDir } = require('../channels/theme-pack-reader.cjs');
 
 const GIT_PROXY_ENV_KEYS = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'];
 const GIT_PROXY_ENV_UPPER = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']);
@@ -83,6 +90,26 @@ function execGitWithProxy(upd, args, cwd, timeoutMs, extraConfigs = [], envOverr
       else resolve(String(stdout || '').trim());
     });
   });
+}
+
+export function resolveVerifiedDevRepoFromMeta(rootDir) {
+  if (typeof rootDir !== 'string' || !rootDir.trim()) return null;
+  const trimmedRoot = rootDir.trim();
+  if (isBlockedUncPath(trimmedRoot)) return null;
+  if (isValidLocalGitDir(trimmedRoot)) {
+    try { return fs.realpathSync(trimmedRoot); } catch { return path.resolve(trimmedRoot); }
+  }
+  const metaPath = path.join(path.resolve(trimmedRoot), 'repo-meta.json');
+  try {
+    const st = fs.lstatSync(metaPath);
+    if (st.isSymbolicLink() || !st.isFile() || st.size > 65536) return null;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8').replace(/^\uFEFF/, ''));
+    const rawSrc = typeof meta?.sourceRepoDir === 'string' ? meta.sourceRepoDir.trim() : '';
+    if (!rawSrc || !path.isAbsolute(rawSrc) || isBlockedUncPath(rawSrc) || !isValidLocalGitDir(rawSrc)) return null;
+    return fs.realpathSync(rawSrc);
+  } catch {
+    return null;
+  }
 }
 
 export function resolveGitRepoDir(upd) {
@@ -502,6 +529,17 @@ export async function runUpdateCheck(upd, { force = false, manual = false, allow
             lastAutoApply: mergedApply,
           };
         }
+      }
+      if (!isAutomatedTestRuntime() && upd.rootDir) {
+        const dlcOpts = upd.channelOrchestrator?._deps?.dlcOpts || {};
+        void checkAndAutoUpdateThemes({
+          dlcService: createDlcManagerService({ baseDir: upd.rootDir, ...dlcOpts }),
+          readConfig: () => upd.getCdp?.()?.readConfig?.() || {},
+          baseDir: upd.rootDir,
+          dlcOpts,
+          onThemeUpdated: async () => { await upd.channelOrchestrator?.broadcastConfigRefresh?.(); },
+          log: (m) => upd.log?.(m),
+        }).catch(() => {});
       }
       return channelStillCurrent ? upd._lastUpdateState || combined : combined;
     } finally {

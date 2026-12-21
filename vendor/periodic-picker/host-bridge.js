@@ -45,7 +45,7 @@
     };
 
     var MODEL_TRIGGER_TEXT_RE =
-      /(?:gemini|hydrogen|carbon|neon|argon|flash|claude|sonnet|opus|haiku|gpt|openai|o1|o3|o4|codex|orchestrator|编排|调度器)/i;
+      /(?:gemini|hydrogen|helium|carbon|neon|argon|flash|claude|sonnet|opus|haiku|gpt|openai|o1|o3|o4|codex|orchestrator|编排|调度器)/i;
 
     var EXCLUDED_FAMILY_RE =
       /\b(?:orchestrator|claude|anthropic|sonnet|opus|haiku|gpt|openai|codex|deepseek|llama|mistral|qwen)\b|\bo[134](?:-[a-z0-9]+)?\b|编排|调度器/i;
@@ -1392,7 +1392,7 @@
 
     function formatOrchElementCompactBadge(slotZ, optSlot) {
       var zNum = Number(slotZ) || 6;
-      var sym = optSlot && optSlot.symbol ? String(optSlot.symbol) : zNum === 1 ? 'H' : zNum === 10 ? 'Ne' : zNum === 18 ? 'Ar' : 'C';
+      var sym = optSlot && optSlot.symbol ? String(optSlot.symbol) : zNum === 1 ? 'H' : zNum === 2 ? 'He' : zNum === 10 ? 'Ne' : zNum === 18 ? 'Ar' : 'C';
       return '0·' + zNum + sym;
     }
 

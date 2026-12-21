@@ -78,6 +78,7 @@
     let szRo = null, dvOn = false, dvTgt = null, lastVEv = null;
     let bSeq = 0, tSeq = 0, bSched = false, bRaf = 0, bTmr = 0, bFlush = false;
     let scBusy = false, stBusy = false, lsOn = false, curPerf = '', chkEp = 0, mc = null, lastPruneAt = 0;
+    let trUntil = 0, dragOn = false, dragTmr = 0;
     const mcQ = [];
 
     const getDoc = (o) => o || bDoc || (typeof document !== 'undefined' ? document : null);
@@ -102,6 +103,11 @@
       return [bump, () => { t = clrT(t); u = 0; }, () => u > nowMs()];
     };
     const _wSc = mkWin(true), bumpSc = _wSc[0], clrSc = _wSc[1], _wB = mkWin(false), bumpB = _wB[0], clrMb = _wB[1], isMb = _wB[2];
+    const beginRt = (ms) => { const d = isN(ms) && ms > 0 ? M.min(ms, 2000) : 240, nu = nowMs() + d; if (nu > trUntil) trUntil = nu; };
+    const isRt = () => trUntil > nowMs();
+    const setDrag = (on) => { dragOn = !!on; dragTmr = clrT(dragTmr); if (dragOn) dragTmr = setTimeout(() => { dragTmr = 0; dragOn = false; }, 5000); };
+    const isDrag = () => dragOn;
+    const isGuard = () => dragOn || trUntil > nowMs();
     const onScroll = () => bumpSc(200);
     function toggleLs(on, dO, wO) {
       if (on) { if (dO) bDoc = dO; if (wO) bWin = wO; }
@@ -144,8 +150,12 @@
       }
       return s.f ? !!s.f(m) : true;
     }
-    function flushSub(s) {
+    function clrSubSched(s) {
       s.tm = clrT(s.tm);
+      if (s.rf) { T(() => gFn('cancelAnimationFrame')?.(s.rf)); s.rf = 0; }
+    }
+    function flushSub(s) {
+      clrSubSched(s);
       if (!s.q.length) return;
       const b = s.q.splice(0, s.q.length);
       s.at = nowMs();
@@ -206,8 +216,25 @@
     }
     const isEdTarget = (t, memo) => !!findEdRoot(t, memo);
     const isEdMutSkip = (m, memo) => !!(m && m.type === 'childList' && isEdTarget(m.target, memo) && !hasEdCtl(m.addedNodes) && !hasEdCtl(m.removedNodes));
-    function dispatchMo(muts, isRa) {
+    function dedupeReplayRecs(muts) {
+      if (!isA(muts) || muts.length <= 1) return muts;
+      const out = [], seenAttr = new Map();
+      for (let i = 0; i < muts.length; i++) {
+        const m = muts[i];
+        if (!m) continue;
+        if (m.type === 'attributes' && m.target && m.attributeName) {
+          let s = seenAttr.get(m.target);
+          if (!s) seenAttr.set(m.target, s = new Set());
+          if (s.has(m.attributeName)) continue;
+          s.add(m.attributeName);
+        }
+        out.push(m);
+      }
+      return out;
+    }
+    function dispatchMo(muts, isRa, fromReplay = false) {
       if (!muts?.length || !subs.size) return;
+      if (fromReplay) muts = dedupeReplayRecs(muts);
       let hm = 0, nCd = null, wCd = null, cdMemo = null, noEd = null, noEdNCd = null, noEdWCd = null, edMemo = null;
       for (const m of muts) { const t = m?.type; hm |= t === 'childList' ? 1 : t === 'attributes' ? 2 : t === 'characterData' ? 4 : 0; }
       const hi = isStr() || scBusy, caps = gCaps(), now = nowMs();
@@ -228,8 +255,14 @@
           const wMs = hi ? M.max(s.th, caps.lowPriorityThrottleMs || 180) : s.th;
           pA(s.q, hit);
           const el = now - s.at;
-          if (el >= wMs && !s.tm) flushSub(s);
-          else if (!s.tm) s.tm = setTimeout(() => flushSub(s), M.max(16, wMs - el));
+          if (!fromReplay && el >= wMs && !s.tm && !s.rf) flushSub(s);
+          else if (!s.tm && !s.rf) {
+            if (fromReplay && el >= wMs) {
+              const raf = gFn('requestAnimationFrame');
+              if (raf) s.rf = raf(() => { s.rf = 0; flushSub(s); });
+              else s.tm = setTimeout(() => flushSub(s), 16);
+            } else s.tm = setTimeout(() => flushSub(s), M.max(16, wMs - el));
+          }
         } else if (s.q.length) { pA(s.q, hit); flushSub(s); }
         else { s.at = now; T(() => s.h(hit)); }
       }
@@ -269,7 +302,7 @@
       if (o.doc) bDoc = o.doc;
       if (o.win) bWin = o.win;
       const pv = subs.get(id);
-      if (pv) pv.tm = clrT(pv.tm);
+      if (pv) clrSubSched(pv);
       const mo = isO(o.observeOptions) ? o.observeOptions : { childList: true, subtree: true, attributes: !!o.attributes, attributeFilter: o.attributeFilter };
       const wC = mo.childList !== false, wD = !!mo.characterData, wA = !!mo.attributes, wM = wC | (wA * 2) | (wD * 4);
       const aS = wA && isA(mo.attributeFilter) && mo.attributeFilter.length ? new Set(mo.attributeFilter) : null;
@@ -277,10 +310,10 @@
       const t = o.target || (!ra && o.observeBody && bd ? bd : null), wB = !!(o.observeBody || (t && t === bd)), f = isF(o.filter) ? o.filter : null;
       const p = o.priority === 'high' || o.priority === 'low' ? o.priority : 'normal';
       const iE = o.ignoreEditor !== undefined ? !!o.ignoreEditor : o.includeEditorChildList !== undefined ? !o.includeEditorChildList : p !== 'high';
-      const en = { id, h, p, f, th: isN(o.throttleMs) && o.throttleMs > 0 ? o.throttleMs : 0, o: mo, wC, wD, wA, wM, aS, rO, ra, wB, t, iE, pa: !f && !rO && !iE && wC && wD && wA && !aS, q: [], tm: 0, at: 0 };
+      const en = { id, h, p, f, th: isN(o.throttleMs) && o.throttleMs > 0 ? o.throttleMs : 0, o: mo, wC, wD, wA, wM, aS, rO, ra, wB, t, iE, pa: !f && !rO && !iE && wC && wD && wA && !aS, q: [], tm: 0, rf: 0, at: 0 };
       subs.set(id, en);
       att(); reconcileMo();
-      return () => { const c = subs.get(id); if (c !== en) return; c.tm = clrT(c.tm); c.q.length = 0; subs.delete(id); reconcileMo(); };
+      return () => { const c = subs.get(id); if (c !== en) return; clrSubSched(c); c.q.length = 0; subs.delete(id); reconcileMo(); };
     }
 
     function flushBatch() {
@@ -596,7 +629,7 @@
     function dispose(dO, wO) {
       chkEp++;
       for (const k of [...tasks.keys()]) cTask(k);
-      for (const s of subs.values()) { s.tm = clrT(s.tm); s.q.length = 0; }
+      for (const s of subs.values()) { clrSubSched(s); s.q.length = 0; }
       for (const sl of slots) dropSl(sl);
       if (szRo) { T(() => szRo.disconnect()); szRo = null; }
       for (const r of vMap.values()) { if (r.u) T(r.u); if (r.pl) { T(() => r.pl.io.disconnect()); r.pl.els.clear(); } }
@@ -604,7 +637,7 @@
       szCache = new WeakMap(); edCache = new WeakMap(); scopedIoPools = new WeakMap();
       skEls = new WeakSet(); ioSkEls = new WeakSet(); lastVEv = null;
       cancelBRaf(wO);
-      bTmr = clrT(bTmr); clrSc(); clrMb();
+      bTmr = clrT(bTmr); clrSc(); clrMb(); dragTmr = clrT(dragTmr); trUntil = 0; dragOn = false;
       bSched = scBusy = stBusy = false; lastPruneAt = 0; curPerf = '';
       toggleLs(false); toggleDv(false);
       while (mcQ.length) T(mcQ.shift());
@@ -615,11 +648,12 @@
 
     return {
       BUSY_ATTR, PERF_MODE_ATTR, STREAM_ATTR, MOTION_OFF_SCOPED_CSS, PERF_CAPS_TABLE,
-      attach: att, subscribe: sub, isEditorChildListTarget: (t) => isEdTarget(t), drainMutations: () => takeAll(1), discardMutations: () => takeAll(0, 1), replayRecords: (r) => isA(r) && dispatchMo(r, false),
+      attach: att, subscribe: sub, isEditorChildListTarget: (t) => isEdTarget(t), drainMutations: () => takeAll(1), discardMutations: () => takeAll(0, 1), replayRecords: (r) => isA(r) && dispatchMo(r, false, true),
       measure: (k, f) => enq(mQ, '__m_', k, f), mutate: (k, f) => enq(wQ, '__w_', k, f), flushNow: () => { cancelBRaf(); bTmr = clrT(bTmr); flushBatch(); },
       scheduleTask: schTask, cancelTask: cTask, cancelGroup: cGrp, reprioritizeTask: repriTask, yieldSlice: ySlice, runChunked: runChk,
       observeSize: obsSz, getSize: (el) => (el ? szCache.get(el) || null : null), readBoxSize: rdBox, observeVisibility: obsVis, observeViewportVisibility: obsVpVis, isSkipped: isSk, pruneOffUnsubs,
       setStreaming: (a) => { stBusy = !!a; }, bumpBusy: bumpB, bumpScrollBusy: bumpSc, isBusy: isBsy, isPerfBusy: isBsy, isStreaming: isStr,
+      beginRouteTransition: beginRt, isRouteTransitioning: isRt, setDragResizing: setDrag, isDragResizing: isDrag, isTransitionGuarded: isGuard,
       detectLowEndHardware: isLowEnd, resolveEffectivePerformanceMode: resEffPm, resolveAutoBootPerfMode: resAutoPm, getAdaptiveDprCap: gDprCap,
       normalizePerformanceMode: normPm, applyPerformanceMode: applyPm, getPerfCaps: gCaps,
       getDebugState: () => ({

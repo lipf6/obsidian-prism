@@ -39,7 +39,7 @@ const FULL_WRAPPER_TPL = (() => {
   const raw = `(() => {try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
 const D=document,W=window,G=globalThis,T=(f)=>{try{return f();}catch{}},th=__TH__,pk='__agPrismMascotBondPending';
 const tok=th+':'+Math.random();W[pk]=G[pk]=tok;
-const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond,eu=W.__agPrismMascotCodexUi||G.__agPrismMascotCodexUi;const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg;if((lc&&(lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off'){T(()=>eu?.dispose?.());return{ok:true,status:'off',skippedByLiveCfg:true};}if(eb&&eb.__prismCodeHash===th&&eu&&eu.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};T(()=>eu?.dispose?.());
+const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond,eu=W.__agPrismMascotCodexUi||G.__agPrismMascotCodexUi;const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg;if(D.documentElement?.getAttribute?.('data-ag-theme-id')==='borealis'||(lc&&(lc.themeId==='borealis'||lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off'){T(()=>eu?.dispose?.());return{ok:true,status:'off',skippedByLiveCfg:true};}if(eb&&eb.__prismCodeHash===th&&eu&&eu.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};T(()=>eu?.dispose?.());
 __RAW_BODY__;
 for(const k of['__agPrismMascotBond','__agPrismMascotBondI18n','__agPrismMascotCodexUi']){const m=W[k]||G[k];if(m&&typeof m==='object'){m.__prismCodeHash=th;T(()=>{W[k]=m;});T(()=>{G[k]=m;});}}
 return{ok:true,status:'mounted',codeHash:th};};
@@ -54,7 +54,7 @@ const CORE_WRAPPER_TPL = (() => {
   const raw = `(() => {try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
 const D=document,W=window,G=globalThis,T=(f)=>{try{return f();}catch{}},th=__TH__,pk='__agPrismMascotBondPending';
 const tok=th+':'+Math.random();W[pk]=G[pk]=tok;
-const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg;if((lc&&(lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off')return{ok:true,status:'off',skippedByLiveCfg:true};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond;if(eb&&eb.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};
+const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg;if(D.documentElement?.getAttribute?.('data-ag-theme-id')==='borealis'||(lc&&(lc.themeId==='borealis'||lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off')return{ok:true,status:'off',skippedByLiveCfg:true};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond;if(eb&&eb.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};
 __RAW_BODY__;
 const m=W.__agPrismMascotBond||G.__agPrismMascotBond;if(m&&typeof m==='object'){m.__prismCodeHash=th;T(()=>{W.__agPrismMascotBond=m;});T(()=>{G.__agPrismMascotBond=m;});}
 return{ok:true,status:'mounted',codeHash:th};};
@@ -87,6 +87,7 @@ function createMascotBondBuilder({ rootDir = DEFAULT_ROOT_DIR, readConfig = null
     }
     if (!rawCfg || typeof rawCfg !== 'object') return true;
     const cfg = reconcileConfigAliases(rawCfg);
+    if (cfg.themeId === 'borealis') return false;
     return !(cfg.mascot === 'off' || cfg.mascot === false || (cfg.features && cfg.features.mascot === false));
   }
 

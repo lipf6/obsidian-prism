@@ -392,6 +392,7 @@
     const {
       panel, doc, mainNodes, lang, ui, fb,
       liveQuotaSnap, quotaPending, usageCore,
+      quotaCooldownSec = 0,
       onSyncQuota, onInspectQuotas,
     } = ctx;
     const strings = getExpandStrings(lang);
@@ -412,7 +413,9 @@
     sideTitle.appendChild(makeEl(doc, 'span', '', strings.pools));
     sideHead.appendChild(sideTitle);
 
-    const syncBtn = makeEl(doc, 'button', 'ag-cs-hs-sync', quotaPending ? (ui.thinkingEllipsis || '…') : strings.sync, { 'data-ag-hs-sync': '1' });
+    const cdSec = Number(quotaCooldownSec) > 0 ? Math.ceil(Number(quotaCooldownSec)) : 0;
+    const syncLabel = cdSec > 0 ? `${strings.sync} (${cdSec}s)` : strings.sync;
+    const syncBtn = makeEl(doc, 'button', 'ag-cs-hs-sync', quotaPending ? (ui.thinkingEllipsis || '…') : syncLabel, { 'data-ag-hs-sync': '1', ...(cdSec > 0 ? { 'data-quota-cooldown': String(cdSec), title: syncLabel } : {}) });
     syncBtn.type = 'button';
     syncBtn.disabled = !!quotaPending;
     syncBtn.addEventListener('click', onSyncQuota);

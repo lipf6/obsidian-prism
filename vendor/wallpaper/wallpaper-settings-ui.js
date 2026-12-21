@@ -7,7 +7,7 @@
   const UI_STYLE_ID = 'ag-prism-wallpaper-ui-css';
   const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true']];
   const i18nMod = G.__agPrismWallpaperSettingsI18n || (typeof require === 'function' ? (() => { try { return require('./settings-ui-i18n.js'); } catch { return null; } })() : null);
-  const FB = { title: 'Custom Static / Live Wallpaper (Beta)', desc: 'Beta experimental feature.', on: 'On', off: 'Off', stIdle: 'Disabled (Beta).', stOffline: 'Daemon offline.', errGeneric: 'Action failed.' };
+  const FB = { title: 'Custom Static / Live Wallpaper', desc: 'Auto-curated director moods, built-in optical masters, and local media.', on: 'On', off: 'Off', stIdle: 'Wallpaper disabled.', stOffline: 'Daemon offline.', errGeneric: 'Action failed.' };
   const WALLPAPER_I18N = i18nMod?.WALLPAPER_I18N || { en: FB };
   const normalizeLang = i18nMod?.normalizeLang || ((r) => (String(r || '').toLowerCase().startsWith('en') ? 'en' : ''));
   const resolveLang = i18nMod?.resolveLang || ((doc, ctx) => normalizeLang(ctx?.lang || ctx?.getLang?.() || doc?.documentElement?.getAttribute?.('data-ag-cs-lang')) || 'en');

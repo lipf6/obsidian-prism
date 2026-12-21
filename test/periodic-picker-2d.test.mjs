@@ -1579,3 +1579,139 @@ test('#431 regression: periodic-picker-stub handles nested icon, telemetry 0·1H
     ctrl.destroy();
   }
 });
+
+test('Gemini Helium (2He) 2D & Cold Stub regression: stub <4096B heli->2He/0·2He, 4 tiers (Low..Extra High), 501.6nm CSS, 11 locales, #0 ORCH lock & live 0·2He badge', () => {
+  // 1) Cold stub: < 4096 B, matches Gemini Helium / Extra High / gemini-helium-xhigh / Orchestrator (Helium)
+  const stubPath = path.join(PP_DIR, 'periodic-picker-stub.js');
+  const stubSrc = fs.readFileSync(stubPath, 'utf8');
+  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096, `Stub must stay < 4096 B (got ${Buffer.byteLength(stubSrc, 'utf8')} B)`);
+  const sbStub = createDomSandbox({ lang: 'en' });
+  delete sbStub.win.__agPeriodicFullLoaded;
+  delete sbStub.win.__agPrismPeriodicPicker;
+  vm.runInNewContext(stubSrc, sbStub.win, { filename: 'periodic-picker-stub.js' });
+  sbStub.triggerBtn.remove();
+  const stubCases = [
+    { text: 'Gemini Helium (Extra High)', sym: 'He', z: '2', aux: null },
+    { text: 'Gemini Helium (Low)', sym: 'He', z: '2', aux: null },
+    { text: 'gemini-helium-high', sym: 'He', z: '2', aux: null },
+    { text: 'Orchestrator (Helium)', sym: '0\u00b72He', z: null, aux: 'orchestrator' },
+  ];
+  const stubBtns = stubCases.map((c) => {
+    const b = sbStub.doc.createElement('button');
+    b.setAttribute('data-testid', 'model-selector-trigger');
+    b.textContent = c.text;
+    sbStub.doc.body.appendChild(b);
+    return { b, c };
+  });
+  const stub = sbStub.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sbStub.win, doc: sbStub.doc });
+  try {
+    for (const { b, c } of stubBtns) {
+      const badge = b.querySelector('.ag-pp-mini-keycap');
+      assert.ok(badge, `Expected cold stub badge for ${c.text}`);
+      assert.equal(badge.getAttribute('data-symbol'), c.sym);
+      assert.equal(badge.getAttribute('data-z'), c.z);
+      assert.equal(badge.getAttribute('data-aux-id'), c.aux);
+    }
+  } finally {
+    stub.destroy();
+  }
+
+  // 2) 2D style + 11-locale view i18n checks for Z=2
+  const sb = createDomSandbox({ lang: 'zh-CN' });
+  const css = sb.win.__agPeriodic2dStyle.buildPicker2dCss();
+  assert.ok(css.includes('--p2-el2-fg:#8CF0D8'), 'Dark 2D CSS must define 501.6nm emerald-cyan --p2-el2-fg');
+  assert.ok(css.includes('--p2-el2-fg:#0F766E'), 'Light 2D CSS must define celadon-jade --p2-el2-fg');
+  assert.ok(css.includes('[data-z="2"]'), '2D CSS must bind elBind(2)');
+  assert.ok(css.includes('[data-active-z="2"]'), '2D CSS must bind followBind(2)');
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK_11 = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  for (const loc of CANONICAL_11) {
+    const pk = sb.win.__agPeriodic2dView.getI18nPack(loc);
+    assert.ok(pk.elSub && typeof pk.elSub[2] === 'string' && pk.elSub[2].length > 3, `Locale ${loc} missing 2D elSub[2]`);
+    if (NON_CJK_11.includes(loc)) {
+      assert.equal(CJK_RE.test(pk.elSub[2]), false, `Locale ${loc} 2D elSub[2] must contain 0 CJK`);
+    }
+  }
+
+  // 3) Live 2D picker: 2He active + 4 tiers (Low/Medium/High/Extra High) + NO Gemini 4 Helium + #0 ORCH locks 2He + 18Ar retired to blind key
+  const heOptions = [
+    { label: 'Gemini 4 Hydrogen (High)', modelId: 'gemini-4-h-high' },
+    { label: 'Gemini Helium (Low)', modelId: 'gemini-helium-low' },
+    { label: 'Gemini Helium (Medium)', modelId: 'gemini-helium-medium' },
+    { label: 'Gemini Helium (High)', modelId: 'gemini-helium-high' },
+    { label: 'Gemini Helium (Extra High)', modelId: 'gemini-helium-xhigh' },
+    { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-c-high' },
+    { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-ne-high' },
+    { label: 'Orchestrator (Gemini 4 Carbon)', modelId: 'orchestrator' },
+  ];
+  let selected = heOptions[4]; // Gemini Helium (Extra High)
+  sb.triggerBtn.textContent = selected.label;
+  sb.win.__agPeriodicMockHost = {
+    get modelOptions() { return heOptions; },
+    get selectedModel() { return selected; },
+    orchestratorPlanners: [
+      { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-c-high' },
+      { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-ne-high' },
+    ],
+    setModelConfigByLabelForConversation(lbl) {
+      const hit = heOptions.find((o) => o.label === lbl);
+      if (hit) {
+        selected = hit;
+        sb.triggerBtn.textContent = hit.label;
+      }
+    },
+  };
+
+  const ctrl = sb.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sb.win, doc: sb.doc, mode: 'on' });
+  try {
+    const mini = sb.triggerBtn.querySelector('.ag-pp-mini-keycap');
+    assert.ok(mini, '2D picker must paint mini-keycap for Gemini Helium');
+    assert.equal(mini.getAttribute('data-z'), '2');
+    assert.equal(mini.getAttribute('data-symbol'), 'He');
+
+    ctrl.open(sb.triggerBtn);
+    const heCell = sb.doc.querySelector('.ag-pp2d-cell[data-z="2"]');
+    const arCell = sb.doc.querySelector('.ag-pp2d-cell[data-z="18"]');
+    assert.equal(heCell.getAttribute('data-available'), '1', '2He must be active crystal in 2D matrix');
+    assert.equal(arCell.getAttribute('data-available'), '0', '18Ar must dim to blind key when absent');
+
+    const titleEl = sb.doc.querySelector('[data-testid="ag-pp-well-title"]');
+    assert.ok(titleEl.textContent.includes('Gemini Helium'), `Well title must display Gemini Helium, got ${titleEl.textContent}`);
+    assert.equal(titleEl.textContent.includes('Gemini 4 Helium'), false, 'Well title must NEVER say Gemini 4 Helium');
+    const effBtns = [...sb.doc.querySelectorAll('.ag-pp2d-effort-btn')];
+    assert.equal(effBtns.length, 4, 'Gemini Helium must expose 4 thinking tiers (Low/Medium/High/Extra High)');
+    assert.deepEqual(effBtns.map((b) => b.getAttribute('data-ag-pp-effort')), ['low', 'medium', 'high', 'xhigh']);
+
+    // Latch #0 ORCH -> 2He must lock as non-planner while 6C & 10Ne remain unlocked
+    const orchBtn = sb.doc.querySelector('.ag-pp2d-aux-btn[data-aux-id="orchestrator"]');
+    assert.ok(orchBtn);
+    orchBtn.dispatchEvent(new sb.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert.equal(heCell.getAttribute('data-orch-locked'), '1', '2He must lock under #0 ORCH');
+    assert.equal(sb.doc.querySelector('.ag-pp2d-cell[data-z="6"]').getAttribute('data-orch-locked'), '0');
+    assert.equal(sb.doc.querySelector('.ag-pp2d-cell[data-z="10"]').getAttribute('data-orch-locked'), '0');
+
+    // Live Orchestrator telemetry invoking Gemini Helium -> 0·2He with Z=2 emerald tint
+    sb.win.__agPrismTelemetry = {
+      getSnapshotForBar: () => ({ connection: 'live', speed: { context: { model: 'Gemini Helium (High)' } } }),
+      getActiveBar: () => null,
+    };
+    const live = sb.win.__agPeriodicOrchLiveBadge.resolveLiveOrchBadge(sb.triggerBtn, {
+      doc: sb.doc,
+      root: sb.win,
+      catalog: sb.win.__agPeriodicModelCatalog,
+      hostBridge: sb.win.__agPeriodicHostBridge,
+      slotByZ: new Map(sb.win.__agPeriodicModelCatalog.ELEMENTS_90.map((s) => [s.z, s])),
+    });
+    assert.ok(live, 'Live telemetry badge must resolve Gemini Helium');
+    assert.equal(live.shortLabel, '0\u00b72He');
+    assert.equal(live.miniKey, 2);
+  } finally {
+    ctrl.destroy();
+  }
+  assert.equal(sb.docListenerCount.active, 0);
+  assert.equal(sb.winListenerCount.active, 0);
+  assert.equal(sb.timers.size, 0);
+  assert.equal(sb.intervals.size, 0);
+  assert.equal(sb.rafs.size, 0);
+  assert.equal(sb.activeObservers.size, 0);
+});

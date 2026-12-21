@@ -50,15 +50,20 @@ function buildExternalPulseShadowCleanupSnippet({
   const hostBody = includePrismHostAttrs
     ? `if(host?.id!=='ag-pulse-status-bar'&&host?.getAttribute?.('data-ag-pulse-bar')!=='true'){host?.removeAttribute?.('data-t');host?.removeAttribute?.('data-wide')}`
     : '';
+  const idList = includePrismHostAttrs ? `['ag-prism-pulse-bar','ag-pulse-status-bar']` : `['ag-pulse-status-bar']`;
+  const attrSel = includePrismHostAttrs ? '[data-ag-prism-pulse-bar],[data-ag-prism-fallback="1"],[data-ag-pulse-bar="true"]' : '[data-ag-pulse-bar="true"]';
+  const collectHosts = safeQueryAllFn
+    ? `const _hs=new Set();for(const _id of ${idList}){const _n=${safeDocRef}?.getElementById?.(_id);if(_n)_hs.add(_n)}for(const _n of ${safeQueryAllFn}(${safeDocRef},${serializeJsonForEval(attrSel)}))_hs.add(_n);`
+    : `const _hs=new Set();for(const _id of ${idList}){const _n=${safeDocRef}?.getElementById?.(_id);if(_n)_hs.add(_n)}${safeDocRef}.querySelectorAll?.(${serializeJsonForEval(attrSel)})?.forEach?.((_n)=>_hs.add(_n));`;
   if (safeQueryAllFn) {
     const fbStmt = fallbackSelector
       ? `for(const node of ${safeQueryAllFn}(${safeDocRef},${serializeJsonForEval(fallbackSelector)}))node.remove();`
       : '';
-    const inner = `${fbStmt}for(const host of ${safeQueryAllFn}(${safeDocRef},${serializeJsonForEval(hostSel)})){${hostBody}const shadowRoot=host.shadowRoot;for(const node of ${safeQueryAllFn}(shadowRoot,${serializeJsonForEval(PULSE_SHADOW_STYLE_SEL)}))node.remove();for(const node of ${safeQueryAllFn}(shadowRoot,${serializeJsonForEval(PULSE_SHADOW_MF_SEL)})){node.removeAttribute?.('data-pv-mf');if(node.hidden)node.hidden=!1}}`;
+    const inner = `${fbStmt}${collectHosts}for(const host of _hs){${hostBody}const shadowRoot=host.shadowRoot;for(const node of ${safeQueryAllFn}(shadowRoot,${serializeJsonForEval(PULSE_SHADOW_STYLE_SEL)}))node.remove();for(const node of ${safeQueryAllFn}(shadowRoot,${serializeJsonForEval(PULSE_SHADOW_MF_SEL)})){node.removeAttribute?.('data-pv-mf');if(node.hidden)node.hidden=!1}}`;
     return wrapTry ? `try{${inner}}catch{}` : inner;
   }
   const shadowClean = `${hostBody}host?.shadowRoot?.querySelectorAll?.(${serializeJsonForEval(PULSE_SHADOW_STYLE_SEL)})?.forEach?.((n)=>n.remove());host?.shadowRoot?.querySelectorAll?.(${serializeJsonForEval(PULSE_SHADOW_MF_SEL)})?.forEach?.((n)=>{n.removeAttribute?.('data-pv-mf');if(n.hidden)n.hidden=false});`;
-  const hostLoop = `${safeDocRef}.querySelectorAll?.(${serializeJsonForEval(hostSel)})?.forEach?.((host)=>{${shadowClean}});`;
+  const hostLoop = `{${collectHosts}_hs.forEach((host)=>{${shadowClean}});}`;
   const fbLoop = fallbackSelector
     ? `${safeDocRef}.querySelectorAll?.(${serializeJsonForEval(fallbackSelector)})?.forEach?.((n)=>n.remove());`
     : '';

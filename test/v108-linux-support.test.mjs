@@ -493,7 +493,7 @@ test('LINUX_DETACHED_RELAUNCH_SH and spawnDetachedHostRelaunchHelper obey inject
   }
 });
 
-test('Daemon SIGHUP shutdown hook triggers stop(false) with re-entrancy guard', async () => {
+test('Daemon SIGHUP shutdown hook triggers stop(true) with re-entrancy guard', async () => {
   assert.ok(DAEMON_SHUTDOWN_SIGNALS.includes('SIGHUP'));
   assert.ok(DAEMON_SHUTDOWN_SIGNALS.includes('SIGTERM'));
   assert.ok(DAEMON_SHUTDOWN_SIGNALS.includes('SIGINT'));
@@ -521,10 +521,10 @@ test('Daemon SIGHUP shutdown hook triggers stop(false) with re-entrancy guard', 
     fakeProc.emit('SIGTERM');
     fakeProc.emit('SIGINT');
     await new Promise((r) => setImmediate(r));
-    assert.deepEqual(stopCalls, [false]);
+    assert.deepEqual(stopCalls, [true]);
     releaseStop();
     await reg.shutdown();
-    assert.deepEqual(stopCalls, [false]);
+    assert.deepEqual(stopCalls, [true]);
     assert.deepEqual(exitCodes, [0]);
   } finally {
     reg.dispose();

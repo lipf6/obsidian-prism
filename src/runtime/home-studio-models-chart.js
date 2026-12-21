@@ -69,7 +69,7 @@
 
   const detectModelCamp = (id) => {
     const s = String(id || '').toLowerCase();
-    if (/gemini|neon|carbon|hydrogen|argon|orchestrator|palm|bard/.test(s)) return 'gemini';
+    if (/gemini|neon|carbon|hydrogen|argon|helium|orchestrator|palm|bard/.test(s)) return 'gemini';
     if (/claude|anthropic|opus|sonnet|haiku/.test(s)) return 'claude';
     if (/gpt|openai|codex|chatgpt|\bo[134](?:-|\b)/.test(s)) return 'gpt';
     if (/deepseek/.test(s)) return 'deepseek';
@@ -95,9 +95,14 @@
     const usedL = new Set();
     const out = {};
     let seq = 0;
-    for (const id of [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean))].sort()) {
+    const uniq = [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean))].sort();
+    const ordered = [...uniq.filter((id) => /\bhelium\b/i.test(id)), ...uniq.filter((id) => !/\bhelium\b/i.test(id))];
+    for (const id of ordered) {
       const camp = detectModelCamp(id);
-      let picked = [...(MODEL_CAMP_PALETTES[camp] || []), ...MODEL_ALL_FALLBACKS].find((p) => !usedD.has(p[0]) && !usedL.has(p[1])) || null;
+      let picked =
+        (/\bhelium\b/i.test(id) && !usedD.has('#2DD4BF') && !usedL.has('#0D9488') ? ['#2DD4BF', '#0D9488'] : null) ||
+        [...(MODEL_CAMP_PALETTES[camp] || []), ...MODEL_ALL_FALLBACKS].find((p) => !usedD.has(p[0]) && !usedL.has(p[1])) ||
+        null;
       if (!picked) {
         let h = 2166136261;
         for (let i = 0; i < id.length; i += 1) h = Math.imul(h ^ id.charCodeAt(i), 16777619);

@@ -399,16 +399,18 @@ function createTestEnv(initialTime = 1000) {
   };
 }
 
-test('dictionary hygiene: vendor/host-i18n/zh-CN.json has 4902 exact + 472 patterns, zero private terms, compact JSON, and safe regexes', () => {
+test('dictionary hygiene: vendor/host-i18n/zh-CN.json has 4911 exact + 474 patterns, zero private terms, compact JSON, and safe regexes', () => {
   const dictPath = path.join(ROOT, 'vendor', 'host-i18n', 'zh-CN.json');
   const raw = fs.readFileSync(dictPath, 'utf8');
   assert.equal(raw.includes('\n  '), false, 'zh-CN.json must be compact JSON without pretty-print indentation');
 
   const dict = JSON.parse(raw);
   const exactKeys = Object.keys(dict.exact || {});
-  assert.equal(exactKeys.length, 4902);
+  assert.equal(exactKeys.length, 4911);
   assert.equal(dict.exact['Instructions and tools'], '指令与工具');
-  assert.equal((dict.patterns || []).length, 472);
+  assert.equal(dict.exact['Agent Access'], '智能体权限');
+  assert.equal(dict.exact['Toggle checkerboard background'], '切换棋盘格背景');
+  assert.equal((dict.patterns || []).length, 474);
   assert.equal(dict.exact.Auto, undefined, 'Effort tier "Auto" must stay excluded from host-i18n exact dictionary');
   assert.equal(dict.exact.Uninstall, '卸载');
   assert.equal(dict.exact['You said'], '你说');
@@ -6231,9 +6233,10 @@ test('Issue #429: zh-TW on-demand Ch4/Ch4.5 routing, dictionary hygiene, liveCfg
   const swTwDict = JSON.parse(swTwRaw);
   assert.equal(twDict.locale, 'zh-TW');
   assert.equal(swTwDict.locale, 'zh-TW');
-  assert.equal(Object.keys(twDict.exact).length, 4902);
+  assert.equal(Object.keys(twDict.exact).length, 4911);
   assert.equal(twDict.exact['Instructions and tools'], '指令與工具');
-  assert.equal(twDict.patterns.length, 472);
+  assert.equal(twDict.exact['Agent Access'], '智慧體權限');
+  assert.equal(twDict.patterns.length, 474);
   assert.equal(Object.keys(swTwDict.exact).length, 201);
   assert.equal(swTwDict.patterns.length, 56);
   const expectedTw = {
@@ -6422,4 +6425,43 @@ test('Issue #429: zh-TW on-demand Ch4/Ch4.5 routing, dictionary hygiene, liveCfg
   assert.equal(envPop.docListeners.get('keydown:true')?.size || 0, 0);
   assert.equal(cmdDesc.textContent, 'Compact Mode');
   assert.equal(dlgTitle.textContent, 'Preferences');
+});
+
+test('queued-messages-title and queued-messages-status translate inside agent-input-box while queued-messages-list user text stays untranslated', () => {
+  const env = createTestEnv(3000);
+  const conv = env.makeEl('div', { attrs: { 'data-testid': 'conversation-view' } });
+  const inputBox = env.makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } });
+  const card = env.makeEl('div', { attrs: { 'data-testid': 'queued-messages-card' } });
+  const qTitle = env.makeEl('span', { attrs: { 'data-testid': 'queued-messages-title' }, text: 'Queued Messages' });
+  const qStatus = env.makeEl('span', { attrs: { 'data-testid': 'queued-messages-status' }, text: 'Sends after agent finishes working' });
+  const qList = env.makeEl('div', { attrs: { 'data-testid': 'queued-messages-list' } });
+  const qItem = env.makeEl('div', { attrs: { 'data-queued-msg-id': 'm1' } });
+  const qBody = env.makeEl('span', { text: 'Settings' });
+  qItem.append(qBody);
+  qList.append(qItem);
+  card.append(qTitle, qStatus, qList);
+  inputBox.append(card);
+  conv.append(inputBox);
+  env.doc.body.append(conv);
+
+  env.win.__agPrism = { getState: () => ({ cfg: { language: 'zh-CN', hostLocalization: 'auto' } }) };
+  const sb = {
+    window: env.win,
+    globalThis: env.win,
+    document: env.doc,
+    MutationObserver: env.win.MutationObserver,
+    setTimeout: env.setTimeoutFn,
+    clearTimeout: env.clearTimeoutFn,
+  };
+  env.win.window = env.win;
+  env.win.globalThis = env.win;
+  const ch4CnExpr = cdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'zh-CN' }, null, { noDiskCache: true });
+  const res = vm.runInNewContext(ch4CnExpr, sb);
+  assert.equal(res.ok, true);
+  assert.equal(qTitle.textContent, '排队消息');
+  assert.equal(qStatus.textContent, '智能体结束工作后发送');
+  assert.equal(qBody.textContent, 'Settings', 'User queued message body inside queued-messages-list must NEVER be translated');
+  env.win.__agPrismHostI18n?.destroy?.();
+  assert.equal(qTitle.textContent, 'Queued Messages');
+  assert.equal(qStatus.textContent, 'Sends after agent finishes working');
 });

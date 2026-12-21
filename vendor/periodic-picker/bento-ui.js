@@ -1,6 +1,6 @@
 // Periodic Picker Bento UI & Theme Engine
 (function (root, factory) {
-  var api = factory();
+  var api = factory(root);
   if (typeof module === 'object' && module && typeof module.exports === 'object') {
     module.exports = api;
   }
@@ -15,8 +15,29 @@
   }
 })(
   typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this,
-  function () {
+  function (root) {
     'use strict';
+
+    function resolveCatalogApi() {
+      if (root && root.__agPeriodicModelCatalog && typeof root.__agPeriodicModelCatalog === 'object') {
+        return root.__agPeriodicModelCatalog;
+      }
+      if (typeof globalThis === 'object' && globalThis && globalThis.__agPeriodicModelCatalog) {
+        return globalThis.__agPeriodicModelCatalog;
+      }
+      if (typeof window === 'object' && window && window.__agPeriodicModelCatalog) {
+        return window.__agPeriodicModelCatalog;
+      }
+      if (typeof require === 'function') {
+        try {
+          var mod = require('./model-catalog.js');
+          if (mod && typeof mod === 'object') return mod;
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    var CAT = resolveCatalogApi() || {};
 
     var STYLE_ID = 'ag-prism-periodic-picker-css';
     var ROOT_ID = 'ag-prism-periodic-picker-root';
@@ -24,16 +45,10 @@
     var SVG_NS = 'http://www.w3.org/2000/svg';
 
     var BENCHMARK_SOURCE_CITATION =
-      'Artificial Analysis v5.0 · Terminal-Bench · SWE-bench (2026Q4)';
-    var BENCHMARK_SOURCE_CITATION_SHORT = 'AA v5 · TermBench · SWE-bench (2026Q4)';
-
-    var RADAR_AXES = [
-      { key: 'aa', zh: 'AA v5', en: 'AA v5', vertexZh: '推理', vertexEn: 'AA' },
-      { key: 'term', zh: 'TermBench', en: 'TermBench', vertexZh: '终端', vertexEn: 'Term' },
-      { key: 'sci', zh: 'HLE-D', en: 'HLE-D', vertexZh: '科学', vertexEn: 'Sci' },
-      { key: 'swe', zh: 'SWE-Pro', en: 'SWE-Pro', vertexZh: '工程', vertexEn: 'SWE' },
-      { key: 'tps', zh: '吞吐极速', en: 'Velocity', vertexZh: '极速', vertexEn: 'Speed' },
-    ];
+      CAT.BENCHMARK_SOURCE_CITATION || 'Artificial Analysis v5.0 · Terminal-Bench · SWE-bench (2026Q4)';
+    var BENCHMARK_SOURCE_CITATION_SHORT =
+      CAT.BENCHMARK_SOURCE_CITATION_SHORT || 'AA v5 · TermBench · SWE-bench (2026Q4)';
+    var RADAR_AXES = CAT.RADAR_AXES || [];
 
     var BENTO_I18N = (function (ks, ak) {
       var out = {}, rows = [
@@ -97,119 +112,8 @@
       return BENTO_I18N.en;
     }
 
-    var CORE_FOUR_ELEMENTS = [
-      { slotZ: 1, symbol: 'H' },
-      { slotZ: 6, symbol: 'C' },
-      { slotZ: 10, symbol: 'Ne' },
-      { slotZ: 18, symbol: 'Ar' },
-    ];
-
-    var MINI_BADGE_SOUL_HEX = {
-      1: { dark: '#56C8FA', light: '#0284C7' },
-      6: { dark: '#669DF6', light: '#2563EB' },
-      10: { dark: '#F4845F', light: '#D95D24' },
-      18: { dark: '#9B7DF7', light: '#6D28D9' },
-      orchestrator: { dark: '#E2B354', light: '#A16207' },
-      flash: { dark: '#38BDF8', light: '#0284C7' },
-      claude: { dark: '#DF8458', light: '#B45309' },
-      gpt: { dark: '#4FD1C5', light: '#0F766E' },
-      fallback: { dark: '#8EA4C8', light: '#475569' },
-    };
-
-    var MINI_BADGE_THEME_SUBSTRATES = {
-      'obsidian-dark': {
-        surfaceRgb: [255, 255, 255],
-        surfaceBaseAlpha: 0.038,
-        tintSurfaceAlpha: 0.092,
-        borderRgb: [218, 228, 255],
-        borderAlpha: 0.19,
-        fgRgb: [204, 212, 226],
-        fgTintMix: 0.36,
-        borderTintMix: 0.28,
-      },
-      'warm-dark': {
-        surfaceRgb: [245, 236, 222],
-        surfaceBaseAlpha: 0.046,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [232, 206, 174],
-        borderAlpha: 0.22,
-        fgRgb: [218, 208, 194],
-        fgTintMix: 0.38,
-        borderTintMix: 0.30,
-      },
-      'crystal-light': {
-        surfaceRgb: [15, 23, 42],
-        surfaceBaseAlpha: 0.056,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [15, 23, 42],
-        borderAlpha: 0.22,
-        fgRgb: [26, 36, 52],
-        fgTintMix: 0.24,
-        borderTintMix: 0.26,
-      },
-      'alabaster-light': {
-        surfaceRgb: [42, 32, 20],
-        surfaceBaseAlpha: 0.062,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [42, 32, 20],
-        borderAlpha: 0.23,
-        fgRgb: [36, 30, 24],
-        fgTintMix: 0.22,
-        borderTintMix: 0.24,
-      },
-    };
-
-    var HUD_GEM_STYLES = {
-      1: {
-        dot: 'linear-gradient(135deg, #38BDF8 0%, #7DD3FC 55%, #BAE6FD 100%)',
-        glow: 'rgba(56, 189, 248, 0.36)',
-        ring: 'rgba(56, 189, 248, 0.24)',
-        haloDark: 'rgba(56, 189, 248, 0.032)',
-        haloLight: 'rgba(2, 132, 199, 0.024)',
-      },
-      6: {
-        dot: 'linear-gradient(135deg, #2563EB 0%, #3B82F6 50%, #67E8F9 100%)',
-        glow: 'rgba(59, 130, 246, 0.38)',
-        ring: 'rgba(96, 165, 250, 0.26)',
-        haloDark: 'rgba(59, 130, 246, 0.034)',
-        haloLight: 'rgba(29, 78, 216, 0.024)',
-      },
-      10: {
-        dot: 'linear-gradient(135deg, #FF5A3D 0%, #FF6B4A 52%, #FFB347 100%)',
-        glow: 'rgba(255, 107, 74, 0.38)',
-        ring: 'rgba(255, 138, 92, 0.25)',
-        haloDark: 'rgba(255, 107, 74, 0.032)',
-        haloLight: 'rgba(234, 88, 12, 0.024)',
-      },
-      18: {
-        dot: 'linear-gradient(135deg, #3B66F5 0%, #7C5CFF 55%, #A78BFA 100%)',
-        glow: 'rgba(124, 92, 255, 0.38)',
-        ring: 'rgba(139, 92, 246, 0.26)',
-        haloDark: 'rgba(124, 92, 255, 0.034)',
-        haloLight: 'rgba(109, 40, 217, 0.024)',
-      },
-      fallback: {
-        dot: 'linear-gradient(180deg, #60A5FA 0%, #3B82F6 100%)',
-        glow: 'rgba(59, 130, 246, 0.34)',
-        ring: 'rgba(96, 165, 250, 0.22)',
-        haloDark: 'rgba(59, 130, 246, 0.048)',
-        haloLight: 'rgba(37, 99, 235, 0.036)',
-      },
-      monoDark: {
-        dot: 'linear-gradient(180deg, #F1F5F9 0%, #CBD5E1 100%)',
-        glow: 'rgba(226, 232, 240, 0.36)',
-        ring: 'rgba(226, 232, 240, 0.22)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(100, 116, 139, 0.045)',
-      },
-      monoLight: {
-        dot: 'linear-gradient(180deg, #334155 0%, #0F172A 100%)',
-        glow: 'rgba(51, 65, 85, 0.26)',
-        ring: 'rgba(51, 65, 85, 0.18)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(71, 85, 105, 0.045)',
-      },
-    };
+    var CORE_FOUR_ELEMENTS = CAT.CORE_FOUR_ELEMENTS || [];
+    var HUD_GEM_STYLES = CAT.HUD_GEM_STYLES || {};
 
     var DRAG_SEL = ' :is(.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-gl-canvas,.ag-pp-hit-layer,.ag-pp-right-wing,.ag-pp-bento-card)';
     var RM_SEL = ':is(#ag-prism-periodic-picker-root,.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-right-wing,.ag-pp-hud-pill,.ag-pp-hud-reset-btn,.ag-pp-floor-shadow,.ag-pp-radar-poly,.ag-pp-radar-poly-runner,.ag-pp-radar-poly-cmp,.ag-pp-radar-fill,.ag-pp-crystal-fill,.ag-pp-bench-tooltip,.ag-pp-bento-card.is-session-switching .ag-pp-spec-body,.ag-pp-bento-card.is-session-switching .ag-pp-tele-screen,.ag-pp-bento-card.is-session-switching .ag-pp-tele-subscreen)';
@@ -784,78 +688,12 @@
 
     /* ── Theme Profile & Color Computation ─────────────────────────────────── */
 
-    function parseHexRgb255(hex, fallbackRgb) {
-      var s = String(hex || '').trim();
-      if (s.charAt(0) === '#') s = s.slice(1);
-      if (s.length === 3) {
-        s = s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2);
-      }
-      if (s.length !== 6) return fallbackRgb || [136, 150, 172];
-      var num = parseInt(s, 16);
-      if (isNaN(num)) return fallbackRgb || [136, 150, 172];
-      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-    }
-
-    function lerpRgb255(a, b, t) {
-      var k = t < 0 ? 0 : t > 1 ? 1 : t;
-      return [
-        Math.round(a[0] + (b[0] - a[0]) * k),
-        Math.round(a[1] + (b[1] - a[1]) * k),
-        Math.round(a[2] + (b[2] - a[2]) * k),
-      ];
-    }
-
-    function rgba255Css(rgb, alpha) {
-      var a = Math.round((alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) * 1000) / 1000;
-      return 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + a + ')';
-    }
-
-    function rgb255ToHex(rgb) {
-      var to2 = function (v) {
-        var h = Math.max(0, Math.min(255, Math.round(v))).toString(16);
-        return h.length === 1 ? '0' + h : h;
-      };
-      return ('#' + to2(rgb[0]) + to2(rgb[1]) + to2(rgb[2])).toUpperCase();
-    }
-
     function resolveThemeNativeMiniBadgeColors(tintKey, profile) {
-      var prof = profile || { id: 'obsidian-dark', isLight: false, isMono: false, accent: 'follow', primaryHex: '#669DF6' };
-      var kitId = MINI_BADGE_THEME_SUBSTRATES[prof.id] ? prof.id : (prof.isLight ? 'crystal-light' : 'obsidian-dark');
-      var sub = MINI_BADGE_THEME_SUBSTRATES[kitId];
-
-      if (prof.isMono || prof.accent === 'mono') {
-        var monoFg = prof.isLight
-          ? (kitId === 'alabaster-light' ? '#3B352E' : '#334155')
-          : (kitId === 'warm-dark' ? '#CFC8BE' : '#C8CDD6');
-        return {
-          bg: rgba255Css(sub.surfaceRgb, sub.surfaceBaseAlpha + 0.012),
-          fg: monoFg,
-          border: rgba255Css(sub.borderRgb, sub.borderAlpha),
-        };
+      var cat = CAT && CAT.resolveThemeNativeMiniBadgeColors ? CAT : resolveCatalogApi();
+      if (cat && typeof cat.resolveThemeNativeMiniBadgeColors === 'function') {
+        return cat.resolveThemeNativeMiniBadgeColors(tintKey, profile);
       }
-
-      var soulEntry = MINI_BADGE_SOUL_HEX[tintKey] || MINI_BADGE_SOUL_HEX.fallback;
-      var soulHex = prof.isLight ? soulEntry.light : soulEntry.dark;
-      var soulRgb = parseHexRgb255(soulHex, sub.fgRgb);
-
-      var harmonyRgb = soulRgb;
-      var acc = String(prof.accent || 'follow');
-      if (acc === 'cobalt' || acc === 'iris' || acc === 'amber') {
-        var hostAccRgb = parseHexRgb255(prof.primaryHex, soulRgb);
-        harmonyRgb = lerpRgb255(hostAccRgb, soulRgb, 0.25);
-      } else if (kitId === 'warm-dark' && tintKey === 'orchestrator') {
-        harmonyRgb = [228, 182, 98];
-      }
-
-      var bgRgb = lerpRgb255(sub.surfaceRgb, harmonyRgb, 0.62);
-      var borderRgb = lerpRgb255(sub.borderRgb, harmonyRgb, sub.borderTintMix);
-      var fgRgb = lerpRgb255(sub.fgRgb, harmonyRgb, sub.fgTintMix);
-
-      return {
-        bg: rgba255Css(bgRgb, sub.tintSurfaceAlpha),
-        fg: rgb255ToHex(fgRgb),
-        border: rgba255Css(borderRgb, sub.borderAlpha + 0.04),
-      };
+      return { bg: 'rgba(255, 255, 255, 0.05)', fg: '#C8CDD6', border: 'rgba(218, 228, 255, 0.19)' };
     }
 
     var cachedComputedThemeByDoc = typeof WeakMap === 'function' ? new WeakMap() : null;
@@ -1014,23 +852,25 @@
     }
 
     function hudGemColorsForZ(slotZ, profile) {
+      var gems = HUD_GEM_STYLES.fallback ? HUD_GEM_STYLES : ((resolveCatalogApi() || {}).HUD_GEM_STYLES || HUD_GEM_STYLES);
       if (profile && profile.isMono) {
-        return profile.isLight ? HUD_GEM_STYLES.monoLight : HUD_GEM_STYLES.monoDark;
+        return profile.isLight ? gems.monoLight : gems.monoDark;
       }
-      return HUD_GEM_STYLES[slotZ] || HUD_GEM_STYLES.fallback;
+      return gems[slotZ] || gems.fallback;
     }
 
     function selectHudIslandElements(entries, availMap) {
+      var core = CORE_FOUR_ELEMENTS.length ? CORE_FOUR_ELEMENTS : ((resolveCatalogApi() || {}).CORE_FOUR_ELEMENTS || CORE_FOUR_ELEMENTS);
       if (!Array.isArray(entries) || entries.length === 0) {
-        return CORE_FOUR_ELEMENTS.slice();
+        return core.slice();
       }
       if (entries.length <= 4) {
         return entries.slice();
       }
       var picked = [];
       var seen = new Set();
-      for (var ci = 0; ci < CORE_FOUR_ELEMENTS.length; ci += 1) {
-        var cz = CORE_FOUR_ELEMENTS[ci].slotZ;
+      for (var ci = 0; ci < core.length; ci += 1) {
+        var cz = core[ci].slotZ;
         if (availMap && availMap.has(cz)) {
           picked.push(availMap.get(cz));
           seen.add(cz);

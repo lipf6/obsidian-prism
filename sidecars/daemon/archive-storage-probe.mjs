@@ -4,7 +4,11 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { queryWindowsGateCsvAsync } from './archive-win-tasklist.mjs';
+
+const require = createRequire(import.meta.url);
+const { isTrustedWindowsGeminiRootJunction } = require('../../src/utils/fs-safe.cjs');
 
 const DEFAULT_RECENT_WRITE_MS = 12_000;
 const DEFAULT_HUB_RECENT_NO_PORT_MS = 86_400_000;
@@ -92,6 +96,9 @@ function probeStorageFilesSync(
   let convDirSt;
   try {
     baseDirSt = fsImpl.lstatSync(baseDir);
+    if (baseDirSt?.isSymbolicLink() && isTrustedWindowsGeminiRootJunction(baseDir, { fsImpl })) {
+      baseDirSt = fsImpl.statSync(baseDir);
+    }
     convDirSt = fsImpl.lstatSync(resolvedConvDir);
   } catch {
     return { busy: true, reason: 'invalid-or-missing-dir' };

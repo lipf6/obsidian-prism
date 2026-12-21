@@ -8,7 +8,7 @@ body:
       value: |
         > **Before You Propose / 提交提案前必读**
         > 0. **Check Freeze Zones & Live Board First / 先核对冻结区与动态看板**: Review **Current Construction & Freeze Zones** (incl. `Ch9` `settings-panel.js` feature freeze & `prismDock` consolidation) and the **`Ch18+` Reserved Slot Table** in [`docs/ROADMAP.md`](https://github.com/RMvdesi/obsidian-prism/blob/main/docs/ROADMAP.md), plus live updates in [GitHub Discussions #205](https://github.com/RMvdesi/obsidian-prism/discussions/205). *(动手前请先核对施工冻结区、`Ch18+` 槽位预留表及 Discussions `#205` 动态进展。)*
-        > 1. Please read [`docs/ROADMAP.md`](https://github.com/RMvdesi/obsidian-prism/blob/main/docs/ROADMAP.md) first (including **Non-Goals** and **`Ch18+` channel reservation rules**). `v1.0.9` is an architecture-transition and backlog-settlement cycle; all new features must reserve a slot via Issue/RFC first. / 请先阅读 [`docs/ROADMAP.md`](https://github.com/RMvdesi/obsidian-prism/blob/main/docs/ROADMAP.md)（含 Non-Goals 与 `Ch18+` 通道预约规则；`v1.0.9` 为架构转轨与清旧账周期，新功能须先通过 Issue/RFC 领号）。
+        > 1. Please read [`docs/ROADMAP.md`](https://github.com/RMvdesi/obsidian-prism/blob/main/docs/ROADMAP.md) first (including **Non-Goals** and **`Ch18+` channel reservation rules**). `v1.1.0` is an architecture-transition and backlog-settlement cycle; all new features must reserve a slot via Issue/RFC first. / 请先阅读 [`docs/ROADMAP.md`](https://github.com/RMvdesi/obsidian-prism/blob/main/docs/ROADMAP.md)（含 Non-Goals 与 `Ch18+` 通道预约规则；`v1.1.0` 为架构转轨与清旧账周期，新功能须先通过 Issue/RFC 领号）。
         > 2. For early-stage ideas or open-ended brainstorming, please discuss in [GitHub Discussions (`Ideas`)](https://github.com/RMvdesi/obsidian-prism/discussions/categories/ideas) first before investing time in large code changes. / 早期想法请先移步 [GitHub Discussions (`Ideas`)](https://github.com/RMvdesi/obsidian-prism/discussions/categories/ideas) 预沟通，避免盲目开发大 PR 撞号。
 
   - type: textarea
@@ -43,7 +43,7 @@ body:
     id: compatibility_notes
     attributes:
       label: Compatibility & Scope Notes / 兼容性与边界补充
-      description: Interactions with light/dark presets, 9 locales (`tr` included, 0 CJK in non-CJK), reduced motion, or host updates. / 与深浅主题、9 语种、减弱动画或宿主更新的兼容考量。
+      description: Interactions with light/dark presets, 11 locales (`tr`, `vi`, `pt-BR` included, 0 CJK in non-CJK), reduced motion, or host updates. / 与深浅主题、11 语种、减弱动画或宿主更新的兼容考量。
     validations:
       required: false
 

@@ -326,27 +326,74 @@
 
   function computeClipboardLineDiff(blockText, clipText) {
     const split = (s) => { const a = String(s ?? '').replace(/\r\n?/g, '\n').split('\n'); if (a.length === 1 && a[0] === '') a.pop(); return a; };
-    const a = split(blockText), b = split(clipText), m = a.length, n = b.length, rows = [];
-    let added = 0, removed = 0;
+    const a = split(blockText), b = split(clipText), rows = [];
+    let added = 0, removed = 0, i = 0, j = 0;
+    const push = (type, line, text) => rows.push({ type, line, text });
+    const match = () => { push('ctx', j + 1, a[i]); i++; j++; };
+    const remove = () => { push('del', i + 1, a[i]); i++; removed++; };
+    const insert = () => { push('add', j + 1, b[j]); j++; added++; };
+
+    // Only the unmatched middle needs an LCS matrix. Keep original indices for both sides.
+    while (i < a.length && j < b.length && a[i] === b[j]) match();
+    const start = i;
+    let endA = a.length, endB = b.length;
+    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+    const m = endA - start, n = endB - start;
     if (m * n <= 120000 && m > 0 && n > 0) {
       const cols = n + 1, dp = new Int32Array((m + 1) * cols);
-      for (let i = m - 1; i >= 0; i -= 1) {
-        const r = i * cols, nr = (i + 1) * cols;
-        for (let j = n - 1; j >= 0; j -= 1) dp[r + j] = a[i] === b[j] ? dp[nr + j + 1] + 1 : Math.max(dp[nr + j], dp[r + j + 1]);
+      for (let x = m - 1; x >= 0; x--) {
+        const r = x * cols, nr = r + cols;
+        for (let y = n - 1; y >= 0; y--) {
+          dp[r + y] = a[start + x] === b[start + y] ? dp[nr + y + 1] + 1 : Math.max(dp[nr + y], dp[r + y + 1]);
+        }
       }
-      let i = 0, j = 0;
-      while (i < m && j < n) {
-        if (a[i] === b[j]) { rows.push({ type: 'ctx', line: j + 1, text: a[i] }); i += 1; j += 1; }
-        else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) { rows.push({ type: 'del', line: i + 1, text: a[i++] }); removed += 1; }
-        else { rows.push({ type: 'add', line: j + 1, text: b[j++] }); added += 1; }
+      while (i < endA && j < endB) {
+        const cell = (i - start) * cols + (j - start);
+        if (a[i] === b[j]) match();
+        else if (dp[cell + cols] >= dp[cell + 1]) remove();
+        else insert();
       }
-      while (i < m) { rows.push({ type: 'del', line: i + 1, text: a[i++] }); removed += 1; }
-      while (j < n) { rows.push({ type: 'add', line: j + 1, text: b[j++] }); added += 1; }
     } else {
-      for (let i = 0; i < m; i += 1) { rows.push({ type: 'del', line: i + 1, text: a[i] }); removed += 1; }
-      for (let j = 0; j < n; j += 1) { rows.push({ type: 'add', line: j + 1, text: b[j] }); added += 1; }
+      // Linear fallback: preserve aligned matches even for widely separated edits.
+      while (i < endA && j < endB) {
+        if (a[i] === b[j]) match();
+        else { remove(); insert(); }
+      }
     }
+    while (i < endA) remove();
+    while (j < endB) insert();
+    while (i < a.length) match();
     return { rows, stats: { added, removed }, identical: added === 0 && removed === 0 };
+  }
+
+  function clipboardPreviewRows({ rows, identical }) {
+    const limit = 600;
+    if (rows.length <= limit || identical) return rows.slice(0, limit);
+    const preview = [], gap = { type: 'ctx', line: '…', text: '…' };
+    let next = 0;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].type === 'ctx') continue;
+      // Collapse long unchanged runs, keeping three lines around each change.
+      if (next < i - 3) { preview.push(gap); next = i - 3; }
+      while (next < rows.length && next <= i + 3) {
+        if (preview.length >= limit - 1) return [...preview.slice(0, limit - 1), gap];
+        preview.push(rows[next++]);
+      }
+    }
+    if (next < rows.length) preview.push(gap);
+    return preview;
+  }
+
+  function triggerDownload(doc, href, filename, revokeApi, revokeMs = 1500, parent = doc.body, hidden = false) {
+    const a = markOwned(doc.createElement('a'));
+    a.href = href;
+    a.download = filename;
+    if (hidden && a.style) a.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    parent?.appendChild?.(a);
+    try { a.click?.(); } finally {
+      try { a.remove?.(); } catch {}
+      if (revokeApi) setTimeout(() => { try { revokeApi.revokeObjectURL(href); } catch {} }, revokeMs);
+    }
   }
 
   async function saveCodeBlockToFile(codeText, opts = {}) {
@@ -365,10 +412,7 @@
     }
     if (!doc?.createElement || typeof Blob === 'undefined' || typeof URL?.createObjectURL !== 'function') return { ok: false, error: 'download_unavailable' };
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-    const a = markOwned(doc.createElement('a'));
-    a.href = url; a.download = filename;
-    doc.body?.appendChild?.(a); a.click?.(); a.remove?.();
-    setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 1500);
+    triggerDownload(doc, url, filename, URL);
     return { ok: true, method: 'download', filename };
   }
 
@@ -383,21 +427,14 @@
 
   function saveShareCardPng(canvas, doc, filename = 'obsidian-prism-share.png') {
     if (!canvas || !doc?.createElement) return { ok: false, error: 'download_unavailable' };
-    const trigger = (href) => {
-      const a = markOwned(doc.createElement('a'));
-      a.href = href; a.download = filename;
-      doc.body?.appendChild?.(a); a.click?.(); a.remove?.();
-    };
     if (typeof canvas.toBlob === 'function' && typeof URL?.createObjectURL === 'function') {
       canvas.toBlob((blob) => {
         if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        trigger(url);
-        setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 1500);
+        triggerDownload(doc, URL.createObjectURL(blob), filename, URL);
       }, 'image/png');
       return { ok: true };
     }
-    trigger(canvas.toDataURL('image/png'));
+    triggerDownload(doc, canvas.toDataURL('image/png'), filename);
     return { ok: true };
   }
 
@@ -452,13 +489,7 @@
     const U = win?.URL || (typeof URL !== 'undefined' ? URL : null);
     const href = blob && U?.createObjectURL ? U.createObjectURL(blob) : src;
     if (!href) { onToast?.(t(lang, 'copyFailedToast'), 'warn'); return { ok: false }; }
-    const a = markOwned(doc.createElement('a'));
-    a.href = href; a.download = filename; a.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
-    (doc.body || doc.documentElement)?.appendChild?.(a);
-    try { a.click?.(); } finally {
-      try { a.remove?.(); } catch {}
-      if (blob && U?.revokeObjectURL && href !== src) setTimeout(() => { try { U.revokeObjectURL(href); } catch {} }, 4000);
-    }
+    triggerDownload(doc, href, filename, blob && U?.revokeObjectURL && href !== src ? U : null, 4000, doc.body || doc.documentElement, true);
     onToast?.(t(lang, 'savedFileToast'), 'ok');
     return { ok: true, filename };
   }
@@ -481,15 +512,20 @@
     return { destroy };
   }
 
+  function mkBtn(doc, cls, label, onClick) {
+    const b = mk(doc, 'button', cls, label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
   function makeModalShell(doc, titleText, subText, closeText) {
     const bd = markOwned(mk(doc, 'div', 'ag-prism-share-backdrop'));
     const dlg = markOwned(mk(doc, 'div', 'ag-prism-share-dialog'));
     dlg.setAttribute('data-ag-cs-prism-box', '1');
     dlg.setAttribute('data-ag-cs-prism-reflect', 'bottom');
     const destroy = () => bd.remove?.();
-    const closeBtn = mk(doc, 'button', 'ag-prism-share-btn', closeText);
-    closeBtn.type = 'button';
-    closeBtn.addEventListener('click', destroy);
+    const closeBtn = mkBtn(doc, 'ag-prism-share-btn', closeText, destroy);
     bd.addEventListener('click', (e) => { if (e.target === bd) destroy(); });
     const head = mk(doc, 'div', 'ag-prism-share-head', null,
       mk(doc, 'div', '', null, mk(doc, 'div', 'ag-prism-share-title', titleText), subText ? mk(doc, 'div', 'ag-prism-share-sub', subText) : null),
@@ -508,7 +544,7 @@
     const sub = res.identical ? t(lang, 'diffNoChanges') : t(lang, 'diffStatsLabel', { a: res.stats.added, r: res.stats.removed });
     const { bd, dlg, destroy } = makeModalShell(doc, t(lang, 'diffModalTitle'), sub, t(lang, 'close'));
     const list = mk(doc, 'div', 'ag-prism-diff-modal-list');
-    for (const r of res.rows.slice(0, 600)) {
+    for (const r of clipboardPreviewRows(res)) {
       const row = mk(doc, 'div', 'ag-prism-diff-modal-row', null,
         mk(doc, 'span', '', String(r.line)),
         mk(doc, 'span', '', r.type === 'add' ? '+' : r.type === 'del' ? '-' : ' '),
@@ -532,8 +568,10 @@
     let lastCanvas = null;
 
     const { bd, dlg, destroy } = makeModalShell(doc, t(lang, 'shareTitle'), '', t(lang, 'close'));
-    const btnObs = mk(doc, 'button', 'ag-prism-share-btn', t(lang, 'themeObsidian')); btnObs.type = 'button';
-    const btnPor = mk(doc, 'button', 'ag-prism-share-btn', t(lang, 'themePorcelain')); btnPor.type = 'button';
+    const btnCls = 'ag-prism-share-btn';
+    const button = (cls, label, onClick) => mkBtn(doc, cls, label, onClick);
+    const btnObs = button(btnCls, t(lang, 'themeObsidian'), () => { curTheme = 'obsidian'; rerender(); });
+    const btnPor = button(btnCls, t(lang, 'themePorcelain'), () => { curTheme = 'porcelain'; rerender(); });
     const side = mk(doc, 'div', 'ag-prism-share-side', null,
       mk(doc, 'div', 'ag-prism-share-seg', null, btnObs, btnPor)
     );
@@ -559,31 +597,24 @@
       preview.appendChild(rendered.canvas);
     };
 
-    btnObs.addEventListener('click', () => { curTheme = 'obsidian'; rerender(); });
-    btnPor.addEventListener('click', () => { curTheme = 'porcelain'; rerender(); });
     for (const item of turnCbs) item.cb.addEventListener('change', () => { if (item.cb.checked) selected.add(item.i); else selected.delete(item.i); rerender(); });
 
     dlg.appendChild(mk(doc, 'div', 'ag-prism-share-body', null, side, preview));
 
-    const mkBtn = (cls, label, onClick) => {
-      const b = mk(doc, 'button', cls, label); b.type = 'button';
-      b.addEventListener('click', onClick);
-      return b;
-    };
-    const btnAll = mkBtn('ag-prism-share-btn', t(lang, 'selectAllTurns'), () => { for (const it of turnCbs) { selected.add(it.i); it.cb.checked = true; } rerender(); });
-    const btnNone = mkBtn('ag-prism-share-btn', t(lang, 'deselectAllTurns'), () => { selected.clear(); for (const it of turnCbs) it.cb.checked = false; rerender(); });
-    const btnMd = mkBtn('ag-prism-share-btn', t(lang, 'exportMdBtn'), async () => {
+    const btnAll = button(btnCls, t(lang, 'selectAllTurns'), () => { for (const it of turnCbs) { selected.add(it.i); it.cb.checked = true; } rerender(); });
+    const btnNone = button(btnCls, t(lang, 'deselectAllTurns'), () => { selected.clear(); for (const it of turnCbs) it.cb.checked = false; rerender(); });
+    const btnMd = button(btnCls, t(lang, 'exportMdBtn'), async () => {
       const picked = list.filter((_, i) => selected.has(i));
       if (!picked.length) { onToast?.(t(lang, 'noTurnsToast'), 'warn'); return; }
       try { await win?.navigator?.clipboard?.writeText?.(exportTurnsToMarkdown(picked, { lang })); onToast?.(t(lang, 'exportedMdToast'), 'info'); }
       catch { onToast?.(t(lang, 'copyFailedToast'), 'warn'); }
     });
-    const btnSave = mkBtn('ag-prism-share-btn', t(lang, 'savePngBtn'), () => {
+    const btnSave = button(btnCls, t(lang, 'savePngBtn'), () => {
       if (!lastCanvas) { onToast?.(t(lang, 'noTurnsToast'), 'warn'); return; }
       saveShareCardPng(lastCanvas, doc);
       onToast?.(t(lang, 'savedPngToast'), 'info');
     });
-    const btnCopy = mkBtn('ag-prism-share-btn ag-prism-share-btn-primary', t(lang, 'copyImageBtn'), async () => {
+    const btnCopy = button(btnCls + ' ag-prism-share-btn-primary', t(lang, 'copyImageBtn'), async () => {
       if (!lastCanvas) { onToast?.(t(lang, 'noTurnsToast'), 'warn'); return; }
       const r = await copyShareCardToClipboard(lastCanvas, { win });
       onToast?.(r.ok ? t(lang, 'copiedImageToast') : t(lang, 'copyFailedToast'), r.ok ? 'info' : 'warn');

@@ -734,6 +734,19 @@
         stemTop: '#BAE6FD',
         led: '#38BDF8',
       }, /* 1 H  · 清透天青冰蓝 */
+      2: {
+        restDarkCap: '#0E4E4A',
+        restDarkLegend: '#F2FFFC',
+        restLightCap: '#8BE7D8',
+        restLightLegend: '#062B28',
+        cap: '#163836',
+        lightHeroCap: '#B4F3E8',
+        legend: '#F5FFFD',
+        lightHeroLegend: '#062422',
+        stem: '#0F766E',
+        stemTop: '#99F6E4',
+        led: '#2DD4BF',
+      }, /* 2 He · 501.6nm 翡翠青碧/极光薄荷青 */
       6: {
         restDarkCap: '#1E469E',
         restDarkLegend: '#F6FAFF',
@@ -3816,6 +3829,17 @@
         ctx.beginPath();
         ctx.arc(r * 0.55, -r * 0.55, r * 0.19, 0, TWO_PI);
         ctx.fill();
+      } else if (z === 2) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.78, 0, TWO_PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.24, 0, TWO_PI);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(r * 0.56, -r * 0.56, r * 0.18, 0, TWO_PI);
+        ctx.arc(-r * 0.56, r * 0.56, r * 0.18, 0, TWO_PI);
+        ctx.fill();
       } else if (z === 6) {
         ctx.beginPath();
         for (var k = 0; k < 6; k++) {
@@ -3864,7 +3888,7 @@
       }
       var novParts = [];
       if (noveltyMap) {
-        var novKeys = ['1', '6', '10', '18'];
+        var novKeys = ['1', '2', '6', '10', '18'];
         for (var ni = 0; ni < novKeys.length; ni++) {
           var nk = novKeys[ni];
           var ne = noveltyMap[nk];
@@ -3965,7 +3989,7 @@
         var x0 = col * cellW;
         var y0 = row * cellH;
         var zNum = Number(slot.z) || 0;
-        var isCoreHero = zNum === 1 || zNum === 6 || zNum === 10 || zNum === 18;
+        var isCoreHero = zNum === 1 || zNum === 2 || zNum === 6 || zNum === 10 || zNum === 18;
         var numStr = String(slot.numLabel !== undefined && slot.numLabel !== '' ? slot.numLabel : slot.z || '').trim();
         var isRange = numStr.length > 3;
         var sym = String(slot.symbol || '');
@@ -5206,6 +5230,7 @@
       '    return mix(mix(vec3(0.32, 0.88, 0.80), vec3(0.68, 0.97, 0.91), diagT), vec3(0.08, 0.52, 0.48), onBrightCap);',
       '  }',
       '  if (abs(zId - 1.0) < 0.5) return mix(mix(vec3(0.24, 0.78, 0.99), vec3(0.68, 0.93, 1.00), diagT), vec3(0.04, 0.46, 0.72), onBrightCap);',
+      '  if (abs(zId - 2.0) < 0.5) return mix(mix(vec3(0.14, 0.84, 0.74), vec3(0.58, 0.96, 0.88), diagT), vec3(0.05, 0.46, 0.43), onBrightCap);',
       '  if (abs(zId - 6.0) < 0.5) return mix(mix(vec3(0.24, 0.54, 0.99), vec3(0.44, 0.92, 1.00), diagT), vec3(0.10, 0.32, 0.78), onBrightCap);',
       '  if (abs(zId - 10.0) < 0.5) return mix(mix(vec3(1.00, 0.40, 0.26), vec3(1.00, 0.74, 0.28), diagT), vec3(0.82, 0.28, 0.10), onBrightCap);',
       '  if (abs(zId - 18.0) < 0.5) return mix(mix(vec3(0.32, 0.46, 0.99), vec3(0.64, 0.40, 1.00), diagT), vec3(0.36, 0.16, 0.78), onBrightCap);',
@@ -5722,6 +5747,23 @@
       '    colDeepSrgb = vec3(0.11, 0.31, 0.50);',
       '    colMidSrgb = vec3(0.34, 0.65, 0.87);',
       '    colHighlightSrgb = vec3(0.91, 0.97, 1.00);',
+      '  } else if (abs(zId - 2.0) < 0.5) {',
+      '    /* Z=2 Helium: 501.6nm 翡翠青碧/极光薄荷青折光丝带 */',
+      '    float s2 = q.x * 0.87 - q.y * 0.49;',
+      '    float n2 = q.x * 0.49 + q.y * 0.87;',
+      '    float d1 = n2 - 0.24 * sin(s2 * 2.10 + phaseShift * 0.74) + 0.08 * cos(n2 * 2.3 - yaw * 1.25) + 0.08;',
+      '    float d2 = -(n2 * 0.93 - q.x * 0.24 + 0.20 * cos(s2 * 2.20 - phaseShift * 0.66) - 0.19);',
+      '    float d3 = n2 + 0.16 * sin(s2 * 2.70 + 0.8 - pitch * 1.35) - 0.27;',
+      '    vec2 rb1 = evalSilkRibbon(d1, s2 - 0.02, 56.0 + 18.0 * energy, 4.4);',
+      '    vec2 rb2 = evalSilkRibbon(d2, s2 + 0.08, 48.0 + 14.0 * energy, 5.0);',
+      '    vec2 rb3 = evalSilkRibbon(d3, s2 - 0.12, 66.0, 6.0);',
+      '    float emSh = 0.72 + 0.28 * cos(s2 * 3.6 - phaseShift * 0.78);',
+      '    silkBody = rb1.x * 0.78 + rb2.x * 0.78 + rb3.x * 0.44;',
+      '    silkMid = rb1.x * 0.60 + rb2.x * 0.42 + (rb1.y * 0.58 + rb2.y * 0.44) * emSh;',
+      '    causticCrest = (rb1.y * 0.90 + rb2.y * 0.72 + rb3.y * 0.46) * emSh;',
+      '    colDeepSrgb = vec3(0.06, 0.34, 0.32);',
+      '    colMidSrgb = vec3(0.18, 0.74, 0.67);',
+      '    colHighlightSrgb = vec3(0.86, 1.00, 0.96);',
       '  } else if (abs(zId - 10.0) < 0.5) {',
       '    /* Z=10 Neon: 两主一副大曲率吹制玻璃珊瑚琥珀等离子流光丝带 */',
       '    float s = q.x * 0.86 - q.y * 0.51;',
@@ -7506,6 +7548,7 @@
         }
         var zNum = switchInfo && switchInfo.z !== undefined ? Number(switchInfo.z) : Number(state.selectedZ);
         if (zNum === 1) return { primary: [0.22, 0.74, 0.98], secondary: [0.80, 0.95, 1.00] };  /* 1H 天青 -> 冰白蓝 */
+        if (zNum === 2) return { primary: [0.16, 0.83, 0.74], secondary: [0.60, 0.96, 0.89] };  /* 2He 501.6nm 翡翠青碧 -> 极光薄荷青 */
         if (zNum === 6) return { primary: [0.20, 0.48, 0.98], secondary: [0.42, 0.91, 0.99] };  /* 6C 皇家钴蓝 -> 冰青虹彩 */
         if (zNum === 10) return { primary: [1.00, 0.38, 0.22], secondary: [1.00, 0.75, 0.28] }; /* 10Ne 珊瑚红橙 -> 液态暖金 */
         if (zNum === 18) return { primary: [0.26, 0.42, 0.98], secondary: [0.66, 0.38, 1.00] }; /* 18Ar 皇家蓝 -> 电光靛紫 */

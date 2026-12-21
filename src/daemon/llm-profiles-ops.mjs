@@ -4,7 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
-import { assertNoSymlink, atomicWriteFileExclusiveSync, isExplicitLoopbackHost } from '../security/net-guard.mjs';
+import { assertNoSymlink, atomicWriteFileExclusiveSync, createPinnedLookup, isExplicitLoopbackHost, normalizePinnedAddresses } from '../security/net-guard.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
 import { createProxyFetch, fetchViaProxy, redactProxySecrets } from '../../sidecars/daemon/proxy-fetch.mjs';
 import { readNetworkProxyForFetchAsync } from './network-proxy-store.mjs';
@@ -35,15 +35,6 @@ export function applyProviderCompatHeaders(headers, rawUrl) {
 
 export function cleanProfileInput(value) {
   return String(value ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-}
-
-export function isNonLoopbackHttpUrl(rawUrl) {
-  try {
-    const u = new URL(String(rawUrl || ''));
-    return u.protocol === 'http:' && !isExplicitLoopbackHost(u.hostname);
-  } catch {
-    return false;
-  }
 }
 
 /** 掩码展示 API Key（绝不返回明文）：短密钥返回 ****，长密钥仅保留前后 3 字符。 */
@@ -103,7 +94,7 @@ export function profileFailure(result, opts = {}) {
   const baseHuman = formatDockHumanError(humanCode, { status: result.status }, opts.locale);
   const detail = typeof result.error === 'string' ? result.error.trim() : '';
   const attachDetail = Boolean(
-    detail && (code.startsWith('http_') || code === 'invalid_response' || result.reason === 'http_requires_opt_in' || /fake-ip-filter/i.test(detail))
+    detail && (code.startsWith('http_') || code === 'invalid_response' || code === 'insecure_http_blocked' || result.reason === 'http_requires_opt_in' || /fake-ip-filter/i.test(detail))
   );
   const humanError = attachDetail
     ? { ...baseHuman, why: `${baseHuman.why} (${detail})`, message: `${baseHuman.what} ${baseHuman.why} (${detail}) ${baseHuman.action}` }
@@ -167,25 +158,18 @@ export async function parseModels(response, secrets = []) {
   ].sort();
 }
 
-/** 将已校验的 resolvedAddresses[0] 钉死在真实 TCP/TLS 连接中，防 DNS Rebinding TOCTOU，同时保留原始 Host 与 TLS SNI。 */
-export function pinnedProbeRequest(probeUrl, headers, pinnedIp, family, { timeoutMs, signal, requestImpl, maxResponseBytes } = {}) {
+/** Pin pre-validated resolvedAddresses into TCP/TLS (with Happy Eyeballs across them) to prevent DNS rebinding while keeping Host/SNI. */
+export function pinnedProbeRequest(probeUrl, headers, pinnedIp, family, { timeoutMs, signal, requestImpl, maxResponseBytes, pinnedAddresses } = {}) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(probeUrl);
     const isHttps = parsed.protocol === 'https:';
     const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
     const port = parsed.port ? Number(parsed.port) : isHttps ? 443 : 80;
     const reqFn = typeof requestImpl === 'function' ? requestImpl : isHttps ? https.request : http.request;
-    const pinnedLookup = (_host, lookupOpts, cb) => {
-      const callback = typeof lookupOpts === 'function' ? lookupOpts : cb;
-      if (typeof callback !== 'function') return;
-      process.nextTick(() => {
-        if (lookupOpts && typeof lookupOpts === 'object' && lookupOpts.all) {
-          callback(null, [{ address: pinnedIp, family }]);
-        } else {
-          callback(null, pinnedIp, family);
-        }
-      });
-    };
+    const pinnedList = normalizePinnedAddresses(
+      Array.isArray(pinnedAddresses) && pinnedAddresses.length > 0 ? [{ address: pinnedIp, family }, ...pinnedAddresses] : [{ address: pinnedIp, family }]
+    );
+    const multi = pinnedList.length > 1 && net.isIP(hostname) === 0;
     const reqOptions = {
       protocol: parsed.protocol,
       hostname,
@@ -194,8 +178,9 @@ export function pinnedProbeRequest(probeUrl, headers, pinnedIp, family, { timeou
       method: 'GET',
       headers: { ...headers, Host: parsed.host },
       agent: false,
-      autoSelectFamily: false,
-      lookup: pinnedLookup,
+      autoSelectFamily: multi,
+      ...(multi ? { autoSelectFamilyAttemptTimeout: 250 } : {}),
+      lookup: createPinnedLookup(pinnedList),
       timeout: timeoutMs,
       ...(isHttps && net.isIP(hostname) === 0 ? { servername: hostname } : {}),
     };

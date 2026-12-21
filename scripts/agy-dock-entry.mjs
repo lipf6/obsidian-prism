@@ -8,6 +8,7 @@
 
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -94,11 +95,45 @@ export function createManagedUpdateServiceStub(currentVersion = '1.0.8') {
   };
 }
 
-export function configureManagedDaemon(daemon, currentVersion = '1.0.8') {
+const _hostCfgCache = new Map();
+
+export function isManagedPluginEnabled(customConfigPath = null) {
+  const cfgPath = customConfigPath || path.join(os.homedir(), '.gemini', 'config', 'config.json');
+  const key = path.resolve(cfgPath);
+  try {
+    let st;
+    try {
+      st = fs.statSync(cfgPath);
+    } catch {
+      _hostCfgCache.delete(key);
+      return true;
+    }
+    if (!st.isFile()) {
+      _hostCfgCache.delete(key);
+      return true;
+    }
+    const sig = `${st.mtimeMs}:${st.size}:${st.ctimeMs}`;
+    const cached = _hostCfgCache.get(key);
+    if (cached && cached.sig === sig) return cached.enabled;
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+    let enabled = true;
+    if (raw?.plugins?.['obsidian-prism']?.enabled === false) enabled = false;
+    else if (raw?.plugins?.['antigravity-prism']?.enabled === false && !raw?.plugins?.['obsidian-prism']) enabled = false;
+    if (_hostCfgCache.size > 16) _hostCfgCache.delete(_hostCfgCache.keys().next().value);
+    _hostCfgCache.set(key, { sig, enabled });
+    return enabled;
+  } catch {
+    _hostCfgCache.delete(key);
+    return true;
+  }
+}
+
+export function configureManagedDaemon(daemon, currentVersion = '1.0.8', opts = {}) {
   if (!daemon || typeof daemon !== 'object') return daemon;
   const ver = String(currentVersion || daemon.cdp?.PLUGIN_VERSION || '1.0.8');
+  const hostConfigPath = opts && typeof opts === 'object' && opts.hostConfigPath ? String(opts.hostConfigPath) : null;
 
-  const managedEnabledCheck = () => true;
+  const managedEnabledCheck = () => isManagedPluginEnabled(hostConfigPath);
   const managedUpdateCheck = async () => ({
     ok: true,
     action: 'update-status',
@@ -126,7 +161,7 @@ export function configureManagedDaemon(daemon, currentVersion = '1.0.8') {
   const managedNoRestart = () => ({ scheduled: false, skipped: 'managed_by_agy_dock' });
   const managedNoDrift = () => ({ drifted: false, skipped: 'managed_by_agy_dock' });
 
-  // 1. 跳过旧版/原生 ~/.gemini/config/config.json 启停开关，由 AGY Dock 全权托管
+  // 1. 托管模式下默认放行，但严守 ~/.gemini/config/config.json 显式 enabled === false 停用指令（防死锁）
   daemon.enabledCheck = managedEnabledCheck;
   if (daemon.daemonLoop && typeof daemon.daemonLoop === 'object') {
     daemon.daemonLoop.enabledCheck = managedEnabledCheck;
@@ -269,13 +304,13 @@ function probeCdpPort(port, timeoutMs = 600) {
   });
 }
 
-async function stopPidGracefully(pid, maxWaitMs = 2500) {
+async function stopPidGracefully(pid, maxWaitMs = 2600) {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   if (!isPidAlive(pid)) return true;
 
-  // 先写入跨平台优雅停机标记文件，让 Windows/POSIX 子进程均能走 daemon.stop(false) + exit(0)
+  // 先写入跨平台优雅停机标记文件，让 Windows/POSIX 子进程均能走 daemon.stop(true) + exit(0)
   writeJsonAtomicSafe(STOP_SIGNAL_FILE, { pid, requestedAt: Date.now() });
-  const softDeadline = Date.now() + Math.min(1600, maxWaitMs);
+  const softDeadline = Date.now() + Math.min(1800, maxWaitMs);
   while (Date.now() < softDeadline) {
     if (!isPidAlive(pid)) return true;
     await sleep(80);
@@ -407,7 +442,7 @@ async function runDaemon(cdp, cliPort) {
   const daemon = new PrismDaemon({
     rootDir: __dirname,
     overridePort,
-    enabledCheck: () => true,
+    enabledCheck: () => isManagedPluginEnabled(),
     enableAutoUpdateTimer: false,
     _testUpdateService: managedUpdateStub,
   });
@@ -436,7 +471,10 @@ async function runDaemon(cdp, cliPort) {
       stopPollTimer = null;
     }
     try {
-      await daemon.stop(false, { skipAutoArchive: true });
+      await Promise.race([
+        daemon.stop(true, { skipAutoArchive: true }),
+        sleep(1800),
+      ]);
     } catch {}
     removeFileSafe(STOP_SIGNAL_FILE);
     removeFileSafe(STATE_FILE);

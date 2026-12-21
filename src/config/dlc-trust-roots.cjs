@@ -10,11 +10,16 @@ const PERIODIC_3D_TRUSTED_FILES = Object.freeze({
     '023ff73b8273d15f843503a3bb26076cbad37b506cba5e04a981884dbefb70c8',
     'c1447a21098557b04aa3d09c067863bb174399e2786b3cbbb9ce1431ca59aa65',
     '1d0caf8560d5f0e1853c3a40d7c4d5d10672ef060dad78d85242575517ac74bc',
+    '7808923f710e2b674e065dbbb15e1c5774c489d47adc7d9803097d76effcc42a',
   ]),
-  'keyboard-3d-gl.js': Object.freeze(['5e4c7d024256a85cf150746cc54ab72e9dbb3452fc44070b568a42ab1c4543f9']),
+  'keyboard-3d-gl.js': Object.freeze([
+    '5e4c7d024256a85cf150746cc54ab72e9dbb3452fc44070b568a42ab1c4543f9',
+    '16d7d5034d5321b09ec8fcd33e21dbf184ec2a844bcd1fd631396dbaab5e0459',
+  ]),
   'bento-ui.js': Object.freeze([
     '5d1ae4ea3887bcfe1968a3f107782645ea9bc853052f07e7daecff763d30179b',
     '75d762f21393dd958cfdd9d29f86d5bdacdafb79c863c72def596360ccf9b9e7',
+    'ef12ce1b901a555e5a3ed84c02a6783077de2f67c126a46b27ac5420aa38a346',
   ]),
   'periodic-picker.js': Object.freeze([
     'c4d7b9908f5888c1b794f7d001184936caba4bcbec2091444824b10a9a96a9f3',
@@ -22,6 +27,7 @@ const PERIODIC_3D_TRUSTED_FILES = Object.freeze({
     '6fa58f7256dada4656de9c7893591625e0ee37f6c2e8b45803cc06a28cf9fe56',
     'bbae829fbf18411aaf38fd41b7a482b246ac0db834b5d77fc58c9908f57e9516',
     '2a38dcafcd761108a628c14c199cd281896c0363361aca5bc920907cbc1699c6',
+    '8915c290f9a28ff0bcae69f30d848e799c3cff0a09de9144c81bd4663f0f2e26',
   ]),
 });
 
@@ -51,11 +57,32 @@ const WGC_TRUSTED_EXE_SHA256 = Object.freeze([
   // WGC_TRUSTED_EXE_SHA256_APPEND_MARKER
 ]);
 
+// Both shipped v1 Borealis cover revisions use this same activation manifest.
+const LEGACY_THEME_MANIFEST_METADATA_SHA256 = 'ee606e80b4def487821dd8111739c6fa5789797d13d22bc781f29072f7f6ac55';
+
 const DLC_OFFICIAL_ED25519_PUBKEYS = Object.freeze(['x2uDORYuzN7hb7bS//VtS+WtpKSlcTgEPGPeaOZAojE=']);
+const OFFICIAL_THEME_PACKS = Object.freeze({
+  'theme-borealis': Object.freeze({ themeId: 'borealis', parentModule: 'appearance' }),
+});
 
 /**
  * 构造 DLC 清单完整性规范化签名原文（L0 纯函数，零副作用）。
  */
+function canonicalJson(value, depth = 0) {
+  if (depth > 16) throw new Error('DLC manifest exceeds metadata depth budget');
+  if (Array.isArray(value)) return '[' + value.map((item) => canonicalJson(item, depth + 1)).join(',') + ']';
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+    return '{' + keys.map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key], depth + 1)).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function buildDlcThemeMetadataPayload(manifest) {
+  const { integrity, ...metadata } = manifest;
+  return canonicalJson(metadata);
+}
+
 function buildDlcIntegritySignPayload(manifest) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return '';
   const id = typeof manifest.id === 'string' ? manifest.id.trim() : '';
@@ -67,6 +94,13 @@ function buildDlcIntegritySignPayload(manifest) {
   if (proto !== Object.prototype && proto !== null) return '';
   const keys = Object.keys(files);
   if (keys.length === 0) return '';
+  const sigVersion = manifest.integrity?.sigVersion;
+  if (sigVersion === 2) {
+    if (manifest.kind !== 'theme' || manifest.integrity.sigAlg !== 'ed25519') return '';
+    const { signature, ...integrity } = manifest.integrity;
+    return 'obsidian-prism-dlc-v2\n' + canonicalJson({ ...manifest, integrity });
+  }
+  if (sigVersion !== undefined) return '';
   keys.sort();
   const lines = [];
   for (const rel of keys) {
@@ -84,6 +118,9 @@ module.exports = {
   WGC_BRIDGE_REL,
   WGC_TRUSTED_EXE_SHA256,
   DLC_OFFICIAL_ED25519_PUBKEYS,
+  LEGACY_THEME_MANIFEST_METADATA_SHA256,
+  buildDlcThemeMetadataPayload,
+  OFFICIAL_THEME_PACKS,
   isTrustedFileDigest,
   buildDlcIntegritySignPayload,
 };

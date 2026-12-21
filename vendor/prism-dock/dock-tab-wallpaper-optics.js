@@ -65,10 +65,10 @@ function renderOptics(ct,x,ws,svW){
   const advKids=[stR,ftR,atR,baR,psR,rpR].filter(Boolean);
   const advSec=sp?.renderDrawer
     ?sp.renderDrawer(x,{num:'02',foldId:'wp-optics-adv',sectionId:'wp-optics-playback',title:tx(x,'swSecWpAdv',tx(x,'wallpaper.opticsPlaybackTitle')),summary:advSum,children:advKids})
-    :k.mk(x,'details',{class:'prism-fold swiss-drawer',attrs:{'data-dock-fold':'wp-optics-adv','data-dock-section':'wp-optics-playback'}},[
+    :/* CH20_ELIDE_START */k.mk(x,'details',{class:'prism-fold swiss-drawer',attrs:{'data-dock-fold':'wp-optics-adv','data-dock-section':'wp-optics-playback'}},[
       k.mk(x,'summary',{class:'prism-fold-summary'},[k.mk(x,'span',{class:'swiss-drawer-title'},[k.mk(x,'span',{class:'swiss-idx-num',text:'02'}),k.mk(x,'span',{text:`/ ${tx(x,'swSecWpAdv',tx(x,'wallpaper.opticsPlaybackTitle'))}`})]),k.mk(x,'span',{class:'swiss-drawer-right'},[k.mk(x,'span',{class:'swiss-drawer-sum',text:advSum}),k.mk(x,'span',{class:'prism-fold-chevron',text:'\u25be','aria-hidden':'true'})])]),
       k.mk(x,'div',{class:'prism-fold-body'},advKids),
-    ]);
+    ])/* CH20_ELIDE_END */;
   const body=k.mk(x,'div',{class:'wp-subtab-body',attrs:{'data-subtab':'optics','data-slot':sk}},[coreSec,advSec]);
   ct?.appendChild?.(body);return body;
 }

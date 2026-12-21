@@ -232,16 +232,7 @@ function isAntigravityCdpTarget(target) {
     return true;
   }
   if (target.type !== 'page') return false;
-  if (
-    lowUrl.startsWith('devtools://') ||
-    lowUrl.startsWith('data:') ||
-    lowUrl.startsWith('about:') ||
-    lowUrl.startsWith('chrome:') ||
-    lowUrl.startsWith('chrome-extension:') ||
-    lowUrl.startsWith('edge:') ||
-    lowUrl.startsWith('blob:') ||
-    lowUrl.startsWith('plugin:')
-  ) {
+  if (/^(?:devtools:\/\/|(?:data|about|chrome(?:-extension)?|edge|blob|plugin|agy-(?:mcp-app|browser-stream|favicon)):)/.test(lowUrl)) {
     return false;
   }
   if (/\bvisual studio code\b/i.test(title) && !/\bantigravity\b/i.test(title)) {

@@ -328,7 +328,11 @@ test('Storage guard actions, restore coordinator, telemetry-scope and conversati
       assert.equal(archBase, 'archive-subagents.cmd');
       assert.equal(restBase, 'restore-latest-archive.cmd');
       const cmdContent = fs.readFileSync(helpersEn.archiveScriptPath, 'utf8');
-      assert.equal(CJK_RE.test(cmdContent), false, 'English .cmd helper must contain 0 CJK chars');
+      // Local paths may contain CJK characters even when all helper messages are English.
+      const scriptArg = scriptPath.replaceAll('%', '%%');
+      assert.ok(cmdContent.includes(scriptArg));
+      const copy = cmdContent.replace(scriptArg, '').replace(process.execPath.replaceAll('%', '%%'), '');
+      assert.equal(CJK_RE.test(copy), false, 'English .cmd helper text must contain 0 CJK chars');
       assert.ok(cmdContent.includes('--lang=en'));
     }
 

@@ -51,8 +51,14 @@ function safeEntries(obj) {
   return out;
 }
 function parseDraftsJson(raw) {
-  try { return safeEntries(JSON.parse(String(raw || '').replace(/^\uFEFF/, ''))?.entries); }
-  catch { return emptyRecord(); }
+  let data;
+  try { data = JSON.parse(raw.replace(/^\uFEFF/, '')); }
+  catch { throw new Error('Invalid drafts JSON'); }
+  const entries = data?.entries;
+  if (data?.version !== DRAFTS_SCHEMA_VERSION || !entries || typeof entries !== 'object' || Array.isArray(entries)) {
+    throw new Error('Invalid drafts store format');
+  }
+  return safeEntries(entries);
 }
 function applyDelta(target, delta) {
   for (const [k, d] of delta) {
@@ -74,30 +80,41 @@ function serializeEntries(entries) {
   return JSON.stringify({ version: DRAFTS_SCHEMA_VERSION, entries: ordered });
 }
 
+function resolveSafeDraftsDir(dir, homeDir) {
+  return fsSafe.resolveTrustedWindowsGeminiRootJunction(dir, homeDir ? { homeDir } : undefined) || dir;
+}
+function resolveSafeDraftsFilePath(filePath, homeDir) {
+  const resolved = path.resolve(String(filePath || ''));
+  const dir = path.dirname(resolved);
+  const trusted = fsSafe.resolveTrustedWindowsGeminiRootJunction(dir, homeDir ? { homeDir } : undefined);
+  return trusted ? path.join(trusted, path.basename(resolved)) : resolved;
+}
 function checkStat(st, isDir, target) {
   if (st.isSymbolicLink() || (isDir ? !st.isDirectory() : !st.isFile())) {
     throw new Error(`Refusing symbolic link or non-${isDir ? 'directory' : 'regular'} drafts ${isDir ? 'parent' : 'file'}: ${target}`);
   }
   return st;
 }
-const lstatSafeSync = (p, isDir) => {
-  try { return checkStat(fs.lstatSync(p), isDir, p); } catch (err) { if (err?.code === 'ENOENT') return null; throw err; }
+const lstatSafeSync = (p, isDir, homeDir) => {
+  const target = isDir ? resolveSafeDraftsDir(p, homeDir) : p;
+  try { return checkStat(fs.lstatSync(target), isDir, p); } catch (err) { if (err?.code === 'ENOENT') return null; throw err; }
 };
-const lstatSafeAsync = async (p, isDir) => {
-  try { return checkStat(await fs.promises.lstat(p), isDir, p); } catch (err) { if (err?.code === 'ENOENT') return null; throw err; }
+const lstatSafeAsync = async (p, isDir, homeDir) => {
+  const target = isDir ? resolveSafeDraftsDir(p, homeDir) : p;
+  try { return checkStat(await fs.promises.lstat(target), isDir, p); } catch (err) { if (err?.code === 'ENOENT') return null; throw err; }
 };
-function assertSafeFileSync(filePath, checkRealpath = false) {
-  const resolved = path.resolve(String(filePath || ''));
-  const st = lstatSafeSync(resolved, false);
-  lstatSafeSync(path.dirname(resolved), true);
+function assertSafeFileSync(filePath, checkRealpath = false, homeDir) {
+  const resolved = resolveSafeDraftsFilePath(filePath, homeDir);
+  const st = lstatSafeSync(resolved, false, homeDir);
+  lstatSafeSync(path.dirname(resolved), true, homeDir);
   if (st && checkRealpath) fsSafe.assertSafeRegularFileSync(resolved, Number.MAX_SAFE_INTEGER);
   return st;
 }
-async function assertSafeFileAsync(filePath, checkRealpath = false) {
-  const resolved = path.resolve(String(filePath || ''));
+async function assertSafeFileAsync(filePath, checkRealpath = false, homeDir) {
+  const resolved = resolveSafeDraftsFilePath(filePath, homeDir);
   const dir = path.dirname(resolved);
-  const st = await lstatSafeAsync(resolved, false);
-  await lstatSafeAsync(dir, true);
+  const st = await lstatSafeAsync(resolved, false, homeDir);
+  await lstatSafeAsync(dir, true, homeDir);
   if (st && checkRealpath) {
     try {
       const [real, realParent] = await Promise.all([fs.promises.realpath(resolved), fs.promises.realpath(dir)]);
@@ -112,11 +129,20 @@ async function assertSafeFileAsync(filePath, checkRealpath = false) {
 const DIRTY_STORE_REFS = new Set();
 const FILE_WRITE_BARRIERS = new Map();
 let beforeExitArmed = false;
-const barrierKeyForPath = (filePath) => fsSafe.normalizeFsComparePath(filePath);
-const hasActiveFileBarrier = (filePath) => FILE_WRITE_BARRIERS.has(barrierKeyForPath(filePath));
+const barrierKeyForPath = (filePath, homeDir) => {
+  try {
+    const resolved = resolveSafeDraftsFilePath(filePath, homeDir);
+    let canonical = resolved;
+    try { canonical = path.join(fs.realpathSync.native(path.dirname(resolved)), path.basename(resolved)); } catch {}
+    return fsSafe.normalizeFsComparePath(canonical);
+  } catch {
+    return fsSafe.normalizeFsComparePath(filePath);
+  }
+};
+const hasActiveFileBarrier = (filePath, homeDir) => FILE_WRITE_BARRIERS.has(barrierKeyForPath(filePath, homeDir));
 
-function enqueueFileBarrier(filePath, taskFn) {
-  const key = barrierKeyForPath(filePath);
+function enqueueFileBarrier(filePath, taskFn, homeDir) {
+  const key = barrierKeyForPath(filePath, homeDir);
   const prev = FILE_WRITE_BARRIERS.get(key) || Promise.resolve();
   const run = prev.catch(() => {}).then(taskFn);
   const tracked = run.catch(() => {}).then(() => { if (FILE_WRITE_BARRIERS.get(key) === tracked) FILE_WRITE_BARRIERS.delete(key); });
@@ -140,14 +166,14 @@ function onProcessBeforeExit() {
 }
 
 export function purgeComposerDraftsFileSync(options = {}) {
-  const target = resolveTargetPath(options);
-  if (!assertSafeFileSync(target)) return { ok: true, existed: false, deleted: false };
+  const target = resolveSafeDraftsFilePath(resolveTargetPath(options), options.homeDir);
+  if (!assertSafeFileSync(target, false, options.homeDir)) return { ok: true, existed: false, deleted: false };
   fs.unlinkSync(target);
   return { ok: true, existed: true, deleted: true };
 }
 export async function purgeComposerDraftsFileAsync(options = {}) {
-  const target = resolveTargetPath(options);
-  if (!(await assertSafeFileAsync(target))) return { ok: true, existed: false, deleted: false };
+  const target = resolveSafeDraftsFilePath(resolveTargetPath(options), options.homeDir);
+  if (!(await assertSafeFileAsync(target, false, options.homeDir))) return { ok: true, existed: false, deleted: false };
   try { await fs.promises.unlink(target); return { ok: true, existed: true, deleted: true }; }
   catch (err) { if (err?.code === 'ENOENT') return { ok: true, existed: false, deleted: false }; throw err; }
 }
@@ -155,6 +181,7 @@ export async function purgeComposerDraftsFileAsync(options = {}) {
 export class ComposerDraftsStore {
   constructor(options = {}) {
     this.filePath = resolveTargetPath(options);
+    this._homeDir = typeof options.homeDir === 'string' && options.homeDir.trim() ? options.homeDir.trim() : undefined;
     this.entries = emptyRecord();
     this._scopeRevs = new Map();
     this._pendingDelta = new Map();
@@ -224,16 +251,16 @@ export class ComposerDraftsStore {
   }
 
   async _readDiskEntriesAsync() {
-    const st = await assertSafeFileAsync(this.filePath, true);
+    const safeFile = resolveSafeDraftsFilePath(this.filePath, this._homeDir);
+    const st = await assertSafeFileAsync(safeFile, true, this._homeDir);
     if (!st) return { entries: emptyRecord(), mtimeMs: -1, size: -1 };
-    if (st.size > DRAFTS_MAX_FILE_BYTES) return { entries: emptyRecord(), mtimeMs: st.mtimeMs, size: st.size };
-    let entries = emptyRecord();
-    try { entries = parseDraftsJson(await fs.promises.readFile(this.filePath, 'utf8')); } catch {}
+    if (st.size > DRAFTS_MAX_FILE_BYTES) throw new Error('Drafts file too large');
+    const entries = parseDraftsJson(await fs.promises.readFile(safeFile, 'utf8'));
     return { entries, mtimeMs: st.mtimeMs, size: st.size };
   }
   async _syncFromDiskAsync() {
     const startEpoch = this._writeEpoch;
-    const st = await assertSafeFileAsync(this.filePath);
+    const st = await assertSafeFileAsync(this.filePath, false, this._homeDir);
     if (this._disposed || this._writeEpoch !== startEpoch || this._dirty) return false;
     if (!st) {
       const changed = !this._loaded || this._diskMtimeMs !== -1 || this._diskSize !== -1;
@@ -241,7 +268,7 @@ export class ComposerDraftsStore {
       return changed;
     }
     if (this._loaded && st.mtimeMs === this._diskMtimeMs && st.size === this._diskSize) return false;
-    const disk = st.size > DRAFTS_MAX_FILE_BYTES ? { entries: emptyRecord(), mtimeMs: st.mtimeMs, size: st.size } : await this._readDiskEntriesAsync();
+    const disk = await this._readDiskEntriesAsync();
     if (this._disposed || this._writeEpoch !== startEpoch || this._dirty) return false;
     this.entries = disk.entries; this._diskMtimeMs = disk.mtimeMs; this._diskSize = disk.size; this._loaded = true;
     return true;
@@ -268,10 +295,10 @@ export class ComposerDraftsStore {
   }
 
   _readDisk() {
-    const st = assertSafeFileSync(this.filePath, false);
-    if (!st || st.size > DRAFTS_MAX_FILE_BYTES) return { version: DRAFTS_SCHEMA_VERSION, entries: emptyRecord() };
-    try { return { version: DRAFTS_SCHEMA_VERSION, entries: parseDraftsJson(fs.readFileSync(this.filePath, 'utf8')) }; }
-    catch { return { version: DRAFTS_SCHEMA_VERSION, entries: emptyRecord() }; }
+    const safeFile = resolveSafeDraftsFilePath(this.filePath, this._homeDir);
+    const st = assertSafeFileSync(safeFile, false, this._homeDir);
+    if (st?.size > DRAFTS_MAX_FILE_BYTES) throw new Error('Drafts file too large');
+    return { version: DRAFTS_SCHEMA_VERSION, entries: st ? parseDraftsJson(fs.readFileSync(safeFile, 'utf8')) : emptyRecord() };
   }
   _enforceLimits(entries, keepKey) {
     const ordered = sortAndTrimEntries(entries, keepKey);
@@ -283,23 +310,25 @@ export class ComposerDraftsStore {
   }
   _commit(entries, keepKey) {
     const json = this._enforceLimits(entries, keepKey);
-    assertSafeFileSync(this.filePath, true);
-    fsSafe.writeFileAtomicNoSymlinkSync(this.filePath, json, { mkdir: true, mode: 0o600, maxBytes: DRAFTS_MAX_FILE_BYTES, checkExistingRegular: false });
+    const safeFile = resolveSafeDraftsFilePath(this.filePath, this._homeDir);
+    assertSafeFileSync(safeFile, true, this._homeDir);
+    fsSafe.writeFileAtomicNoSymlinkSync(safeFile, json, { mkdir: true, mode: 0o600, maxBytes: DRAFTS_MAX_FILE_BYTES, checkExistingRegular: false });
     this.entries = entries; this._loaded = true; this._setDirty(false);
-    try { const st = fs.lstatSync(this.filePath); this._diskMtimeMs = st.mtimeMs; this._diskSize = st.size; } catch {}
+    try { const st = fs.lstatSync(safeFile); this._diskMtimeMs = st.mtimeMs; this._diskSize = st.size; } catch {}
     return { version: DRAFTS_SCHEMA_VERSION, entries, json };
   }
   async _commitAsync(entries, keepKey, iterEpoch) {
     if (this._disposed || this._writeEpoch !== iterEpoch) return { aborted: true, entries, json: '' };
     const json = this._enforceLimits(entries, keepKey);
-    const dir = path.dirname(this.filePath);
-    await lstatSafeAsync(dir, true);
+    const safeFile = resolveSafeDraftsFilePath(this.filePath, this._homeDir);
+    const dir = path.dirname(safeFile);
+    await lstatSafeAsync(dir, true, this._homeDir);
     await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
-    await assertSafeFileAsync(this.filePath, true);
-    const wrote = await writeFileAtomicAsync(this.filePath, json, { mode: 0o600, shouldAbort: () => this._disposed || this._writeEpoch !== iterEpoch });
+    await assertSafeFileAsync(safeFile, true, this._homeDir);
+    const wrote = await writeFileAtomicAsync(safeFile, json, { mode: 0o600, shouldAbort: () => this._disposed || this._writeEpoch !== iterEpoch });
     if (!wrote) return { aborted: true, entries, json };
     let mtimeMs = -1, size = -1;
-    try { const st = await fs.promises.lstat(this.filePath); if (!st.isSymbolicLink() && st.isFile()) { mtimeMs = st.mtimeMs; size = st.size; } } catch {}
+    try { const st = await fs.promises.lstat(safeFile); if (!st.isSymbolicLink() && st.isFile()) { mtimeMs = st.mtimeMs; size = st.size; } } catch {}
     return { aborted: false, entries, json, mtimeMs, size };
   }
 
@@ -339,7 +368,7 @@ export class ComposerDraftsStore {
             this._settlePersistWaiter(this._persistWaiter, false, err);
             throw err;
           }
-        });
+        }, this._homeDir);
       }
     } finally { if (!this._dirty || this._disposed || this._shuttingDown) this._clearFlushTimer(); }
     return { ok: true, flushed };
@@ -391,13 +420,14 @@ export class ComposerDraftsStore {
   disableAndPurgeAsync({ dispose = true } = {}) {
     if (dispose) this._disposed = true;
     this._resetState(dispose ? 'store_disposed' : 'store_purged', { resetDiskStat: true });
-    if (!this._flushingPromise && !hasActiveFileBarrier(this.filePath)) return Promise.resolve(purgeComposerDraftsFileSync({ filePath: this.filePath }));
+    const purgeOpts = this._homeDir ? { filePath: this.filePath, homeDir: this._homeDir } : { filePath: this.filePath };
+    if (!this._flushingPromise && !hasActiveFileBarrier(this.filePath, this._homeDir)) return Promise.resolve(purgeComposerDraftsFileSync(purgeOpts));
     const myEpoch = this._writeEpoch;
     return enqueueFileBarrier(this.filePath, async () => {
       if (this._flushingPromise) { try { await this._flushingPromise; } catch {} }
       if (!dispose && this._writeEpoch !== myEpoch) return { ok: true, aborted: true, deleted: false };
-      return purgeComposerDraftsFileAsync({ filePath: this.filePath });
-    });
+      return purgeComposerDraftsFileAsync(purgeOpts);
+    }, this._homeDir);
   }
 
   async loadAsync(scopeKey) {
@@ -443,7 +473,7 @@ export class ComposerDraftsStore {
 
   async _deleteLoadedAsync(sk, rev, clientId, opEpoch, withCount) {
     let existed = hasOwn(this.entries, sk);
-    if (!existed && this._dirty) { try { existed = hasOwn((await this._readDiskEntriesAsync()).entries, sk); } catch { existed = false; } }
+    if (!existed && this._dirty) existed = hasOwn((await this._readDiskEntriesAsync()).entries, sk);
     if (this._disposed || this._writeEpoch !== opEpoch) return this._aborted(withCount ? null : { deleted: false });
     this._applyAsyncDelta(sk, existed ? { op: 'delete', text: '', updatedAt: 0 } : null, rev, clientId);
     return withCount ? { ok: true, scopeKey: sk, deleted: true, count: Object.keys(this.entries).length } : { ok: true, scopeKey: sk, deleted: existed };
@@ -474,7 +504,7 @@ export class ComposerDraftsStore {
       if (committed.aborted || this._disposed || this._writeEpoch !== myEpoch) return this._aborted();
       if (committed.mtimeMs >= 0) { this._diskMtimeMs = committed.mtimeMs; this._diskSize = committed.size; }
       return { ok: true, count: Object.keys(this.entries).length };
-    }));
+    }, this._homeDir));
   }
 
   _prepareSyncMut(scopeKey, rev, clientId, extra) {
@@ -518,20 +548,21 @@ export class ComposerDraftsStore {
   }
 
   clear() {
+    assertSafeFileSync(this.filePath, false, this._homeDir);
     this._resetState('store_cleared');
-    this._readDisk();
     const committed = this._commit(emptyRecord(), '');
     return { ok: true, count: Object.keys(committed.entries).length };
   }
 
   purgeDraftsSync() {
     this._resetState('store_purged', { resetDiskStat: true });
-    const res = purgeComposerDraftsFileSync({ filePath: this.filePath });
-    if (hasActiveFileBarrier(this.filePath)) {
+    const purgeOpts = this._homeDir ? { filePath: this.filePath, homeDir: this._homeDir } : { filePath: this.filePath };
+    const res = purgeComposerDraftsFileSync(purgeOpts);
+    if (hasActiveFileBarrier(this.filePath, this._homeDir)) {
       const myEpoch = this._writeEpoch;
       enqueueFileBarrier(this.filePath, async () => {
-        if (!this._dirty && this._writeEpoch === myEpoch) await purgeComposerDraftsFileAsync({ filePath: this.filePath });
-      }).catch(() => {});
+        if (!this._dirty && this._writeEpoch === myEpoch) await purgeComposerDraftsFileAsync(purgeOpts);
+      }, this._homeDir).catch(() => {});
     }
     return res;
   }

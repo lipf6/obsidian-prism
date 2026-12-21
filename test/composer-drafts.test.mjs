@@ -46,11 +46,38 @@ async function canSymlink(dir) {
   }
 }
 
+test('safe drafts preserve unreadable data and merge pending changes after recovery', async (t) => {
+  const dir = makeTmpDir('prism-draft-read-');
+  const filePath = path.join(dir, DRAFTS_STORE_FILENAME);
+  const store = new ComposerDraftsStore({ filePath });
+  t.after(() => { store.dispose({ flush: false }); fs.rmSync(dir, { recursive: true, force: true }); });
+  store.upsert('c:a', 'old');
+  const original = fs.readFileSync(filePath, 'utf8');
+  await store.upsertAsync('c:b', 'new');
+  const read = fs.promises.readFile;
+  const mock = t.mock.method(fs.promises, 'readFile', async (p, ...args) => {
+    if (p === filePath) throw new Error('EIO');
+    return read(p, ...args);
+  });
+  await assert.rejects(store.flush(), /EIO/);
+  mock.mock.restore();
+  assert.equal(fs.readFileSync(filePath, 'utf8'), original);
+  await store.flush();
+  assert.equal(readRaw(filePath).entries['c:a'].text, 'old');
+  assert.equal(readRaw(filePath).entries['c:b'].text, 'new');
+  for (const bad of ['{', '{}', '{"entries":[]}', '{"version":2,"entries":{}}']) {
+    fs.writeFileSync(filePath, bad);
+    assert.throws(() => store.upsert('c:c', 'other'));
+    await assert.rejects(new ComposerDraftsStore({ filePath }).upsertAsync('c:c', 'other'));
+    assert.equal(fs.readFileSync(filePath, 'utf8'), bad);
+  }
+});
+
 test('1. Off-state is strictly three-zero and Ch25 registers in CHANNEL_REGISTRY', () => {
   const offCfg = { ...cdp.DEFAULT_CONFIG, composerDrafts: 'off' };
   assert.equal(cdp.shouldEnableComposerDrafts(offCfg), false);
   assert.equal(cdp.buildComposerDraftsChannel(offCfg), '');
-  assert.equal(cdp.CHANNEL_REGISTRY.length, 30);
+  assert.equal(cdp.CHANNEL_REGISTRY.length, 31);
   const offRow = cdp.getChannelBudgetReport(offCfg, { noDiskCache: true }).channels.find((c) => c.id === 'composerDrafts');
   assert.ok(offRow);
   assert.equal(offRow.enabled, false);
@@ -585,12 +612,15 @@ test('9. Turning composerDrafts off purges the persisted drafts file and uninsta
     assert.equal(fs.existsSync(file), false, `${label} turning composerDrafts off must purge drafts file`);
   }
 
-  // P2-B: 遇超限 (> 1 MiB) 旧文件时 store 可安全恢复重置而非永久拒写
+  // Oversized stores require an explicit reset. Ordinary edits must not erase the old file.
   const oversizeDir = makeTmpDir('prism-drafts-oversize-');
   t.after(() => fs.rmSync(oversizeDir, { recursive: true, force: true }));
   const oversizeFile = path.join(oversizeDir, DRAFTS_STORE_FILENAME);
   fs.writeFileSync(oversizeFile, 'x'.repeat(DRAFTS_MAX_FILE_BYTES + 2048), 'utf8');
   const recoverStore = new ComposerDraftsStore({ filePath: oversizeFile });
+  assert.throws(() => recoverStore.upsert('c:recovered', 'fresh draft', 500), /too large/);
+  assert.equal(fs.statSync(oversizeFile).size, DRAFTS_MAX_FILE_BYTES + 2048);
+  recoverStore.clear();
   const rec = recoverStore.upsert('c:recovered', 'fresh draft', 500);
   assert.equal(rec.ok, true);
   assert.equal(recoverStore.load('c:recovered').text, 'fresh draft');

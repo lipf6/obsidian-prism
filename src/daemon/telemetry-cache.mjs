@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { readUsageSnapshot, mergeRecoveredUsage } from './telemetry-cache-reader.mjs';
 import {
   GUID_RE, RPC_ROUTE_STORAGE, USAGE_CACHE_MAX_BYTES, USAGE_CACHE_MAX_PER_SCOPE,
   USAGE_CACHE_MAX_SCOPES, USAGE_CACHE_MAX_TOTAL_RECORDS, resolveUsageCachePath, discoverActivePort,
@@ -12,6 +13,7 @@ import { normalizeUsageScopeKey, resolveUsageScopeKey, sanitizeUsageRecord, hasR
 import { hasAnyLocalConversationFile, resolveParentRefWorkspace } from './telemetry-rollup-helpers.mjs';
 
 const require = createRequire(import.meta.url);
+const { resolveTrustedWindowsGeminiRootJunction } = require('../utils/fs-safe.cjs');
 const ACTIVE_WINDOW_TELEMETRY_GRACE_MS = 300_000;
 const LIVE_USAGE_COALESCE_MS = 3500;
 const LIVE_USAGE_PENDING_CAP = 64;
@@ -226,6 +228,8 @@ export function releaseIdleTelemetry(tel, force = false) {
     }
     if (tel._entryStores.size > 0 || hasRecentlyVisitedOpenWindow(tel, now)) return false;
   }
+  flushUsageDiskCache(tel);
+  if (tel._usageCacheDirty && !force) return false;
   for (const entry of [...tel._entryStores.keys()]) disposeEntryMetrics(tel, entry);
   const storeClient = tel._lazyStore?.client || null;
   const lsClient = tel._lazyLsClient && tel._lazyLsClient !== storeClient ? tel._lazyLsClient : null;
@@ -237,7 +241,6 @@ export function releaseIdleTelemetry(tel, force = false) {
   tel._backendSummariesAt = 0;
   tel._scopedTrajCache?.clear?.();
   tel._scopedTrajInFlight?.clear?.();
-  flushUsageDiskCache(tel);
   // 无论内存缓存是否已为空，均再次确保飞行中异步刷盘代数失效并解除引用，杜绝释后晚到覆盖
   if (tel._usageCacheFlushPromise || tel._usageCacheTimer) {
     if (tel._usageCacheTimer) { clearTimeout(tel._usageCacheTimer); tel._usageCacheTimer = null; }
@@ -345,7 +348,7 @@ export async function ensureMetricsCollector(tel, entry = null) {
         if (!owns()) throw new Error('renderer_document_replaced');
         const client = tel.createScopedRendererClient(entry, scopeKey, { strictEntry: true, metricsStore: true });
         return new MetricsStore(client, {
-          owns, quotaScopeKey: scopeKey === 'local' ? 'unverified' : scopeKey,
+          owns, quotaScopeKey: scopeKey === 'local' ? 'unverified' : scopeKey, quotaGuard: tel._quotaForceRefreshGuard,
           background: null, transcripts: null, history: createRendererHistory(),
           onLiveUsageSnapshot: ({ conversationId, raw, fresh, summary }) => enqueueLiveUsageSnapshot(tel, { conversationId, raw, fresh, summary, scopeKey, entry }),
         });
@@ -384,6 +387,7 @@ export async function ensureMetricsCollector(tel, entry = null) {
       force: Boolean(input?.force),
       freshContext: Boolean(input?.freshContext),
       quotaRefresh: Boolean(input?.quotaRefresh),
+      manualQuotaForceRefresh: Boolean(input?.manualQuotaForceRefresh),
       selectLatest: input?.selectLatest === false ? false : true,
       includeConversations: input?.includeConversations !== false,
     };
@@ -452,62 +456,27 @@ export function resolveActiveUsageCachePath(tel) {
   }
   return resolveUsageCachePath(tel._usageCachePathOpt);
 }
+const resolveSafeUsageCacheFile = (tel, file = resolveActiveUsageCachePath(tel)) => {
+  const home = tel?._localConversationHomeDir, dir = path.dirname(file);
+  const trusted = resolveTrustedWindowsGeminiRootJunction(dir, home ? { homeDir: home } : undefined);
+  return trusted ? path.join(trusted, path.basename(file)) : file;
+};
 
-export function loadUsageDiskCache(tel) {
-  if (tel._usageDiskCache instanceof Map) return tel._usageDiskCache;
-  const scopesMap = new Map(), cacheFile = resolveActiveUsageCachePath(tel);
-  let healedAny = false;
-  const parseScopeEntries = (obj) => {
-    const m = new Map();
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return m;
-    for (const [k, v] of Object.entries(obj)) {
-      if (m.size >= USAGE_CACHE_MAX_PER_SCOPE) break;
-      const sc = Number(v?.stepCount || 0), lm = Number(v?.lastModifiedSec || 0);
-      const dbMtimeSec = Number(v?.dbMtimeSec || 0), dbSize = Number(v?.dbSize || 0);
-      if (GUID_RE.test(k) && v?.record?.days && lm > 0 && (sc > 0 || (dbMtimeSec > 0 && dbSize > 0) || hasRealUsageRecord(v.record))) {
-        const clean = sanitizeUsageRecord(k, v.record);
-        if (clean !== v.record) healedAny = true;
-        m.set(k.toLowerCase(), {
-          stepCount: Math.max(0, sc), lastModifiedSec: lm,
-          ...(dbMtimeSec > 0 ? { dbMtimeSec } : {}), ...(dbSize > 0 ? { dbSize } : {}),
-          ...(v.wsResolved ? { wsResolved: 1 } : {}), ...(v.forkSliced ? { forkSliced: 1 } : {}), record: clean,
-        });
-      }
-    }
-    return m;
-  };
-  try {
-    const dir = path.dirname(cacheFile);
-    if (fs.existsSync(cacheFile)) {
-      const dirStat = fs.lstatSync(dir), lst = fs.lstatSync(cacheFile);
-      if (!dirStat.isSymbolicLink() && dirStat.isDirectory() && !lst.isSymbolicLink() && lst.isFile() && lst.size > 0 && lst.size <= USAGE_CACHE_MAX_BYTES) {
-        const raw = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-          if (raw.version === 2 && raw.scopes && typeof raw.scopes === 'object' && !Array.isArray(raw.scopes)) {
-            for (const [rawScope, bucketObj] of Object.entries(raw.scopes)) {
-              if (scopesMap.size >= USAGE_CACHE_MAX_SCOPES) break;
-              const sc = normalizeUsageScopeKey(rawScope);
-              if (!sc) continue;
-              const parsedBucket = parseScopeEntries(bucketObj);
-              if (parsedBucket.size > 0) scopesMap.set(sc, parsedBucket);
-            }
-          } else {
-            const localBucket = parseScopeEntries(raw);
-            if (localBucket.size > 0) scopesMap.set('local', localBucket);
-          }
-        }
-      }
-    }
-  } catch {}
-  tel._usageDiskCache = scopesMap;
-  if (healedAny) {
-    tel._usageCacheDirty = true;
-    if (!tel._usageCacheTimer) {
-      tel._usageCacheTimer = setTimeout(() => { tel._usageCacheTimer = null; void flushUsageDiskCacheAsync(tel); }, 1500);
-      tel._usageCacheTimer.unref?.();
-    }
+export function loadUsageDiskCache(tel, beforeWrite = false) {
+  const pending = tel._usageDiskCache;
+  if (pending instanceof Map && (!tel._usageReadRetryAt || (!beforeWrite && Date.now() < tel._usageReadRetryAt))) return pending;
+  let snapshot;
+  try { snapshot = readUsageSnapshot(resolveSafeUsageCacheFile(tel)); }
+  catch { /* Busy or malformed: keep pending records separate until the original can be read. */ }
+  if (!snapshot) {
+    tel._usageReadRetryAt = Date.now() + 1500;
+    return tel._usageDiskCache ??= new Map();
   }
-  return scopesMap;
+  tel._usageReadRetryAt = 0;
+  if (pending instanceof Map) mergeRecoveredUsage(pending, snapshot.scopesMap);
+  else tel._usageDiskCache = snapshot.scopesMap;
+  if (!beforeWrite && (snapshot.healedAny || tel._usageCacheDirty)) scheduleUsageFlush(tel);
+  return tel._usageDiskCache;
 }
 
 export function getUsageDiskCacheScope(tel, scopeKey = 'local', create = false) {
@@ -597,7 +566,7 @@ export function putUsageDiskCache(tel, id, stepCount, lastModifiedSec, record, s
       ...(wsResolved ? { wsResolved: 1 } : {}), ...(forkSliced ? { forkSliced: 1 } : {}),
       record: sanitizeUsageRecord(id, existing.record),
     };
-    if (!isUsageCacheEntryEqual(existing, nextReal)) { bucket.set(key, nextReal); tel._usageCacheDirty = true; }
+    if (!isUsageCacheEntryEqual(existing, nextReal)) { bucket.set(key, nextReal); scheduleUsageFlush(tel); }
     return;
   }
   const nextRecord = dbMtimeSec > 0 || dbSize > 0
@@ -612,11 +581,18 @@ export function putUsageDiskCache(tel, id, stepCount, lastModifiedSec, record, s
   // 字段等值 dirty diff 守卫：无变化严禁设 _usageCacheDirty 与触发 fsync 写盘
   if (existing && isUsageCacheEntryEqual(existing, nextEntry)) return;
   bucket.set(key, nextEntry);
+  scheduleUsageFlush(tel);
+}
+
+function scheduleUsageFlush(tel, failures = 0) {
   tel._usageCacheDirty = true;
-  if (!tel._usageCacheTimer) {
-    tel._usageCacheTimer = setTimeout(() => { tel._usageCacheTimer = null; void flushUsageDiskCacheAsync(tel); }, 1500);
-    tel._usageCacheTimer.unref?.();
-  }
+  tel._usageCacheFailures = failures;
+  if (failures > 3 || tel._usageCacheTimer) return;
+  tel._usageCacheTimer = setTimeout(() => {
+    tel._usageCacheTimer = null;
+    void flushUsageDiskCacheAsync(tel);
+  }, 1500 * 2 ** failures);
+  tel._usageCacheTimer.unref?.();
 }
 
 function isUsageCacheSubagentEntry(key, val) {
@@ -725,15 +701,21 @@ export function flushUsageDiskCache(tel) {
   if (!tel._usageCacheDirty && !hadInFlight) return;
   // 先行递增 flushGen/epoch 并解绑飞行中异步刷盘，确保旧异步写在 rename/copyFile 前中止
   invalidateInFlightUsageFlush(tel);
+  tel._usageCacheFailures = 0;
   if (!(tel._usageDiskCache instanceof Map)) { tel._usageCacheDirty = false; return; }
+  if (tel._usageReadRetryAt) {
+    loadUsageDiskCache(tel, true);
+    if (tel._usageReadRetryAt) return;
+  }
   tel._usageCacheDirty = false;
   try {
-    const cacheFile = resolveActiveUsageCachePath(tel), dir = path.dirname(cacheFile);
+    const cacheFile = resolveSafeUsageCacheFile(tel), dir = path.dirname(cacheFile);
     assertNotSymlinkSync(cacheFile, 'usage cache file');
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     assertNotSymlinkSync(dir, 'usage cache directory');
     const serialized = buildUsageDiskCacheSerialized(tel);
-    if (serialized !== null) {
+    if (serialized === null) tel._usageCacheDirty = true;
+    else {
       if (tel._lastFlushedUsageJson === serialized && fs.existsSync(cacheFile)) return;
       writeFileAtomicSync(cacheFile, serialized, { mode: 0o600 });
       tel._lastFlushedUsageJson = serialized;
@@ -741,22 +723,36 @@ export function flushUsageDiskCache(tel) {
   } catch { tel._usageCacheDirty = true; }
 }
 
-export function flushUsageDiskCacheAsync(tel) {
+export function flushUsageDiskCacheAsync(tel, readRetries = 0) {
   commitPendingLiveUsageSnapshots(tel);
   if (tel._usageCacheTimer) { clearTimeout(tel._usageCacheTimer); tel._usageCacheTimer = null; }
   if (tel._usageCacheFlushPromise) return tel._usageCacheFlushPromise;
   if (!tel._usageCacheDirty || !(tel._usageDiskCache instanceof Map)) return Promise.resolve();
+  if (tel._usageReadRetryAt) {
+    loadUsageDiskCache(tel, true);
+    if (tel._usageReadRetryAt) {
+      // Keep dirty edits in memory. Never spin the normal post-write drain on a locked file.
+      if (readRetries < 3) {
+        tel._usageCacheTimer = setTimeout(() => {
+          tel._usageCacheTimer = null;
+          void flushUsageDiskCacheAsync(tel, readRetries + 1);
+        }, 3000 * 2 ** readRetries);
+        tel._usageCacheTimer.unref?.();
+      }
+      return Promise.resolve();
+    }
+  }
   tel._usageCacheDirty = false;
   const flushGen = bumpUsageFlushGen(tel);
   const isStale = () => flushGen !== tel._usageCacheFlushGen || flushGen !== tel._usageCacheFlushEpoch;
-  const cacheFile = resolveActiveUsageCachePath(tel), dir = path.dirname(cacheFile);
-  let serialized = null;
-  try { serialized = buildUsageDiskCacheSerialized(tel); } catch { return Promise.resolve(); }
-  if (serialized === null) return Promise.resolve();
+  const cacheFile = resolveSafeUsageCacheFile(tel), dir = path.dirname(cacheFile);
   const task = (async () => {
+    let failed = false;
     try {
       await assertNotSymlinkAsync(cacheFile, 'usage cache file');
       if (isStale()) return;
+      const serialized = buildUsageDiskCacheSerialized(tel);
+      if (serialized === null) throw new Error('usage cache serialization failed');
       await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
       await assertNotSymlinkAsync(dir, 'usage cache directory');
       if (isStale()) return;
@@ -778,9 +774,16 @@ export function flushUsageDiskCacheAsync(tel) {
         }
       }
     } catch {
+      failed = true;
     } finally {
-      if (tel._usageCacheFlushPromise === task) tel._usageCacheFlushPromise = null;
-      if (!tel._usageCacheFlushPromise && tel._usageCacheDirty && tel._usageDiskCache instanceof Map) void flushUsageDiskCacheAsync(tel);
+      if (tel._usageCacheFlushPromise === task) {
+        tel._usageCacheFlushPromise = null;
+        if (failed) scheduleUsageFlush(tel, (tel._usageCacheFailures || 0) + 1);
+        else {
+          tel._usageCacheFailures = 0;
+          if (tel._usageCacheDirty && tel._usageDiskCache instanceof Map) void flushUsageDiskCacheAsync(tel);
+        }
+      }
     }
   })();
   tel._usageCacheFlushPromise = task;

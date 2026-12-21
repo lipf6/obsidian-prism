@@ -52,7 +52,7 @@
   const BST = [450, 700, 900, 1100, 1400, 1800, 2200, 2500], BSY_S = tids('input-cancel-button|stop-button|cancel-button|stop-generation-button');
   const SND_S = tids('input-send-button|send-button') + ',' + IB_S + ' button[type="submit"]';
   const SLO_S = '[id^="typeahead-item-"][role="option"],' + tid('slash-command-menu') + ' [role="option"],[role="listbox"] [role="option"]';
-  const PT_S = tids('agy-context-ring-trigger|agy-speed-stats-trigger'), UM_S = '#ag-usage-monitor-capsule,#ag-context-meter,#ag-om-main-capsule-host,#ag-session-status-pill-host,#agy-capsule-host,[data-agy-capsule-main],#acm-cdp-composer-host,#acm-cdp-topbar-host,[data-agy-telemetry-bar],[data-agy-quota-badge]', CMP_RE = /^\/compact(?:\s|$)/i;
+  const PT_S = tids('agy-context-ring-trigger|agy-speed-stats-trigger'), UM_S = '[data-agy-capsule-main],[data-agy-telemetry-bar],[data-agy-quota-badge]', CMP_RE = /^\/compact(?:\s|$)/i;
   const MET_ATTR = AG + 'telemetry-metrics', SC_ATTR = AG + 'telemetry-speed-card', ORD_ATTR = AG + 'telemetry-card-order';
 
   const HOST_ATTRS = Object.freeze({
@@ -99,7 +99,12 @@
     const pn = w?.location?.pathname;
     return !(isStr(pn) && pn && !/\/c\/[0-9a-f-]{8,}/i.test(pn) && !cl(anc, CID_S) && !qs(d, `${CV_S},${CID_S},${FC_S}`));
   };
-  const findExtBars = (d) => (!d ? [] : [...new Set([...qAll(d, `#${BI},[id^="${BI}"],[data-ag-pulse-bar="true"]`), d.getElementById?.(BI)].filter((e) => e && (String(e.id || '').startsWith(BI) || gA(e, 'data-ag-pulse-bar') === 'true')))]);
+  const findExtBars = (d) => {
+    if (!d) return [];
+    const b0 = d.getElementById?.(BI), out = b0 ? [b0] : [];
+    for (const e of qAll(d, `[data-ag-pulse-bar="true"],[id^="${BI}"]`)) if (e && e !== b0 && (String(e.id || '').startsWith(BI) || gA(e, 'data-ag-pulse-bar') === 'true')) out.push(e);
+    return out;
+  };
   const usableExtBar = (d, b, allowBody = !1) => !!(b && gA(b, FA) !== '1' && isConn(d, b) && gA(b, HA) !== '1' && gA(b, 'data-layout') !== 'blocked'
     && b.hidden !== !0 && b.style?.display !== 'none' && (allowBody || !d?.body || (b.parentElement !== d.body && b.parentNode !== d.body)) && !cl(b, '.agy-home'));
   const isHidAnc = (e) => !e || !isVisHost(e, !0) || !!cl(e, HA_S);
@@ -146,9 +151,10 @@
   const ignNd = (t) => { const e = t?.nodeType === 1 ? t : t?.parentElement; return !!(e && (isHoverPopup(e) || (!cl(e, FT_S) && cl(e, IGN_S)))); };
 
   let reqSeq = 0;
+  const defWin = () => (typeof window < 'u' ? window : globalRoot);
 
   function createTelemetryController(envOpts) {
-    const W = envOpts?.window || (typeof window < 'u' ? window : globalRoot);
+    const W = envOpts?.window || defWin();
     let D = envOpts?.document || W?.document || null;
     const syncD = () => (D ||= envOpts?.document || W?.document || null), DE = () => D?.documentElement;
     const gSC = () => speedCardOf(W), gSQ = () => depOf(W, '__agCsSideQuestionCid', sqDep);
@@ -390,6 +396,7 @@
         if (usableExtBar(D, b)) { dAt = 0; return !0; }
         sD = !0;
       }
+      if (isFn(D.getElementById)) for (const id of 'ag-usage-monitor-capsule|ag-context-meter|ag-om-main-capsule-host|ag-session-status-pill-host|agy-capsule-host|acm-cdp-composer-host|acm-cdp-topbar-host'.split('|')) { const el = D.getElementById(id); if (usableExtBar(D, el, !0)) { dAt = 0; return !0; } }
       for (const [s, ab] of [[PT_S, !1], [UM_S, !0]]) for (const el of qAll(D, s)) if (usableExtBar(D, el, ab)) { dAt = 0; return !0; }
       if (sD) return !1;
       const sg = [W.__agPulseRuntimeOwner || '', ...'__agPulseRuntimeBridge|__AGContextMeter|__AGUsageMonitorOverlay|__agyCapsuleDeck|__ACM_CDP_OVERLAY_V1__'.split('|').map((k) => +!!W[k]), +(!!W.__agPulseInlineInstalled && !eGH), +(!!(W.agPulseHost && !W.agPulseHost.__prismFallback))].join('|');

@@ -454,7 +454,7 @@
       homeLayout: 'studio',
       telemetryModule: 'on',
       effortSliderModule: 'on',
-      language: 'zh-CN',
+      language: 'zh-CN', ...(window.__agPrismReplicaThemeQuery || {}),
     },
     injectBusy: false,
   };
@@ -481,7 +481,7 @@
     return MODEL_CATALOG[0];
   }
 
-  // ── 1. Host Read-Only Shims ───────────────────────────────────────────────
+  // Host shims.
   function buildMetricsSnapshot() {
     const frac = sim.vialHigh ? 0.86 : 0.42;
     const used = Math.round(512000 * frac);
